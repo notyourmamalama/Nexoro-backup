@@ -28,7 +28,7 @@ Approval date: 2026-11-09 (Phase 0 approved with amendments).
 - Privileged credentials (Supabase service-role key, DB passwords, encryption keys) are **never** exposed to the frontend.
   Only variables prefixed `NEXT_PUBLIC_` reach the browser, and only public values may use that prefix.
 - Tenant-scoped repositories + backend authorization + cross-tenant security tests.
-- The RLS design must be reviewed carefully (see notes below).
+- The RLS design must be reviewed carefully. Outcome: see **Security decisions S1–S6** below.
 
 ## D4 — AI provider
 - Official `anthropic` SDK behind our own `LLMProvider` interface. `FakeProvider` for deterministic tests.
@@ -61,31 +61,183 @@ install only dependencies Phase 0 needs.
 
 ---
 
-## RLS design review notes (input for Phase 1 — not yet implemented)
+## Phase 0 follow-ups (approved 2026-11-09)
+- The repository was moved to `C:\Nexoro` (NVMe SSD). `D:\Nexoro` is kept unmodified as a backup.
+- Git identity is repository-local: `Nexoro <nexoro83@gmail.com>`.
+- Frontend type checking runs `next typegen && tsc --noEmit`, so it also works on a fresh checkout / CI
+  (commit `c80dcaf`).
 
-The proposal used transaction-local settings `app.tenant_id` and `app.is_platform_admin` read by RLS
-policies. Points to resolve in Phase 1:
+---
 
-1. **What the setting protects against.** Any session connected as the app role can set these values,
-   so RLS keyed on them protects against *application bugs* (a forgotten tenant filter), not against a
-   compromised backend or leaked DB credentials. That is acceptable only if the DB credentials exist
-   solely in backend environments, and the anon/authenticated Supabase roles have no access to Nexoro tables.
-2. **Transaction-local only.** Always `set_config('app.tenant_id', $1, true)` (equivalent to `SET LOCAL`).
-   A session-level `SET` would leak across pooled connections to another tenant's request.
-3. **Fail closed when unset.** After a custom setting has been used in a session, it reads back as an
-   empty string, not NULL. Policies must use `NULLIF(current_setting('app.tenant_id', true), '')::uuid`
-   so an unset value matches no rows (instead of erroring or matching unexpectedly).
-4. **Remove `app.is_platform_admin` as a blanket RLS bypass.** A single boolean that disables tenant
-   isolation is too powerful a lever. Proposed instead: admin endpoints that act on one tenant set
-   `app.tenant_id` to that tenant explicitly; the few genuinely cross-tenant admin queries (tenant list,
-   global audit view) use a separate, narrowly granted DB role or `SECURITY DEFINER` functions, each
-   covered by tests. Platform-admin status is decided in the backend from our `users` table, never from
-   JWT claims or client input.
-5. **Keep Nexoro tables off Supabase's Data API.** Use a dedicated `nexoro` schema that is not exposed,
-   and revoke privileges from `anon` and `authenticated`.
-6. **Coverage test.** A test fails if any table with a `tenant_id` column lacks RLS enabled + forced
-   and a policy.
-7. **Connection pooling.** Transaction-local settings work with both Supabase pooler modes; prepared
-   statements do not work in transaction mode. To be verified in Phase 1 (see D5).
+## Security decisions (director review 2026-11-09)
 
-These notes require director approval before Phase 1 implements RLS.
+**Status labels.** **APPROVED** = agreed architecture. **APPROVED IN PRINCIPLE** / **CONDITIONAL** =
+agreed direction with stated conditions. **VERIFY** = an assumption that must be proven against a real
+Supabase project in Phase 1 before anything relies on it (see S6). **Nothing in this section is
+implemented yet.**
+
+### S1 — Tenant isolation layers (APPROVED)
+1. FastAPI authorization is the primary control (authentication, active user, tenant membership, role
+   permissions). RLS is defence in depth that catches application bugs.
+2. Tenant-scoped repositories: tenant data cannot be queried without a tenant context.
+3. PostgreSQL RLS on every tenant table, `ENABLE` + `FORCE`. The app connects as `nexoro_app`:
+   `NOBYPASSRLS`, owns no tables. `postgres` / `service_role` credentials are used only for migrations and
+   Supabase Auth admin calls, never for business queries.
+4. Composite foreign keys `(…_id, tenant_id)` so relationships can never cross tenants.
+5. Nexoro schemas (`nexoro`, `nexoro_sec`, `nexoro_admin`) are not exposed through Supabase's Data API.
+   All privileges are revoked from `anon` and `authenticated`.
+6. Platform-admin status comes only from `nexoro.users.is_platform_admin`. It never comes from JWT claims
+   (Supabase `user_metadata` can be edited by the user) or from client input.
+7. The `app.is_platform_admin` setting is **dropped**. No database setting acts as a blanket RLS bypass.
+8. Session settings are transaction-local only (`set_config(…, true)`). A missing or empty context fails
+   closed: zero rows readable, all writes rejected.
+
+### S2 — Why a raw `app.tenant_id` setting is insufficient
+PostgreSQL accepts any two-part setting name such as `app.tenant_id` as a placeholder, and an ordinary
+session can set it. Anything able to run SQL as `nexoro_app` could therefore claim any tenant: an SQL
+injection bug, a leaked database password, or a stray raw `SET` in our code. **VERIFY:** that
+`nexoro_app` can set placeholder settings on Supabase, and whether `GRANT SET ON PARAMETER` restricts
+placeholders (expected: it does not).
+
+### S3 — Signed, transaction-bound tenant context (APPROVED IN PRINCIPLE)
+Replaces the raw setting. Per database transaction:
+
+1. The backend authenticates and authorizes the request first (S1.1).
+2. The first statement of the transaction is `SELECT txid_current()`.
+3. The backend builds the payload `{v, kid, kind, tenant_id, user_id, txid, exp}` and signs it with
+   **HMAC-SHA256**, using the key identified by `kid`. `exp` is short: issue time + 30 s.
+   `kind` is one of:
+   - `tenant`: a member acting in their own tenant.
+   - `admin_tenant`: a platform admin acting on one named tenant.
+   - `platform_admin`: may call S4 admin functions only. It carries no tenant, so ordinary tenant
+     policies return nothing.
+4. The backend runs `SELECT set_config('app.ctx', :token, true)` (transaction-local, bound parameter).
+5. RLS policies compare `tenant_id = (SELECT nexoro_sec.current_tenant_id())`. The sub-select makes
+   PostgreSQL evaluate the check once per statement rather than per row (**VERIFY** with `EXPLAIN`).
+6. `nexoro_sec.current_tenant_id()` is a `SECURITY DEFINER` function owned by the non-login role
+   `nexoro_sec_owner`, with `search_path = pg_catalog, pg_temp`. Inside PostgreSQL it:
+   - returns NULL if no context is set;
+   - **raises an error** for a present but invalid context, so tampering is loud and auditable:
+     - malformed token, or unknown or revoked `kid`;
+     - HMAC mismatch, compared via a double-HMAC so the comparison takes the same time whether or not the
+       signature is valid;
+     - **`txid` ≠ `txid_current()`**: the transaction-ID check happens inside PostgreSQL;
+     - `exp` < `clock_timestamp()`;
+     - user missing or inactive;
+     - **membership re-check fails**: `tenant` requires an active `memberships` row for
+       (user, tenant); `admin_tenant` and `platform_admin` require `users.is_platform_admin`;
+   - otherwise returns `tenant_id`.
+7. **Keys and rotation.** Keys live in `nexoro_sec.context_keys(kid, secret, status: active | retiring |
+   revoked, created_at)`. Only `nexoro_sec_owner` can read the table; it has no grants. The backend holds
+   the current `kid` and key in its environment, separate from the database password. Keys are loaded by
+   a bootstrap script from the environment, never through migrations or git. Rotation:
+   1. insert the new key as `active`;
+   2. deploy the backend signing with the new `kid`;
+   3. mark the old key `retiring` (still verified);
+   4. mark the old key `revoked` after the grace period.
+8. **Never log tokens or keys.**
+   - SQLAlchemy engine with `hide_parameters=True` and no SQL echo outside local development.
+   - A logging redaction filter for `app.ctx`.
+   - Verifier error messages never include the token.
+   - **VERIFY** Supabase Postgres logging (`log_statement`, error-statement logging and parameter
+     logging) to confirm tokens are not recorded server-side.
+9. **Transactions stay short.** The 30 s expiry is checked against `clock_timestamp()`, so long-running
+   agent work must use many short transactions, never one long transaction.
+
+**What S3 protects against.**
+- A forged context: it cannot be created without the key.
+- A replayed context: it is valid only inside the transaction whose ID it carries, and only for about
+  30 s.
+- A leaked `nexoro_app` password alone: it no longer exposes any tenant's data.
+- A backend bug that signs the wrong tenant: the in-database membership re-check rejects it.
+
+**Explicit limitation: SQL injection within the authorized tenant.** S3 limits *cross-tenant* SQL
+injection; it does **not** stop arbitrary SQL from reaching data *within* the currently authorized
+tenant.
+- Injected SQL runs inside a transaction that already carries a valid context for the current tenant.
+- It can therefore read or modify any rows that tenant's context and `nexoro_app`'s grants allow,
+  including tables the endpoint never meant to touch.
+- It cannot switch to another tenant: it cannot sign, and it cannot reuse a token in another transaction.
+- Injection in a `platform_admin` request could call S4 functions within their narrow scope.
+- Preventing injection itself still depends on parameterized queries and the ORM, no dynamic SQL from
+  input, and least-privilege table and column grants.
+
+**Costs.**
+- One extra round trip per transaction for `txid_current()`.
+- `txid_current()` assigns a transaction ID even to read-only transactions, which increases XID
+  consumption. Autovacuum handles wraparound; monitor it (**VERIFY**).
+- Per-statement HMAC verification and a membership lookup (**VERIFY** overhead).
+
+**Not protected by S3 (trusted or out of scope).**
+- Full backend compromise: the backend holds both the key and the database password.
+- Leaked `service_role` or `postgres` credentials.
+- Supabase operators.
+- A malicious platform admin (audited, not prevented).
+- Referential-integrity side channels: unique and foreign-key checks bypass RLS. Mitigations: per-tenant
+  uniqueness `(tenant_id, …)`, random UUIDs, generic error messages.
+- Cross-tenant resource exhaustion: handled by application limits.
+- Data outside PostgreSQL (Storage, Redis, logs, LangGraph checkpoints, third-party APIs). Each needs its
+  own controls.
+
+### S4 — Restricted cross-tenant admin functions (CONDITIONAL)
+**Condition:** every cross-tenant admin function implements this checklist and passes its tests before
+it is used.
+1. **Schema.** Functions live in `nexoro_admin`, which is not exposed by the Data API. `REVOKE ALL` on
+   the schema from `PUBLIC`, `anon` and `authenticated`. `USAGE` is granted to `nexoro_app` only.
+2. **Dedicated owner.** Functions are owned by the non-login role `nexoro_admin_definer`: not a
+   superuser, no `BYPASSRLS`, `SELECT` only on the columns it needs. It reads through RLS policies
+   `TO nexoro_admin_definer` that require a valid `platform_admin` context (S3).
+3. **Fixed search path.** `SECURITY DEFINER SET search_path = pg_catalog, pg_temp` (`pg_temp` last), and
+   every object name is schema-qualified.
+4. **Restricted EXECUTE.** Create the function, `REVOKE EXECUTE … FROM PUBLIC` (PostgreSQL grants it to
+   `PUBLIC` by default), and `GRANT EXECUTE … TO nexoro_app`, all **in one transaction**. Also
+   `ALTER DEFAULT PRIVILEGES` to revoke `PUBLIC` execution on future functions in the schema.
+5. **Explicit authorization.** The first step of every function verifies a valid `platform_admin`
+   context, including `users.is_platform_admin`. Otherwise it raises `insufficient_privilege`.
+6. **Narrow surface.**
+   - No dynamic SQL; any unavoidable case uses `format()` with `%I`/`%L` on allow-listed names.
+   - Fixed `RETURNS TABLE` columns, capped `LIMIT`s and validated inputs.
+   - Never returns credentials or secrets.
+7. **Audit logging.**
+   - Each call inserts exactly one `nexoro.audit_logs` row in the same transaction: admin user ID from
+     the verified context, function name, parameter summary and row count. If auditing fails, the call
+     fails.
+   - Functions are `VOLATILE`.
+   - `audit_logs` is append-only: no `UPDATE` or `DELETE` for any application role.
+8. **Views.** Any view over tenant tables uses `security_invoker = true`.
+9. **Tests.**
+   - A catalog test for every `SECURITY DEFINER` function: expected owner, `search_path` set, and no
+     `EXECUTE` for `PUBLIC`, `anon` or `authenticated`.
+   - Behaviour tests:
+     - no context → rejected;
+     - a `tenant` context → rejected;
+     - a forged or expired context → rejected;
+     - a valid `platform_admin` context → returns the result and writes exactly one audit row.
+
+### S5 — Required security test gates (APPROVED)
+- RLS isolation tests from the pre-Phase-1 review (T6, T9, T9b, T10, T13).
+- Additional S3 tests:
+  - forged HMAC → rejected;
+  - valid token reused in a later transaction (`txid` mismatch) → rejected;
+  - expired token → rejected;
+  - revoked `kid` → rejected;
+  - `retiring` `kid` → accepted;
+  - valid token for a tenant where the membership was since removed → rejected;
+  - raw `SET app.ctx` without a signature → rejected;
+  - no context → zero rows.
+- S4 tests as listed above.
+
+### S6 — Requires real Supabase verification (Phase 1 gates; not yet verified)
+| # | Assumption to verify | Why it matters |
+|---|---|---|
+| V1 | `nexoro_app` can set placeholder settings; `GRANT SET ON PARAMETER` does not restrict them | Confirms the S2 threat model |
+| V2 | `pgcrypto` is available (expected in the `extensions` schema) and `hmac(…, 'sha256')` works | S3 verification depends on it |
+| V3 | The Supabase `postgres` role can create non-login roles, transfer ownership, and create `SECURITY DEFINER` functions owned by them | S3 / S4 ownership model |
+| V4 | `nexoro*` schemas are not reachable through the Data API with the anon key | S1.5 |
+| V5 | In the chosen pooler mode, `txid_current()` and `set_config(…, true)` behave per transaction, and prepared statements work (D5) | S3 binding and connection mode |
+| V6 | The policy function runs once per statement (InitPlan), with acceptable overhead | S3 performance |
+| V7 | Supabase Postgres logging does not record `app.ctx` values | S3 never-log rule |
+| V8 | Extra XID consumption from `txid_current()` is acceptable | S3 cost |
+| V9 | Clock skew between backend and database is small enough for a 30 s expiry | S3 expiry |
+
+Until V1–V9 are verified, S3 and S4 are approved designs, not proven controls.
