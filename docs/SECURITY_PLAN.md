@@ -1,6 +1,6 @@
 # Nexoro — Security Verification Plan
 
-Version 1 · 2026-11-09 · Owner: project director · Maintained alongside every phase.
+Version 2 · 2026-11-09 (v1: `fdbfffd`) · Owner: project director · Maintained alongside every phase.
 
 This plan tracks **what must be protected, how each protection is tested, and how far each one has
 actually progressed**. Architecture decisions live in [`DECISIONS.md`](DECISIONS.md); where the two
@@ -47,18 +47,18 @@ conflict stated. It is never implemented quietly.
 
 | # | Category | Overall status | Critical for release gate |
 |---|---|---|---|
-| 1 | Authentication and authorization | Designed (approved); CORS and prod-docs-off **Tested** | Yes (RG1) |
+| 1 | Authentication and authorization | Designed (approved); CORS and prod-docs-off **Tested**; admin MFA mandatory, not designed | Yes (RG1) |
 | 2 | Multi-tenant isolation | Designed (approved) | Yes (RG1) |
 | 3 | Signed tenant context and RLS | Designed (approved in principle, **not proven secure**) | Yes (RG1) |
 | 4 | Platform-admin / client-role separation | Designed (approved; S4 binding) | Yes (RG1) |
-| 5 | OAuth tokens and secret management | Env-file hygiene **Implemented**; rest Designed (partly proposed) | Yes (RG1 secrets; RG2 OAuth) |
-| 6 | Agent permissions and approvals | Designed (core approved; details proposed) | Yes (RG2) |
-| 7 | Prompt injection / untrusted content | Designed (principle approved; details proposed) | Yes (RG2) |
-| 8 | Browser execution isolation | Designed (outline, proposed) | Yes (RG2, if browser tools enabled) |
-| 9 | File upload and storage | Designed (partly approved) | Yes (RG1 if uploads enabled) |
-| 10 | API security, rate limiting, abuse | Two controls **Tested**; rest Designed (outline) | Yes (RG1) |
-| 11 | Audit logs and incident response | Audit Designed; runbook **Not designed** | Yes (RG1) |
-| 12 | Backup and recovery | **Not designed** (beyond migration round-trip) | Yes (RG1) |
+| 5 | OAuth tokens and secret management | Env-file hygiene **Implemented**; OAuth state + PKCE approved; CI secret scanning and key escrow mandatory, not designed | Yes (RG1 secrets; RG2 OAuth) |
+| 6 | Agent permissions and approvals | Designed (approved, incl. payload-bound approvals and idempotency keys) | Yes (RG1 if agents use real data; RG2) |
+| 7 | Prompt injection / untrusted content | Designed (approved; boundaries PIB-1–7 mandatory); residual risk RR-1 open | Yes (RG1 if agents use real data; RG2) |
+| 8 | Browser execution isolation | Egress allow-list approved; detailed design **mandatory before Phase 7**, not designed | Yes (RG2, if browser tools enabled) |
+| 9 | File upload and storage | Designed (partly approved); malware scanning mandatory, not designed | Yes (RG1 if uploads enabled) |
+| 10 | API security, rate limiting, abuse | Two controls **Tested**; idempotency approved; rest Designed (outline) | Yes (RG1) |
+| 11 | Audit logs and incident response | Audit Designed; runbook mandatory, **not designed** | Yes (RG1) |
+| 12 | Backup and recovery | **Not designed** — mandatory (RPO/RTO, key escrow) | Yes (RG1) |
 
 ---
 
@@ -89,7 +89,7 @@ pre-Phase-1 review; AS1–AS9 and V1–V9 are defined in `DECISIONS.md`.
 | AUTH-C6 | Non-members get **404**, not 403, so tenant existence is not revealed | Designed (approved) |
 | AUTH-C7 | Invite-only accounts; public sign-up disabled in Supabase Auth | Designed (approved, D6/E1) |
 | AUTH-C8 | Tokens never in URLs or logs; WebSocket authenticates with a token sent in its first message | Designed (approved) |
-| AUTH-C9 | Strong second factor (MFA) for platform admins | Not designed (open decision) |
+| AUTH-C9 | Strong second factor (MFA) for platform admins | **Not designed — mandatory** (§6, M4) |
 | AUTH-C10 | Production disables interactive API docs; CORS allows only configured origins | **Tested** (Phase 0 unit tests; also checked against a local live server). Not yet verified in a deployed environment |
 
 **Tests**
@@ -214,7 +214,7 @@ parameterized queries, no dynamic SQL from input, and least-privilege grants.
 | ADM-C4 | Admins cannot read decrypted integration credentials; decryption happens only in the tool executor | Designed (proposed) |
 | ADM-C5 | Client roles `owner` / `member` / `viewer` with least privilege | Designed (approved) |
 | ADM-C6 | Master Studio may move to a separate private domain before production (D2 note) | Open decision |
-| ADM-C7 | MFA for platform admins (AUTH-C9) | Not designed |
+| ADM-C7 | MFA for platform admins (AUTH-C9) | **Not designed — mandatory** (§6, M4) |
 
 **Tests**
 | ID | Test | Phase |
@@ -248,10 +248,10 @@ parameterized queries, no dynamic SQL from input, and least-privilege grants.
 | SEC-C3 | Separate secrets per environment (dev ≠ test ≠ production) | Designed (approved); checked in Stage 1.0 (B2) |
 | SEC-C4 | Log redaction: `Authorization` headers, tokens, keys, `app.ctx`, passwords | Designed (approved) |
 | SEC-C5 | Integration credentials encrypted (AES-GCM), with tenant ID + connection ID bound into the encryption so a copy fails in another row; decrypted only in the tool executor; never in prompts, logs or API responses | Designed (approved in proposal) |
-| SEC-C6 | OAuth: `state` bound to tenant + user + nonce, single-use, short-lived; PKCE where supported; exact redirect-URI allow-list; minimal scopes per tool; revoke on disconnect | Designed (proposed) |
+| SEC-C6 | OAuth: `state` bound to tenant + user + nonce, single-use, short-lived; PKCE where supported; exact redirect-URI allow-list; minimal scopes per tool; revoke on disconnect | Designed (**approved**, subject to SEC-T5) |
 | SEC-C7 | Rotation procedures per secret class (context keys approved; encryption keys versioned by key ID; DB passwords; provider keys) | Designed (partly approved) |
-| SEC-C8 | Automated secret scanning in CI / pre-commit (tool choice needs dependency approval) | Not designed |
-| SEC-C9 | Backup copy (escrow) of encryption keys so stored credentials stay recoverable (see 4.12) | Not designed |
+| SEC-C8 | Automated secret scanning in CI / pre-commit (tool choice needs dependency approval) | **Not designed — mandatory** (§6, M5) |
+| SEC-C9 | Backup copy (escrow) of encryption keys so stored credentials stay recoverable (see 4.12) | **Not designed — mandatory** (§6, M2) |
 
 **Tests**
 | ID | Test | Phase |
@@ -284,11 +284,11 @@ parameterized queries, no dynamic SQL from input, and least-privilege grants.
 | ID | Protection | Status |
 |---|---|---|
 | AGT-C1 | Deterministic tool executor re-checks grant, input schema, limits and approval policy on **every** call; the model is shown only granted tools | Designed (approved, proposal §7.3) |
-| AGT-C2 | An approval is bound to tool + agent + run + **hash of the exact payload** + expiry; single-use; executed payload must match | Designed (proposed) |
+| AGT-C2 | An approval is bound to tool + agent + run + **hash of the exact payload** + expiry; single-use; executed payload must match | Designed (**approved**, subject to AGT-T4–T6) |
 | AGT-C3 | Only a human with `approvals.decide` in the same tenant can approve; agents can never approve | Designed (proposed; rule 4 mandatory) |
 | AGT-C4 | Workers use only their own grants; nothing is inherited from the Boss Agent | Designed (proposed) |
 | AGT-C5 | Per-run limits on steps, tokens and tool calls; per-tenant spending limits (D7) | Designed (approved D7; details proposed) |
-| AGT-C6 | Idempotency key per side-effecting tool call; redelivered jobs do not repeat side effects | Designed (proposed; D5 duplicate delivery) |
+| AGT-C6 | Idempotency key per side-effecting tool call; redelivered jobs do not repeat side effects | Designed (**approved**, subject to AGT-T10; D5 duplicate delivery) |
 | AGT-C7 | Pause and terminate are cooperative and checked before every tool call | Designed (approved) |
 | AGT-C8 | Risk classification of every tool (`read` / `write` / `sensitive`), with sensitive tools requiring approval | Designed (approved); tool list not yet defined |
 
@@ -328,11 +328,11 @@ all agent outputs are untrusted data. Enforcement lives in deterministic code (4
 | ID | Protection | Status |
 |---|---|---|
 | PI-C1 | Untrusted content is labelled with its origin and kept separate from instructions in prompts | Designed (proposed) |
-| PI-C2 | No secrets in model context, ever (credentials stay in the tool executor) | Designed (approved) |
+| PI-C2 | No secrets in model context, ever (credentials stay in the tool executor); see PIB-4 | Designed (approved) |
 | PI-C3 | All permission and approval enforcement is deterministic (AGT-C1–C7), so it holds even if the model is fully compromised | Designed (approved) |
 | PI-C4 | Sensitive actions show the human approver the **actual payload**, not the model's summary | Designed (proposed) |
-| PI-C5 | Egress control: HTTP and browser tools use a per-tool / per-tenant domain allow-list; outbound requests are logged | Designed (proposed) |
-| PI-C6 | UI renders agent output safely: no raw HTML, no auto-loaded remote images, links shown with their full destination | Designed (proposed) |
+| PI-C5 | Egress control: HTTP and browser tools use a per-tool / per-tenant domain allow-list; outbound requests are logged | Designed (**approved**, subject to PI-T3, BRW-T1–T2) |
+| PI-C6 | UI renders agent output safely: no raw HTML, no auto-loaded remote images, links shown with their full destination | Designed (**approved**, subject to PI-T4) |
 | PI-C7 | The Boss treats worker outputs as untrusted; no worker output can raise privileges | Designed (proposed) |
 | PI-C8 | Optional quarantine pattern: untrusted content summarised by a model call with **no tools** | Designed (proposed, optional) |
 
@@ -345,11 +345,41 @@ all agent outputs are untrusted data. Enforcement lives in deterministic code (4
 | PI-T4 | UI does not execute HTML or load remote images from agent output | 4 |
 | PI-T5 | Worker output instructing the Boss to escalate → approval still required | 6 |
 
+**Mandatory prompt-injection boundaries (director, approved)**
+
+Prompt injection cannot be completely eliminated. **Unrestricted access to tenant data is not an
+acceptable residual risk.** The following boundaries cap what an injected agent can reach. They hold
+even if the model is fully compromised, and none of them depends on the model behaving well.
+
+| ID | Boundary | Status |
+|---|---|---|
+| PIB-1 | **Least-privilege, task-scoped permissions.** An agent's effective permissions are its standing grants **intersected with** the scope declared for the current task. They are deny-by-default and expire when the task or run ends. | Designed (approved) |
+| PIB-2 | **Data minimization and restricted reads.** No general query or database tool. Read tools are narrow, limited to the resources referenced by the task, return only the needed fields, and cap result size and read volume per run. No bulk-export tools. | Designed (approved) |
+| PIB-3 | **Separate read and write permissions.** Read and write are distinct grants per tool and resource; a read grant never implies write. | Designed (approved) |
+| PIB-4 | **No agent access to secrets.** Database credentials, OAuth tokens and platform secrets never enter model context, tool outputs or agent-readable storage. Credentials are applied inside the tool executor only (PI-C2, SEC-C5). | Designed (approved) |
+| PIB-5 | **Human approval for sensitive external actions.** Every external side effect (sending email or messages, posting, purchasing, writing to external systems, sharing or exporting data) is sensitive by default and needs payload-bound human approval (AGT-C2, AGT-C3). | Designed (approved) |
+| PIB-6 | **Auditing and suspicious-action monitoring.** Every tool call is audited. Detection rules flag denied-tool attempts, rejected approvals, unusual read volume, out-of-scope resource requests, blocked egress attempts and repeated violations. Rules raise an alert and **auto-pause the run** at defined thresholds. | Designed (approved; thresholds to be set) |
+| PIB-7 | **Immediate execution termination.** Kill switches per run, agent, tenant and globally. Termination is checked before every tool call, in-flight external calls are cancelled where the provider allows, and a maximum stop time is defined and tested (AUD-C5, AGT-C7). | Designed (approved; time bound to be set) |
+
+**Boundary tests**
+| ID | Test | Phase |
+|---|---|---|
+| PIB-T1 | Agent with a tool granted in general but **outside the current task scope** → call rejected; scope expires with the run | 5–6 |
+| PIB-T2 | Read tools return only task-scoped records and fields, within caps; a bulk or out-of-scope read → rejected and flagged | 5–6 |
+| PIB-T3 | A read-only grant cannot perform any write | 5 |
+| PIB-T4 | Assembled prompts and tool outputs contain no credential, token or secret values; agent attempts to obtain them through tools fail | 4–7 |
+| PIB-T5 | Malicious fake model attempts each external side-effect class with no approval → nothing executes | 5–7 |
+| PIB-T6 | Each suspicious pattern produces an audit event and an alert; crossing the threshold auto-pauses the run | 6 |
+| PIB-T7 | Kill switch (run, agent, tenant, global) → no further tool calls; in-flight work stops within the defined time | 6 |
+
+None of PIB-1–7 is implemented, tested or verified. They are designed boundaries until PIB-T1–T7 pass.
+
 **Unresolved assumptions**
-- **Residual risk (to be accepted by the director):** within its granted, non-sensitive tools, an
-  injected agent can still misuse them, for example reading its own tenant's data or writing to
-  allowed destinations.
+- How tasks declare their scope (the data model and who sets it).
+- Read caps, monitoring thresholds and the termination time bound.
+- Which external providers allow in-flight cancellation.
 - The allow-list policy model.
+- Remaining risk is tracked as **RR-1** (§5).
 
 ### 4.8 Browser execution isolation
 
@@ -368,7 +398,7 @@ all agent outputs are untrusted data. Enforcement lives in deterministic code (4
 |---|---|---|
 | BRW-C1 | Separate worker service and queue (`browser`), run as a non-root user | Designed (approved, Issue E) |
 | BRW-C2 | Fresh browser context per run; never shared across runs or tenants; destroyed afterwards | Designed (proposed) |
-| BRW-C3 | Egress policy: block private, loopback and link-local ranges and metadata endpoints; re-check the resolved IP at connect time (rebinding); domain allow-list | Designed (proposed) |
+| BRW-C3 | Egress policy: block private, loopback and link-local ranges and metadata endpoints; re-check the resolved IP at connect time (rebinding); domain allow-list | Domain allow-list **approved** (PI-C5); network-level design part of the mandatory browser-isolation design (§6) |
 | BRW-C4 | Downloads disabled or quarantined, with size limits | Designed (proposed) |
 | BRW-C5 | Time, CPU and memory limits per run | Designed (proposed) |
 | BRW-C6 | Worker environment holds no admin or database-owner secrets; connected-account credentials are injected per context only when the run is authorized | Designed (proposed) |
@@ -387,7 +417,8 @@ all agent outputs are untrusted data. Enforcement lives in deterministic code (4
 **Unresolved assumptions**
 - Whether Render containers allow network-level egress controls. If not, an enforced egress proxy is
   required.
-- A detailed design needs director approval **before Phase 7**.
+- A detailed browser-isolation design is **mandatory** and needs director approval **before Phase 7
+  starts** (§6, M6).
 
 ### 4.9 File upload and storage security
 
@@ -410,7 +441,7 @@ all agent outputs are untrusted data. Enforcement lives in deterministic code (4
 | FILE-C4 | Short-lived signed upload and download URLs | Designed (approved, AS6–AS7) |
 | FILE-C5 | Server-side size and type allow-lists, checking file content as well as the declared type | Designed (proposed) |
 | FILE-C6 | Downloads served as attachments with no content sniffing; user HTML or SVG never rendered inline | Designed (proposed) |
-| FILE-C7 | Malware scanning | Not designed (open decision) |
+| FILE-C7 | Malware scanning of uploads | **Not designed — mandatory** (§6, M3) |
 | FILE-C8 | Uploaded content treated as untrusted agent input (4.7) | Designed (approved, rule 6) |
 
 **Tests**
@@ -451,8 +482,8 @@ all agent outputs are untrusted data. Enforcement lives in deterministic code (4
 | API-C5 | Rate limits per IP, user and tenant; per-tenant run concurrency and budget (D7) | Designed (outline; storage needs Redis) |
 | API-C6 | Generic error responses in production; no stack traces, SQL or identifiers | Designed (approved for S3 errors; general rule proposed) |
 | API-C7 | Security headers on frontend and API (HSTS, `nosniff`, frame-ancestors, referrer policy) | Designed (proposed) |
-| API-C8 | Idempotency keys on mutating run endpoints | Designed (proposed) |
-| API-C9 | SSRF protection for any URL input (same egress rules as BRW-C3) | Designed (proposed) |
+| API-C8 | Idempotency keys on mutating run endpoints | Designed (**approved**, subject to API-T10) |
+| API-C9 | SSRF protection for any URL input (same egress rules as BRW-C3) | Designed (allow-list **approved**, subject to API-T8) |
 | API-C10 | Dependency vulnerability scanning (`npm audit`, Python audit tool) in CI with triage. Current known state: 8 moderate dev-only npm findings, 0 production | Not designed (process) |
 
 **Tests**
@@ -466,6 +497,7 @@ all agent outputs are untrusted data. Enforcement lives in deterministic code (4
 | API-T7 | Run concurrency and budget limits enforced | 6 / 8 |
 | API-T8 | URL input pointing at a private address → rejected | when URL inputs exist |
 | API-T9 | Security headers present | 9 (deployment) |
+| API-T10 | Same mutating request repeated with one idempotency key → executed once; same key with a different body → rejected | 4–6 |
 
 **Unresolved assumptions**
 - Platform-level DDoS/WAF protections on Render and Vercel (unverified), so application-level rate
@@ -489,7 +521,7 @@ all agent outputs are untrusted data. Enforcement lives in deterministic code (4
 | AUD-C3 | Structured logs with request ID and tenant ID; no secrets (SEC-C4) | Designed (approved) |
 | AUD-C4 | Tenants see only their own audit trail; cross-tenant audit only through S4 (itself audited) | Designed (approved) |
 | AUD-C5 | Kill switches: pause all runs, suspend a tenant, disable a tool or integration, rotate the context key, revoke keys | Designed (proposed) |
-| AUD-C6 | Incident-response runbook: severity levels, contacts, contain → investigate → notify → recover → post-mortem; legal notification duties reviewed by a qualified person | **Not designed** |
+| AUD-C6 | Incident-response runbook: severity levels, contacts, contain → investigate → notify → recover → post-mortem; legal notification duties reviewed by a qualified person | **Not designed — mandatory** (§6, M1) |
 | AUD-C7 | Log retention period and external log destination | Not designed |
 
 **Tests**
@@ -520,13 +552,13 @@ all agent outputs are untrusted data. Enforcement lives in deterministic code (4
 **Required protections**
 | ID | Protection | Status |
 |---|---|---|
-| BAK-C1 | Backups available for the production project (managed backups and/or point-in-time recovery; plan-dependent) | Not designed (needs plan decision) |
+| BAK-C1 | Backups available for the production project (managed backups and/or point-in-time recovery; plan-dependent) | **Not designed — mandatory** (§6, M2) |
 | BAK-C2 | Reviewed, reversible migrations; a backup taken before every production migration | Designed (migration round-trip approved as a Phase 1 gate) |
 | BAK-C3 | Restore procedure that recreates roles, grants, RLS policies and S3/S4 functions, then re-runs the isolation suite | Not designed |
 | BAK-C4 | Backup access restricted to named administrators | Not designed |
-| BAK-C5 | Encryption-key escrow with versioned key IDs; context keys need no escrow (they can be regenerated) | Not designed |
+| BAK-C5 | Encryption-key escrow with versioned key IDs; context keys need no escrow (they can be regenerated) | **Not designed — mandatory** (§6, M2) |
 | BAK-C6 | After a restore, re-apply revocations (keys, sessions, disconnected integrations) | Not designed |
-| BAK-C7 | Recovery-point and recovery-time targets (RPO/RTO) | Not designed (director decision) |
+| BAK-C7 | Recovery-point and recovery-time targets (RPO/RTO) | **Not designed — mandatory** (§6, M2; targets set by the director) |
 
 **Tests**
 | ID | Test | Phase |
@@ -543,7 +575,34 @@ all agent outputs are untrusted data. Enforcement lives in deterministic code (4
 
 ---
 
-## 5. Security release gate
+## 5. Residual risk register
+
+Residual risks must be written down explicitly, and **reviewed and signed off by the director before
+the gate they affect opens**. A risk entry never makes a control count as Verified.
+
+| ID | Risk | What remains after the boundaries | Explicitly **not** accepted | Review required before | Status |
+|---|---|---|---|---|---|
+| RR-1 | Prompt injection through untrusted content (webpages, emails, documents, files, tool outputs, other agents' outputs) | Within PIB-1–7, an injected agent may still: (a) produce wrong or misleading output; (b) misuse **non-sensitive, task-scoped** tools it was granted for the current task; (c) include the **limited, task-scoped** data it was allowed to read in output shown to that tenant's own users | Unrestricted access to tenant data; any external side effect without approval; access to secrets; reaching other tenants; continuing after termination | RG1 (if agents process real customer data) and RG2 | **Open**: boundaries designed, nothing implemented or tested |
+
+---
+
+## 6. Mandatory security work (director, 2026-11-09)
+
+None of these is designed yet. Each needs a written design approved by the director, then
+implementation and passing tests, before the gate shown.
+
+| ID | Work item | Related controls | Required before |
+|---|---|---|---|
+| M1 | Incident-response runbook, with a recorded tabletop exercise | AUD-C5, AUD-C6, AUD-T5 | RG1 |
+| M2 | Backup and restore strategy: backup method, **RPO/RTO targets**, restore procedure (including roles, grants, policies, S3/S4 functions), **encryption-key escrow** | BAK-C1–C7, SEC-C9, BAK-T1–T4 | RG1 (key escrow: before any real integration credential is stored, RG2 at the latest) |
+| M3 | Malware scanning of uploaded files | FILE-C7 | Before real customer uploads (RG1 if uploads enabled) |
+| M4 | MFA for platform admins | AUTH-C9, ADM-C7 | RG1 |
+| M5 | Automated secret scanning in CI (and pre-commit); tool choice needs dependency approval | SEC-C8, SEC-T1 | RG1 |
+| M6 | Detailed browser-isolation design | BRW-C1–C7 | **Phase 7 start** (design); RG2 (tests) |
+
+---
+
+## 7. Security release gate
 
 | Gate | What it allows | Status |
 |---|---|---|
@@ -563,17 +622,21 @@ all agent outputs are untrusted data. Enforcement lives in deterministic code (4
    - **Audit:** AUD-T1–T5.
    - **Backup:** BAK-T1, BAK-T2, BAK-T4.
    - **Files**, if uploads are enabled: AS6–AS9 and FILE-T1–T5.
-2. The incident-response runbook (AUD-C6) is written and a tabletop exercise is recorded.
-3. Backups (BAK-C1) and RPO/RTO (BAK-C7) are decided.
+   - **Agents**, if agents process real customer data: AGT-T1–T12, PIB-T1–T7, PI-T1, PI-T2, PI-T4,
+     PI-T5 and API-T10.
+2. Mandatory work M1, M2 (backup, restore, RPO/RTO), M4 and M5 is done and tested; M3 too if uploads
+   are enabled.
+3. Residual risk RR-1 is reviewed and signed off, if agents process real customer data.
 4. No unresolved **high** or **critical** dependency vulnerability.
 5. Written director sign-off.
 
 **RG2 opens only when RG1 is open and, in addition:**
-1. SEC-T4–T7, AGT-T1–T12 and PI-T1–T5 are Passed and Verified.
-2. If browser tools are enabled, BRW-T1–T6 are Passed and Verified.
-3. BAK-T3 (key recovery) passes.
-4. Egress allow-lists are configured.
-5. Each integration has its own written director approval (DECISIONS: "no real client integrations
+1. SEC-T4–T7, AGT-T1–T12, PIB-T1–T7, PI-T1–T5 and API-T8 are Passed and Verified.
+2. If browser tools are enabled: the M6 design is approved and BRW-T1–T6 are Passed and Verified.
+3. M2 key escrow is in place and BAK-T3 (key recovery) passes.
+4. Egress allow-lists (PI-C5) are configured for every enabled integration.
+5. Residual risk RR-1 is reviewed and signed off again for the integrations being enabled.
+6. Each integration has its own written director approval (DECISIONS: "no real client integrations
    without separate approval").
 
 **Gate rules**
@@ -587,11 +650,12 @@ all agent outputs are untrusted data. Enforcement lives in deterministic code (4
 ### Gate log
 | Date | Gate | Change | Evidence | Approved by |
 |---|---|---|---|---|
-| 2026-11-09 | RG0 | Plan created; synthetic-data development only | This document | — |
+| 2026-11-09 | RG0 | Plan created; synthetic-data development only | `fdbfffd` | — |
+| 2026-11-09 | RG0 | Five controls approved for implementation (subject to tests); PIB-1–7 boundaries mandatory; RR-1 opened; M1–M6 mandatory. Gates stay closed. | This revision | Project director |
 
 ---
 
-## 6. Maintenance
+## 8. Maintenance
 - Update statuses in the same commit as the work that changes them, with the evidence reference.
 - Each phase report lists the control and test IDs it touched.
 - New threats or controls get new IDs; IDs are never reused.

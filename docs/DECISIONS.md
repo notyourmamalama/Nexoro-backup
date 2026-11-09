@@ -323,6 +323,42 @@ Storage when file handling is built), with these tests:
 (what fails, error evidence, options) to the director **before** changing any architecture or project
 setting.
 
+## Security plan review of `fdbfffd` (director, 2026-11-09)
+Details and test IDs are in [`SECURITY_PLAN.md`](SECURITY_PLAN.md). **Approval is for design and
+implementation only. Nothing here is implemented, tested or verified, and none of it may be described
+as verified until supported by passing tests.**
+
+**Approved for implementation, subject to their security tests**
+1. Approval-to-payload binding (AGT-C2; tests AGT-T4–T6).
+2. Egress allow-lists (PI-C5, API-C9, the domain part of BRW-C3; tests PI-T3, BRW-T1–T2, API-T8).
+3. Idempotency keys (AGT-C6, API-C8; tests AGT-T10, API-T10).
+4. Safe rendering of agent output (PI-C6; test PI-T4).
+5. OAuth `state` binding and PKCE (SEC-C6; test SEC-T5).
+
+**Prompt-injection residual risk: not accepted as unrestricted.** Prompt injection cannot be completely
+eliminated, but unrestricted access to tenant data is **not** an acceptable residual risk. These
+boundaries are mandatory (PIB-1–7):
+1. Least-privilege, task-scoped agent permissions.
+2. Data minimization and restricted reads.
+3. Separate read and write permissions.
+4. No agent access to database credentials, OAuth tokens or platform secrets.
+5. Human approval for sensitive external actions.
+6. Auditing and suspicious-action monitoring.
+7. Immediate execution termination capability.
+
+The remaining risk is recorded explicitly as **RR-1** and must be reviewed by the director before
+release (RG1 if agents process real customer data, and RG2).
+
+**Mandatory security work (M1–M6), not yet designed**
+1. Incident-response runbook.
+2. Backup/restore strategy with RPO/RTO and key escrow.
+3. Upload malware scanning.
+4. Platform-admin MFA.
+5. Automated CI secret scanning.
+6. Browser-isolation design, before Phase 7.
+
+This approval alone does not start any implementation or change any application code.
+
 ## Dependency staging (director, 2026-11-09)
 - `psycopg`: approved for **Stage 1.0 only** (read-only environment checks). It is installed when Stage
   1.0 begins.
