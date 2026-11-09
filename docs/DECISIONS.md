@@ -290,6 +290,37 @@ Until V1–V9 are verified, S3 and S4 are approved designs, not proven controls.
   - psycopg pipelining (for example `set_config` together with the first query);
   - few transactions per request.
 
+## E1 — Supabase Data API disabled (APPROVED, director, 2026-11-09)
+The Data API is **disabled** in both `nexoro-dev` and `nexoro-test`. Reasons:
+- FastAPI is Nexoro's only business-data access layer.
+- Backend services connect directly to PostgreSQL.
+- The frontend must not reach business tables through Supabase REST or GraphQL.
+- It removes API surface Nexoro does not need.
+
+This makes decision D3 and security decision S1.5 stronger: Nexoro schemas are unreachable through
+Supabase REST or GraphQL regardless of grants or RLS. Stage 1.0 check B5 verifies that both endpoints
+reject requests.
+
+**Supabase Auth and Storage remain in the architecture.** Their compatibility with a disabled Data API
+is **expected but not verified**. It must be verified when each is implemented (Phase 2 for Auth;
+Storage when file handling is built), with these tests:
+
+| # | Verification test (run against `nexoro-test`) | Pass condition |
+|---|---|---|
+| AS1 | Invite a user through the Auth admin API, called from the backend only | Invite created; user appears in `auth.users` |
+| AS2 | Invited user signs in | Session and access token issued |
+| AS3 | FastAPI verifies the access token against the project's signing keys | Valid token accepted; tampered, expired or foreign tokens rejected |
+| AS4 | Public sign-up attempt with sign-ups disabled | Rejected |
+| AS5 | Token refresh and sign-out | Refresh works; signed-out session refresh fails |
+| AS6 | Create a **private** bucket and upload through a backend-issued signed upload URL | Upload succeeds at the backend-chosen path `tenants/{tenant_id}/…` |
+| AS7 | Download through a short-lived backend-issued signed URL | Succeeds before expiry; fails after |
+| AS8 | Anonymous / publishable-key access to the bucket and objects | Denied |
+| AS9 | Supabase REST and GraphQL endpoints during AS1–AS8 | Still disabled; nothing in Auth or Storage needed them |
+
+**Stop rule:** if Auth or Storage turns out to require the Data API, stop and report the dependency
+(what fails, error evidence, options) to the director **before** changing any architecture or project
+setting.
+
 ## Dependency staging (director, 2026-11-09)
 - `psycopg`: approved for **Stage 1.0 only** (read-only environment checks). It is installed when Stage
   1.0 begins.

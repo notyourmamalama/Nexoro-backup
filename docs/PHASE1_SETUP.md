@@ -38,8 +38,8 @@ The Supabase docs do not list the fields of the "new project" form. These are th
 5. **Database password:** use the generate option. Copy it **only** into your password manager.
 6. **Region:** **South Asia (Mumbai)** (`ap-south-1`). The docs list this region. Assume it **cannot be
    changed** after creation; the docs do not say it can.
-7. **Data API:** if the form offers an "Enable Data API" option, set it according to decision **E1**
-   (Part E).
+7. **Data API:** if the form offers an "Enable Data API" option, turn it **off** (decision **E1**,
+   approved).
 8. Any other options (plan, Postgres version or type, security options): keep the defaults and note
    what was shown.
 9. Create the project and wait until the dashboard shows it as ready.
@@ -56,13 +56,11 @@ dashboard URL.
    - Open Database Settings: `https://supabase.com/dashboard/project/<ref>/database/settings`
    - In **SSL Configuration**, turn on **"Enforce SSL on incoming connections"**.
    - This triggers a short database reboot, which is harmless on a new, empty project.
-2. **Data API**, according to decision **E1**:
-   - **If disabling (recommended):** open
-     `https://supabase.com/dashboard/project/<ref>/integrations/data_api/overview` and turn
-     **"Enable Data API"** off. Then none of the auto-generated REST endpoints respond.
-   - **If keeping it:** open
-     `https://supabase.com/dashboard/project/<ref>/integrations/data_api/settings`, turn
-     **"Automatically expose new tables"** off, and do not add any `nexoro*` schema.
+2. **Disable the Data API** (decision **E1**, approved):
+   - Open `https://supabase.com/dashboard/project/<ref>/integrations/data_api/overview`
+   - Turn **"Enable Data API"** off. If it was already turned off in the creation form, just confirm it
+     is off.
+   - With it off, none of the auto-generated REST endpoints respond, regardless of grants or RLS.
 3. **Sign-ups off** (invite-only, decision D6):
    - Open `https://supabase.com/dashboard/project/<ref>/auth/providers`
    - Turn off **"Allow new users to sign up"** and save.
@@ -159,7 +157,7 @@ Nothing is created or changed in either database.
 | B2 Separation | Compare refs, hosts, passwords and keys across files (comparison results only, no values) | Every pair differs; `ENVIRONMENT` is `development` / `test`; each URL's username matches its own ref |
 | B3 Connectivity | TLS connection to each project via the session pooler as `postgres` | `SELECT version()` succeeds; `ssl` reported in use |
 | B4 V2 pgcrypto | `pg_available_extensions`, `pg_extension` | `pgcrypto` available (schema recorded) |
-| B5 V4 Data API | REST request with the publishable key for a `nexoro` profile | Rejected (Data API disabled, or schema not exposed) |
+| B5 V4 Data API | Requests with the publishable key to `/rest/v1/` (including a `nexoro` profile) and `/graphql/v1` | Both rejected: Data API disabled (E1) |
 | B6 V7 Logging | `SHOW` logging settings, where Supabase permits | Recorded; risk assessed |
 | B7 V9 Clock | Database `clock_timestamp()` vs local UTC | Skew far below the 30 s expiry |
 | B8 Clean projects | List non-system schemas and roles | No unexpected objects |
@@ -203,15 +201,13 @@ Resolved:
 - Region: South Asia (Mumbai) `ap-south-1` for both projects.
 - Render: Singapore is provisional and needs latency testing.
 - Dependencies: approved per stage.
+- **E1 — Data API: disabled in both projects (APPROVED).** Supabase Auth and Storage stay in the
+  architecture. Their compatibility with a disabled Data API is **not yet verified**. Tests AS1–AS9 in
+  `DECISIONS.md` verify it when Auth and Storage are implemented. If either needs the Data API, work
+  stops and the dependency is reported before any architecture change.
 
 Open:
-1. **E1 — Data API.** **Recommendation: disable it entirely in both projects.** This updates my earlier
-   recommendation. Nexoro never uses the Data API, and with it off "none of the auto-generated REST
-   endpoints respond, regardless of grants or RLS". Supabase Auth and Storage are separate services. That
-   they keep working with the Data API off is expected but **not yet verified**; it is checked when
-   Auth arrives in Phase 2. The Data API can be re-enabled later. The alternative is to keep it on with "Automatically expose new tables"
-   off. Decide **before** creating the projects, because the creation form may ask.
-2. **E2 — Production database region** (later, before deployment). See "Regions and latency" in
+1. **E2 — Production database region** (later, before deployment). See "Regions and latency" in
    `DECISIONS.md`.
 
 ---
