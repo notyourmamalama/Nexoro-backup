@@ -116,8 +116,11 @@ Replaces the raw setting. Per database transaction:
    PostgreSQL evaluate the check once per statement rather than per row (**VERIFY** with `EXPLAIN`).
 6. `nexoro_sec.current_tenant_id()` is a `SECURITY DEFINER` function owned by the non-login role
    `nexoro_sec_owner`, with `search_path = pg_catalog, pg_temp`. Inside PostgreSQL it:
-   - returns NULL if no context is set;
-   - **raises an error** for a present but invalid context, so tampering is loud and auditable:
+   - returns NULL if no context is set (no rows readable, writes rejected);
+   - **raises an authorization error** for a present but invalid or tampered context (APPROVED). The
+     error uses SQLSTATE `42501` (`insufficient_privilege`) with a fixed, generic message. It never
+     includes the token, key material, tenant or user identifiers, or which check failed. The backend
+     maps it to a generic HTTP 403 and records an audit event without the token. Invalid cases:
      - malformed token, or unknown or revoked `kid`;
      - HMAC mismatch, compared via a double-HMAC so the comparison takes the same time whether or not the
        signature is valid;
@@ -179,9 +182,9 @@ tenant.
 - Data outside PostgreSQL (Storage, Redis, logs, LangGraph checkpoints, third-party APIs). Each needs its
   own controls.
 
-### S4 — Restricted cross-tenant admin functions (CONDITIONAL)
-**Condition:** every cross-tenant admin function implements this checklist and passes its tests before
-it is used.
+### S4 — Restricted cross-tenant admin functions (CONDITIONAL — binding checklist APPROVED)
+**Binding implementation condition:** every cross-tenant admin function implements this checklist and
+passes its tests before it is used. Implementation and verification belong to Phase 1.
 1. **Schema.** Functions live in `nexoro_admin`, which is not exposed by the Data API. `REVOKE ALL` on
    the schema from `PUBLIC`, `anon` and `authenticated`. `USAGE` is granted to `nexoro_app` only.
 2. **Dedicated owner.** Functions are owned by the non-login role `nexoro_admin_definer`: not a
@@ -241,3 +244,19 @@ it is used.
 | V9 | Clock skew between backend and database is small enough for a 30 s expiry | S3 expiry |
 
 Until V1–V9 are verified, S3 and S4 are approved designs, not proven controls.
+
+---
+
+## Phase 1 gating decisions (director, 2026-11-09)
+1. Phase 1 may begin only after **both** Supabase projects exist and are confirmed to be configured
+   correctly: `nexoro-dev` and `nexoro-test`. The setup checklist is
+   [`PHASE1_SETUP.md`](PHASE1_SETUP.md).
+2. Development and test environments stay completely separate: different projects, credentials and
+   keys. No production data in either.
+3. The signed tenant context (S3) remains approved in principle, **not proven secure**, until V1–V9 are
+   verified against the real Supabase environments.
+4. Work happens in `C:\Nexoro`. `D:\Nexoro` remains an untouched backup.
+5. Phase 1 is implemented in small stages. After each stage, report changed files, commands, test
+   results, security implications and remaining blockers.
+6. No public deployment, no pushing to GitHub, and no real client integrations without separate
+   approval.
