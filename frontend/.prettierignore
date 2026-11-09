@@ -1,0 +1,7 @@
+.next/
+node_modules/
+coverage/
+package-lock.json
+next-env.d.ts
+# Generated and rewritten by `next dev`
+AGENTS.md
