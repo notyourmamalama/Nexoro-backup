@@ -29,6 +29,8 @@ Approval date: 2026-11-09 (Phase 0 approved with amendments).
   Only variables prefixed `NEXT_PUBLIC_` reach the browser, and only public values may use that prefix.
 - Tenant-scoped repositories + backend authorization + cross-tenant security tests.
 - The RLS design must be reviewed carefully. Outcome: see **Security decisions S1–S6** below.
+- The verification status of every security control, and the release gate for real customer data and
+  integrations, are tracked in [`SECURITY_PLAN.md`](SECURITY_PLAN.md).
 
 ## D4 — AI provider
 - Official `anthropic` SDK behind our own `LLMProvider` interface. `FakeProvider` for deterministic tests.

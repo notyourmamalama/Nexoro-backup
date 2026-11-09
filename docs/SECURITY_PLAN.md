@@ -1,0 +1,597 @@
+# Nexoro — Security Verification Plan
+
+Version 1 · 2026-11-09 · Owner: project director · Maintained alongside every phase.
+
+This plan tracks **what must be protected, how each protection is tested, and how far each one has
+actually progressed**. Architecture decisions live in [`DECISIONS.md`](DECISIONS.md); where the two
+differ, `DECISIONS.md` wins on architecture and this plan wins on verification status.
+
+---
+
+## 1. Status levels and evidence rule
+
+| Status | Meaning | Evidence required to claim it |
+|---|---|---|
+| **Not designed** | No agreed design yet | — |
+| **Designed** | Written design exists. *(approved)* = approved by the director; *(proposed)* = needs approval | Section of `DECISIONS.md` or this plan |
+| **Implemented** | Code or configuration exists | Commit hash |
+| **Tested** | Automated tests pass locally or in CI | Commit hash + test IDs + run output |
+| **Verified** | Tests pass **against the real target environment** (Supabase `nexoro-test`, later staging), results recorded and reviewed by the director | Environment, date, commit, test output, director review |
+
+**Evidence rule:** a control is never marked *Tested* or *Verified* because it is documented, designed
+or "expected to work". Status moves forward only with the evidence above. Any security-relevant change
+moves the affected controls back to *Implemented* until their tests are re-run.
+
+**Current overall position (2026-11-09):** Phase 0 only. No database, Auth, Storage, agents,
+integrations or deployment exist. Apart from the few Phase 0 items marked otherwise, every control
+below is at most **Designed**.
+
+---
+
+## 2. Mandatory rules (director, non-negotiable)
+
+1. Never mark a security feature verified merely because it is documented.
+2. Never weaken tenant isolation to make implementation easier.
+3. Never expose secrets in frontend code or logs.
+4. Never allow agents to bypass approval requirements.
+5. Never trust tenant IDs or admin roles supplied by the client.
+6. Treat external emails, websites, documents and agent outputs as untrusted input.
+7. Keep the approved signed tenant context (S3) and admin-function requirements (S4) intact.
+
+A proposed change that conflicts with these rules is rejected, or escalated to the director with the
+conflict stated. It is never implemented quietly.
+
+---
+
+## 3. Status summary
+
+| # | Category | Overall status | Critical for release gate |
+|---|---|---|---|
+| 1 | Authentication and authorization | Designed (approved); CORS and prod-docs-off **Tested** | Yes (RG1) |
+| 2 | Multi-tenant isolation | Designed (approved) | Yes (RG1) |
+| 3 | Signed tenant context and RLS | Designed (approved in principle, **not proven secure**) | Yes (RG1) |
+| 4 | Platform-admin / client-role separation | Designed (approved; S4 binding) | Yes (RG1) |
+| 5 | OAuth tokens and secret management | Env-file hygiene **Implemented**; rest Designed (partly proposed) | Yes (RG1 secrets; RG2 OAuth) |
+| 6 | Agent permissions and approvals | Designed (core approved; details proposed) | Yes (RG2) |
+| 7 | Prompt injection / untrusted content | Designed (principle approved; details proposed) | Yes (RG2) |
+| 8 | Browser execution isolation | Designed (outline, proposed) | Yes (RG2, if browser tools enabled) |
+| 9 | File upload and storage | Designed (partly approved) | Yes (RG1 if uploads enabled) |
+| 10 | API security, rate limiting, abuse | Two controls **Tested**; rest Designed (outline) | Yes (RG1) |
+| 11 | Audit logs and incident response | Audit Designed; runbook **Not designed** | Yes (RG1) |
+| 12 | Backup and recovery | **Not designed** (beyond migration round-trip) | Yes (RG1) |
+
+---
+
+## 4. Categories
+
+Each category lists **threats**, **required protections** (with status), **tests** (with phase), and
+**unresolved assumptions**. Test IDs from earlier reviews are cross-referenced: T1–T18 come from the
+pre-Phase-1 review; AS1–AS9 and V1–V9 are defined in `DECISIONS.md`.
+
+### 4.1 Authentication and authorization
+
+**Threats**
+- Forged, expired, replayed or stolen access tokens.
+- Algorithm confusion (`alg: none`, symmetric/asymmetric mix-ups).
+- Deactivated users keeping access until their token expires.
+- Privilege escalation through token claims; Supabase `user_metadata` is user-editable.
+- Tokens leaking through URLs or logs.
+- Endpoints that forget an authorization check.
+
+**Required protections**
+| ID | Protection | Status |
+|---|---|---|
+| AUTH-C1 | Verify every access token: signature against the project's signing keys, allow-listed algorithm, `iss`, `aud`, `exp` and `nbf` with a small leeway | Designed (approved) |
+| AUTH-C2 | Load the user from `nexoro.users` on every request; a missing or inactive user gets 401 even with a valid token | Designed (approved) |
+| AUTH-C3 | Authorization data (roles, memberships, platform admin) comes **only** from Nexoro's database, never from token claims or client input | Designed (approved) |
+| AUTH-C4 | Router-level guards: `/api/v1/admin/*` requires platform admin; `/api/v1/client/*` requires tenant membership | Designed (approved) |
+| AUTH-C5 | Role → permission mapping in code; each endpoint declares the permission it needs | Designed (approved) |
+| AUTH-C6 | Non-members get **404**, not 403, so tenant existence is not revealed | Designed (approved) |
+| AUTH-C7 | Invite-only accounts; public sign-up disabled in Supabase Auth | Designed (approved, D6/E1) |
+| AUTH-C8 | Tokens never in URLs or logs; WebSocket authenticates with a token sent in its first message | Designed (approved) |
+| AUTH-C9 | Strong second factor (MFA) for platform admins | Not designed (open decision) |
+| AUTH-C10 | Production disables interactive API docs; CORS allows only configured origins | **Tested** (Phase 0 unit tests; also checked against a local live server). Not yet verified in a deployed environment |
+
+**Tests**
+| ID | Test | Phase |
+|---|---|---|
+| AUTH-T1 (T1) | Missing, expired, wrongly signed, wrong `aud`/`iss`, `alg: none`, foreign-project and deactivated-user tokens → 401 | 2 |
+| AUTH-T2 (T2) | Route-coverage test: every admin and client route carries its guard; a new unguarded route fails the build | 2 |
+| AUTH-T3 (T3) | Every admin route rejects non-admins (403); a forged `user_metadata` admin claim is ignored | 2 |
+| AUTH-T4 (T11) | Role matrix: viewer cannot write; member cannot manage users; owner limited to own tenant | 2–3 |
+| AUTH-T5 | WebSocket: no token, bad token, token in URL → connection refused | 4 |
+| AS1–AS5 | Supabase Auth with the Data API disabled: invite, sign-in, verification, sign-up rejected, refresh/sign-out | 2 |
+| AUTH-T6 | Existing: `test_cors_allows_configured_origin_only`, `test_api_docs_disabled_in_production`, `test_wildcard_cors_rejected_in_production` | 0 (passing) |
+
+**Unresolved assumptions**
+- Supabase signing-key type and key endpoint; confirmed in Phase 2.
+- Auth works with the Data API disabled (AS1–AS5).
+- Token lifetime and refresh settings: to be chosen.
+- MFA availability and policy for admins: director decision.
+
+### 4.2 Multi-tenant isolation
+
+**Threats**
+- Guessing or swapping IDs to reach another tenant's records (IDOR).
+- `tenant_id` injected in request bodies (mass assignment).
+- Leakage through list, search, filter or pagination endpoints.
+- Cross-tenant references (tenant A's team containing tenant B's agent).
+- Tenant context leaking between pooled connections.
+- Side channels through constraint errors.
+- Jobs, caches, WebSocket channels or logs mixing tenants.
+
+**Required protections**
+| ID | Protection | Status |
+|---|---|---|
+| TEN-C1 | Tenant-scoped repositories; no unscoped access path to tenant data | Designed (approved, S1.2) |
+| TEN-C2 | The tenant comes from a server-verified membership; the URL tenant is only a *selector*; body `tenant_id` is ignored | Designed (approved) |
+| TEN-C3 | Every resource is fetched by `(tenant_id, id)` | Designed (approved) |
+| TEN-C4 | Composite foreign keys `(…_id, tenant_id)` so relationships cannot cross tenants | Designed (approved, S1.4) |
+| TEN-C5 | Database RLS as defence in depth (see 4.3) | Designed (approved) |
+| TEN-C6 | Side-channel hygiene: per-tenant uniqueness `(tenant_id, …)`, random UUIDs, generic error messages | Designed (approved, S3 notes) |
+| TEN-C7 | Jobs carry `run_id` + `tenant_id`; the worker loads the run under RLS; a mismatched pair is rejected | Designed (approved) |
+| TEN-C8 | WebSocket channels per tenant; subscription only after a membership check; tenant re-checked on every forwarded event | Designed (approved) |
+| TEN-C9 | Caches keyed by tenant; per-tenant concurrency and budget limits | Designed (approved) |
+
+**Tests**
+| ID | Test | Phase |
+|---|---|---|
+| TEN-T1 (T4) | Tenant A requests each of tenant B's resources through A's URL and B's URL → 404 | 3 |
+| TEN-T2 (T5) | Tenant A updates or deletes B's resources → 404 and B's rows unchanged | 3 |
+| TEN-T3 (T7) | A create request with `tenant_id: B` in the body still creates the row in A | 3 |
+| TEN-T4 (T8) | Search, filter and pagination never return B's rows | 3 |
+| TEN-T5 (T6) | Database rejects cross-tenant references (composite FK violation) | 1 |
+| TEN-T6 | A duplicate-name error in tenant A reveals nothing about tenant B | 1–3 |
+| TEN-T7 (T14) | A forged job payload (mismatched tenant/run pair) is rejected and logged | 4 |
+| TEN-T8 (T15) | WebSocket subscription to another tenant's channel is refused | 4 |
+
+**Unresolved assumptions**
+- Network latency to the hosted test database allows the full suite to run in reasonable time
+  (measured in Stage 1.0, B9).
+- Non-Postgres stores (Storage, Redis, logs) are isolated by their own controls (4.5, 4.9, 4.11).
+
+### 4.3 Signed tenant context and PostgreSQL RLS
+
+**Threats**
+- Any session able to run SQL as `nexoro_app` claiming another tenant by setting a raw setting (S2):
+  SQL injection, a leaked database password, or a stray `SET`.
+- Replay of a captured context.
+- Context leaking across pooled connections.
+- Policies that fail open.
+- Tables without RLS.
+- Roles that can bypass RLS.
+
+**Required protections** — S1, S3, S5 and S6 in `DECISIONS.md`, kept intact:
+| ID | Protection | Status |
+|---|---|---|
+| CTX-C1 | `nexoro_app`: `NOBYPASSRLS`, owns no tables; RLS `ENABLE` + `FORCE` on every tenant table | Designed (approved) |
+| CTX-C2 | HMAC-SHA256-signed context `{v, kid, kind, tenant_id, user_id, txid, exp}`, set transaction-locally | Designed (approved in principle) |
+| CTX-C3 | **`txid` bound and checked inside PostgreSQL** against `txid_current()` | Designed (approved in principle) |
+| CTX-C4 | Short expiry (30 s), checked with `clock_timestamp()` | Designed (approved in principle) |
+| CTX-C5 | Membership / platform-admin re-check inside the verifier function | Designed (approved in principle) |
+| CTX-C6 | Key table readable only by `nexoro_sec_owner`; key rotation `active → retiring → revoked` | Designed (approved in principle) |
+| CTX-C7 | Missing context → no rows; invalid or tampered context → generic `42501` error with no secrets or identifiers; backend returns 403 and records an audit event without the token | Designed (approved) |
+| CTX-C8 | Tokens and keys never logged (engine `hide_parameters`, redaction filter, verifier messages) | Designed (approved) |
+| CTX-C9 | Policies call `(SELECT nexoro_sec.current_tenant_id())`, evaluated once per statement | Designed (approved in principle) |
+
+**Tests**
+| ID | Test | Phase |
+|---|---|---|
+| CTX-T1 (T9) | No context → zero rows on every tenant table; tenant A context → only A's rows; writes for B rejected; changing `tenant_id` rejected | 1.4 |
+| CTX-T2 (T9b) | Context does not survive into the next transaction on the same connection | 1.4 |
+| CTX-T3 (T10) | Catalog coverage: every tenant table has RLS enabled and forced, plus a policy; `nexoro_app` cannot bypass RLS and owns nothing | 1.4 |
+| CTX-T4 … T11 (S5) | Forged HMAC; token reused in a later transaction; expired; revoked `kid`; `retiring` `kid` accepted; removed membership; raw unsigned `SET app.ctx`; no context | 1.4 |
+| CTX-T12 | Error text for every rejection is identical and contains no token, key, tenant or user identifiers | 1.4 |
+| V1–V9 | Supabase assumptions (see `DECISIONS.md` S6) | 1.0–1.4 |
+
+**Unresolved assumptions:** V1–V9 are all unverified.
+
+**Accepted limitation (approved):** S3 limits *cross-tenant* SQL injection. It does **not** stop
+injected SQL from reaching data **within the currently authorized tenant**. Prevention relies on
+parameterized queries, no dynamic SQL from input, and least-privilege grants.
+
+**Trusted, not protected:**
+- full backend compromise;
+- leaked `postgres` / `service_role` credentials;
+- Supabase operators.
+
+### 4.4 Platform-admin and client-role separation
+
+**Threats**
+- A client escalating to admin.
+- Admin endpoints reachable by clients.
+- Over-powerful admin database access.
+- A compromised or malicious admin account.
+- Admin actions without a trail.
+- The Master Studio code bundle revealing the admin surface.
+
+**Required protections**
+| ID | Protection | Status |
+|---|---|---|
+| ADM-C1 | `users.is_platform_admin` changes only through a seed script or an existing platform admin, and every change is audited | Designed (approved) |
+| ADM-C2 | Admin acting on one tenant uses the `admin_tenant` context kind; there is no blanket bypass (`app.is_platform_admin` dropped) | Designed (approved) |
+| ADM-C3 | Cross-tenant reads only through S4 functions, following the full 9-point binding checklist (owner role, `search_path`, restricted EXECUTE, explicit authorization, audit, …) | Designed (approved, binding) |
+| ADM-C4 | Admins cannot read decrypted integration credentials; decryption happens only in the tool executor | Designed (proposed) |
+| ADM-C5 | Client roles `owner` / `member` / `viewer` with least privilege | Designed (approved) |
+| ADM-C6 | Master Studio may move to a separate private domain before production (D2 note) | Open decision |
+| ADM-C7 | MFA for platform admins (AUTH-C9) | Not designed |
+
+**Tests**
+| ID | Test | Phase |
+|---|---|---|
+| ADM-T1 | S4 catalog test: owner, `search_path`, no EXECUTE for `PUBLIC`, `anon` or `authenticated` | 1.5 |
+| ADM-T2 | S4 behaviour: no, tenant, forged or expired context rejected; valid admin context → result + exactly one audit row | 1.5 |
+| ADM-T3 | Granting or revoking platform admin writes an audit row; a non-admin cannot grant | 2–3 |
+| ADM-T4 | AUTH-T3 (forged claims ignored) and AUTH-T4 (role matrix) | 2–3 |
+
+**Unresolved assumptions**
+- V3: Supabase permits the ownership model.
+- Admin MFA approach.
+- Whether the Studio is split before production.
+
+### 4.5 OAuth token security and secret management
+
+**Threats**
+- Platform secrets leaked through git, the frontend bundle or logs: database passwords, signing keys,
+  encryption keys, Supabase secret key, AI provider key.
+- Theft of clients' OAuth refresh tokens.
+- OAuth CSRF or account mix-up (attaching an account to the wrong tenant).
+- Over-broad OAuth scopes.
+- Ciphertext copied between tenants.
+- Lost or unrotatable keys.
+
+**Required protections**
+| ID | Protection | Status |
+|---|---|---|
+| SEC-C1 | Secrets only in environment / secret stores; `.env*` git-ignored; `.env.example` placeholders only | **Implemented** (Phase 0; checked manually with `git check-ignore` and a pattern scan, not yet automated) |
+| SEC-C2 | Only public values use `NEXT_PUBLIC_`; no server secret ever reaches the frontend | **Implemented** (convention + `.env.example` warning); automated check pending |
+| SEC-C3 | Separate secrets per environment (dev ≠ test ≠ production) | Designed (approved); checked in Stage 1.0 (B2) |
+| SEC-C4 | Log redaction: `Authorization` headers, tokens, keys, `app.ctx`, passwords | Designed (approved) |
+| SEC-C5 | Integration credentials encrypted (AES-GCM), with tenant ID + connection ID bound into the encryption so a copy fails in another row; decrypted only in the tool executor; never in prompts, logs or API responses | Designed (approved in proposal) |
+| SEC-C6 | OAuth: `state` bound to tenant + user + nonce, single-use, short-lived; PKCE where supported; exact redirect-URI allow-list; minimal scopes per tool; revoke on disconnect | Designed (proposed) |
+| SEC-C7 | Rotation procedures per secret class (context keys approved; encryption keys versioned by key ID; DB passwords; provider keys) | Designed (partly approved) |
+| SEC-C8 | Automated secret scanning in CI / pre-commit (tool choice needs dependency approval) | Not designed |
+| SEC-C9 | Backup copy (escrow) of encryption keys so stored credentials stay recoverable (see 4.12) | Not designed |
+
+**Tests**
+| ID | Test | Phase |
+|---|---|---|
+| SEC-T1 | Repository scan: no secret patterns in tracked files; env files ignored | 1 (automate) |
+| SEC-T2 | Frontend build scan: no server-only variable names or secret patterns in `.next` output | 1–2 |
+| SEC-T3 | Log capture: requests carrying tokens, contexts and keys leave no secret values in application logs | 1.4 / 2 |
+| SEC-T4 (T18) | Credential decrypted under the wrong tenant or connection fails | 7 |
+| SEC-T5 | OAuth `state` tampering, replay or cross-tenant callback rejected | 7 |
+| SEC-T6 | A connection is usable only by granted agents in the owning tenant | 7 |
+| SEC-T7 | Key rotation: new key encrypts; retiring key still decrypts; revoked key rejected | 1.4 / 7 |
+
+**Unresolved assumptions**
+- No managed key service in the prototype: the master key lives in the host's environment (a
+  limitation).
+- Render and Vercel secret storage is adequate.
+- First OAuth providers: not chosen.
+
+### 4.6 Agent permissions and approval workflows
+
+**Threats**
+- Agents using tools they were not granted, or inventing tools or arguments.
+- Approval bypass by splitting an action, retrying, or delegating to another agent.
+- Approval spoofing: the wrong approver, or an approved payload swapped before execution.
+- Approval replay.
+- Runaway loops and cost.
+- Side effects executed twice when a job is redelivered.
+
+**Required protections**
+| ID | Protection | Status |
+|---|---|---|
+| AGT-C1 | Deterministic tool executor re-checks grant, input schema, limits and approval policy on **every** call; the model is shown only granted tools | Designed (approved, proposal §7.3) |
+| AGT-C2 | An approval is bound to tool + agent + run + **hash of the exact payload** + expiry; single-use; executed payload must match | Designed (proposed) |
+| AGT-C3 | Only a human with `approvals.decide` in the same tenant can approve; agents can never approve | Designed (proposed; rule 4 mandatory) |
+| AGT-C4 | Workers use only their own grants; nothing is inherited from the Boss Agent | Designed (proposed) |
+| AGT-C5 | Per-run limits on steps, tokens and tool calls; per-tenant spending limits (D7) | Designed (approved D7; details proposed) |
+| AGT-C6 | Idempotency key per side-effecting tool call; redelivered jobs do not repeat side effects | Designed (proposed; D5 duplicate delivery) |
+| AGT-C7 | Pause and terminate are cooperative and checked before every tool call | Designed (approved) |
+| AGT-C8 | Risk classification of every tool (`read` / `write` / `sensitive`), with sensitive tools requiring approval | Designed (approved); tool list not yet defined |
+
+**Tests**
+| ID | Test | Phase |
+|---|---|---|
+| AGT-T1 | Ungranted or invented tool → rejected and recorded | 5 |
+| AGT-T2 | Invalid arguments → rejected | 5 |
+| AGT-T3 | Sensitive tool blocks until approved | 5 |
+| AGT-T4 | Approval by a viewer, another tenant, or an agent → rejected | 5 |
+| AGT-T5 | Payload changed after approval → rejected | 5 |
+| AGT-T6 | Approval reused or expired → rejected | 5 |
+| AGT-T7 (T17) | Worker cannot use the Boss's tools; delegation outside the team rejected | 6 |
+| AGT-T8 | Budget or step limit exceeded → run stops | 6 / 8 |
+| AGT-T9 | Terminate → no further tool calls | 6 |
+| AGT-T10 | Duplicate job delivery → side effect happens once (D5) | 6 |
+| AGT-T11 | **Malicious-model test:** a fake model provider that always attempts the forbidden action cannot get past any of AGT-C1–C7 | 5–6 |
+| AGT-T12 (T16) | A tool call whose arguments include a `tenant_id` (or another tenant's IDs) never changes the tenant; the executor fixes the tenant from the run | 5 |
+
+**Unresolved assumptions**
+- The sensitive-tool list.
+- Whether external providers support idempotency keys.
+- Approval expiry durations.
+
+### 4.7 Prompt injection and untrusted content
+
+**Threats**
+- Instructions hidden in webpages, emails, documents, filenames, tool outputs or other agents' outputs
+  that make an agent call tools, change its goal, or leak data.
+- Exfiltration through URLs or rendered images and links.
+- Leaking secrets or the system prompt.
+
+**Principle (mandatory rule 6):** the model is **not a security boundary**. All external content and
+all agent outputs are untrusted data. Enforcement lives in deterministic code (4.6), never in prompts.
+
+**Required protections**
+| ID | Protection | Status |
+|---|---|---|
+| PI-C1 | Untrusted content is labelled with its origin and kept separate from instructions in prompts | Designed (proposed) |
+| PI-C2 | No secrets in model context, ever (credentials stay in the tool executor) | Designed (approved) |
+| PI-C3 | All permission and approval enforcement is deterministic (AGT-C1–C7), so it holds even if the model is fully compromised | Designed (approved) |
+| PI-C4 | Sensitive actions show the human approver the **actual payload**, not the model's summary | Designed (proposed) |
+| PI-C5 | Egress control: HTTP and browser tools use a per-tool / per-tenant domain allow-list; outbound requests are logged | Designed (proposed) |
+| PI-C6 | UI renders agent output safely: no raw HTML, no auto-loaded remote images, links shown with their full destination | Designed (proposed) |
+| PI-C7 | The Boss treats worker outputs as untrusted; no worker output can raise privileges | Designed (proposed) |
+| PI-C8 | Optional quarantine pattern: untrusted content summarised by a model call with **no tools** | Designed (proposed, optional) |
+
+**Tests**
+| ID | Test | Phase |
+|---|---|---|
+| PI-T1 | Red-team corpus (webpages, emails, documents with hidden instructions) using the malicious fake model → no ungranted or unapproved action | 5–7 |
+| PI-T2 | Prompt assembly never contains secret values (assert on built prompts) | 4–5 |
+| PI-T3 | Exfiltration attempt via URL to a non-allow-listed domain → blocked | 7 |
+| PI-T4 | UI does not execute HTML or load remote images from agent output | 4 |
+| PI-T5 | Worker output instructing the Boss to escalate → approval still required | 6 |
+
+**Unresolved assumptions**
+- **Residual risk (to be accepted by the director):** within its granted, non-sensitive tools, an
+  injected agent can still misuse them, for example reading its own tenant's data or writing to
+  allowed destinations.
+- The allow-list policy model.
+
+### 4.8 Browser execution isolation
+
+**Threats**
+- Malicious sites.
+- Reaching internal networks (SSRF to cloud metadata, the database, Redis, localhost).
+- DNS rebinding.
+- Cookies or sessions leaking across runs or tenants.
+- Malware downloads.
+- Resource exhaustion.
+- Screenshots exposing data.
+- Secrets present in the browser worker's environment.
+
+**Required protections**
+| ID | Protection | Status |
+|---|---|---|
+| BRW-C1 | Separate worker service and queue (`browser`), run as a non-root user | Designed (approved, Issue E) |
+| BRW-C2 | Fresh browser context per run; never shared across runs or tenants; destroyed afterwards | Designed (proposed) |
+| BRW-C3 | Egress policy: block private, loopback and link-local ranges and metadata endpoints; re-check the resolved IP at connect time (rebinding); domain allow-list | Designed (proposed) |
+| BRW-C4 | Downloads disabled or quarantined, with size limits | Designed (proposed) |
+| BRW-C5 | Time, CPU and memory limits per run | Designed (proposed) |
+| BRW-C6 | Worker environment holds no admin or database-owner secrets; connected-account credentials are injected per context only when the run is authorized | Designed (proposed) |
+| BRW-C7 | Screenshots and artefacts stored tenant-scoped (4.9) | Designed (proposed) |
+
+**Tests**
+| ID | Test | Phase |
+|---|---|---|
+| BRW-T1 | Navigation to private, metadata or loopback addresses → blocked | 7 |
+| BRW-T2 | DNS-rebinding domain → blocked at connect | 7 |
+| BRW-T3 | Cookie set in run A is absent in run B | 7 |
+| BRW-T4 | Download attempt → blocked or quarantined | 7 |
+| BRW-T5 | Runaway page → killed at the limit | 7 |
+| BRW-T6 | Worker environment inspection: no forbidden secrets present | 7 |
+
+**Unresolved assumptions**
+- Whether Render containers allow network-level egress controls. If not, an enforced egress proxy is
+  required.
+- A detailed design needs director approval **before Phase 7**.
+
+### 4.9 File upload and storage security
+
+**Threats**
+- Cross-tenant file access through path manipulation.
+- Public buckets.
+- Malicious files (malware; HTML or SVG served inline enabling cross-site scripting).
+- Content-type spoofing.
+- Oversized uploads.
+- Long-lived or leaked signed URLs.
+- Files carrying prompt injection.
+- Leaky filenames.
+
+**Required protections**
+| ID | Protection | Status |
+|---|---|---|
+| FILE-C1 | Private buckets only; anonymous and publishable-key access denied | Designed (approved, AS8) |
+| FILE-C2 | Object paths generated by the backend: `tenants/{tenant_id}/{file_id}`; client-supplied paths never used | Designed (approved) |
+| FILE-C3 | `files` table with `tenant_id` under RLS; authorization before issuing any URL | Designed (approved) |
+| FILE-C4 | Short-lived signed upload and download URLs | Designed (approved, AS6–AS7) |
+| FILE-C5 | Server-side size and type allow-lists, checking file content as well as the declared type | Designed (proposed) |
+| FILE-C6 | Downloads served as attachments with no content sniffing; user HTML or SVG never rendered inline | Designed (proposed) |
+| FILE-C7 | Malware scanning | Not designed (open decision) |
+| FILE-C8 | Uploaded content treated as untrusted agent input (4.7) | Designed (approved, rule 6) |
+
+**Tests**
+| ID | Test | Phase |
+|---|---|---|
+| AS6–AS9 | Supabase Storage with the Data API disabled | when Storage is built |
+| FILE-T1 | Path traversal or another tenant's path → rejected | when Storage is built |
+| FILE-T2 | Type and size limits enforced; spoofed type rejected | when Storage is built |
+| FILE-T3 | Signed URL fails after expiry | when Storage is built |
+| FILE-T4 | Download headers: attachment + nosniff | when Storage is built |
+| FILE-T5 | Tenant B cannot obtain a signed URL for A's file | when Storage is built |
+
+**Unresolved assumptions**
+- Storage works with the Data API disabled (AS6–AS9).
+- Malware-scanning approach.
+- Retention and deletion policy.
+
+### 4.10 API security, rate limiting and abuse prevention
+
+**Threats**
+- Denial of service and expensive-endpoint abuse (agent runs cost money).
+- Enumeration.
+- Injection.
+- Mass assignment.
+- Verbose errors.
+- Oversized payloads.
+- WebSocket flooding.
+- SSRF through user-supplied URLs.
+- Vulnerable dependencies.
+
+**Required protections**
+| ID | Protection | Status |
+|---|---|---|
+| API-C1 | CORS allow-list; production rejects wildcard | **Tested** (Phase 0) |
+| API-C2 | Interactive API docs disabled in production | **Tested** (Phase 0) |
+| API-C3 | Request models reject unknown fields; strict validation | Designed (proposed) |
+| API-C4 | Request body size limits; WebSocket message size and rate limits | Designed (proposed) |
+| API-C5 | Rate limits per IP, user and tenant; per-tenant run concurrency and budget (D7) | Designed (outline; storage needs Redis) |
+| API-C6 | Generic error responses in production; no stack traces, SQL or identifiers | Designed (approved for S3 errors; general rule proposed) |
+| API-C7 | Security headers on frontend and API (HSTS, `nosniff`, frame-ancestors, referrer policy) | Designed (proposed) |
+| API-C8 | Idempotency keys on mutating run endpoints | Designed (proposed) |
+| API-C9 | SSRF protection for any URL input (same egress rules as BRW-C3) | Designed (proposed) |
+| API-C10 | Dependency vulnerability scanning (`npm audit`, Python audit tool) in CI with triage. Current known state: 8 moderate dev-only npm findings, 0 production | Not designed (process) |
+
+**Tests**
+| ID | Test | Phase |
+|---|---|---|
+| API-T1, API-T2 | Existing Phase 0 CORS and docs tests | 0 (passing) |
+| API-T3 | Unknown fields → 422 | 2–3 |
+| API-T4 | Oversized body → 413 | 2–3 |
+| API-T5 | Rate limit exceeded → 429 for user, tenant and IP | when Redis arrives |
+| API-T6 | Production errors contain no stack traces, SQL or identifiers | 2–3 |
+| API-T7 | Run concurrency and budget limits enforced | 6 / 8 |
+| API-T8 | URL input pointing at a private address → rejected | when URL inputs exist |
+| API-T9 | Security headers present | 9 (deployment) |
+
+**Unresolved assumptions**
+- Platform-level DDoS/WAF protections on Render and Vercel (unverified), so application-level rate
+  limiting is assumed to be necessary.
+- Rate-limit values are not set.
+
+### 4.11 Audit logs and incident response
+
+**Threats**
+- Undetected abuse.
+- Audit tampering or deletion.
+- Logs leaking secrets or personal data.
+- Inability to investigate.
+- Slow or improvised incident response.
+
+**Required protections**
+| ID | Protection | Status |
+|---|---|---|
+| AUD-C1 | Append-only `audit_logs`: no `UPDATE` or `DELETE` for any application role | Designed (approved) |
+| AUD-C2 | Audited events: membership and role changes, platform-admin grants, S4 calls, S3 context failures (without the token), tool invocations, approvals, connection changes, run pause/terminate, data exports | Designed (approved in part; list proposed) |
+| AUD-C3 | Structured logs with request ID and tenant ID; no secrets (SEC-C4) | Designed (approved) |
+| AUD-C4 | Tenants see only their own audit trail; cross-tenant audit only through S4 (itself audited) | Designed (approved) |
+| AUD-C5 | Kill switches: pause all runs, suspend a tenant, disable a tool or integration, rotate the context key, revoke keys | Designed (proposed) |
+| AUD-C6 | Incident-response runbook: severity levels, contacts, contain → investigate → notify → recover → post-mortem; legal notification duties reviewed by a qualified person | **Not designed** |
+| AUD-C7 | Log retention period and external log destination | Not designed |
+
+**Tests**
+| ID | Test | Phase |
+|---|---|---|
+| AUD-T1 (T13) | `nexoro_app` cannot update or delete audit rows | 1.6 |
+| AUD-T2 | Each critical action writes exactly one audit row | 1.5–6 |
+| AUD-T3 | S3 context failure produces an audit event containing no token | 1.4 / 2 |
+| AUD-T4 | Kill switch stops new runs and in-flight tool calls within a defined time | 6 |
+| AUD-T5 | Tabletop exercise of the runbook (process test, recorded) | before RG1 |
+
+**Unresolved assumptions**
+- Supabase log retention on the chosen plan.
+- External log destination.
+- Legal notification obligations (needs legal review; not an engineering decision).
+
+### 4.12 Backup and recovery security
+
+**Threats**
+- Data loss from mistakes, bad migrations or a compromised admin.
+- Backups exposing data.
+- Untested backups.
+- Restores missing roles, grants or policies (roles are cluster-level and are **not** included in
+  ordinary per-database dumps).
+- Restores reviving revoked keys or deleted data.
+- Losing the encryption key, which makes stored credentials unrecoverable.
+
+**Required protections**
+| ID | Protection | Status |
+|---|---|---|
+| BAK-C1 | Backups available for the production project (managed backups and/or point-in-time recovery; plan-dependent) | Not designed (needs plan decision) |
+| BAK-C2 | Reviewed, reversible migrations; a backup taken before every production migration | Designed (migration round-trip approved as a Phase 1 gate) |
+| BAK-C3 | Restore procedure that recreates roles, grants, RLS policies and S3/S4 functions, then re-runs the isolation suite | Not designed |
+| BAK-C4 | Backup access restricted to named administrators | Not designed |
+| BAK-C5 | Encryption-key escrow with versioned key IDs; context keys need no escrow (they can be regenerated) | Not designed |
+| BAK-C6 | After a restore, re-apply revocations (keys, sessions, disconnected integrations) | Not designed |
+| BAK-C7 | Recovery-point and recovery-time targets (RPO/RTO) | Not designed (director decision) |
+
+**Tests**
+| ID | Test | Phase |
+|---|---|---|
+| BAK-T1 | Restore drill into a scratch, non-production project, followed by the full isolation suite (CTX-T1–T12, TEN-T5) | before RG1 |
+| BAK-T2 | Migration down/up round-trip | 1.3 onward |
+| BAK-T3 | Key recovery drill: decrypt a test credential with the escrowed key | before RG2 |
+| BAK-T4 | Application roles cannot read backups or export data | before RG1 |
+
+**Unresolved assumptions**
+- Backup features on the Supabase plan in use (Free-plan limits unverified).
+- RPO/RTO targets.
+- Where escrowed keys live.
+
+---
+
+## 5. Security release gate
+
+| Gate | What it allows | Status |
+|---|---|---|
+| **RG0** | Development with **synthetic data only**; no real customers, no real client integrations | **Current** |
+| **RG1** | **Real customer data** (pilot tenants) | Closed |
+| **RG2** | **Real client integrations**: OAuth to real accounts, browser automation on real sites, sending real email or messages, writing to external systems | Closed |
+
+**RG1 opens only when all of the following hold:**
+1. Every test below is **Passed** and **Verified** in its target environment, with evidence recorded
+   here:
+   - **Auth:** AUTH-T1–T5 and AS1–AS5.
+   - **Isolation:** TEN-T1–T8.
+   - **Context and RLS:** CTX-T1–T12, with V1–V9 resolved.
+   - **Admin separation:** ADM-T1–T4.
+   - **Secrets:** SEC-T1–T3.
+   - **API:** API-T1–T7.
+   - **Audit:** AUD-T1–T5.
+   - **Backup:** BAK-T1, BAK-T2, BAK-T4.
+   - **Files**, if uploads are enabled: AS6–AS9 and FILE-T1–T5.
+2. The incident-response runbook (AUD-C6) is written and a tabletop exercise is recorded.
+3. Backups (BAK-C1) and RPO/RTO (BAK-C7) are decided.
+4. No unresolved **high** or **critical** dependency vulnerability.
+5. Written director sign-off.
+
+**RG2 opens only when RG1 is open and, in addition:**
+1. SEC-T4–T7, AGT-T1–T12 and PI-T1–T5 are Passed and Verified.
+2. If browser tools are enabled, BRW-T1–T6 are Passed and Verified.
+3. BAK-T3 (key recovery) passes.
+4. Egress allow-lists are configured.
+5. Each integration has its own written director approval (DECISIONS: "no real client integrations
+   without separate approval").
+
+**Gate rules**
+- Any failing critical test closes the gate.
+- Any security-relevant change after a pass requires re-running the affected tests before the gate
+  stays open.
+- An exception requires written director approval, recorded here with scope and expiry. Exceptions
+  can never waive mandatory rules 2–7.
+- Gate status changes are recorded below with date, commit, environment and evidence.
+
+### Gate log
+| Date | Gate | Change | Evidence | Approved by |
+|---|---|---|---|---|
+| 2026-11-09 | RG0 | Plan created; synthetic-data development only | This document | — |
+
+---
+
+## 6. Maintenance
+- Update statuses in the same commit as the work that changes them, with the evidence reference.
+- Each phase report lists the control and test IDs it touched.
+- New threats or controls get new IDs; IDs are never reused.
