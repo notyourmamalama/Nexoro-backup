@@ -260,3 +260,46 @@ Until V1–V9 are verified, S3 and S4 are approved designs, not proven controls.
    results, security implications and remaining blockers.
 6. No public deployment, no pushing to GitHub, and no real client integrations without separate
    approval.
+
+## Regions and latency (director, 2026-11-09)
+**APPROVED**
+- `nexoro-dev` and `nexoro-test` both use Supabase **South Asia (Mumbai), `ap-south-1`**.
+- Render does not offer Mumbai. Render and Supabase must not be assumed to be colocated.
+- **Singapore** is the *provisional* Render region for the eventual backend deployment, subject to
+  latency testing. Nothing is deployed yet.
+
+**Latency consideration (recorded for the deployment decision)**
+- The backend-to-database link is the chattiest link in the system. Each database transaction under the
+  signed tenant context (S3) costs about 3–4 network round trips: `txid_current()`, `set_config`, the
+  query itself, and `COMMIT`. Some can be pipelined; the `txid_current()` round trip cannot, because
+  the backend must know the transaction ID before it can sign.
+- With the backend in Singapore and the database in Mumbai, every round trip crosses regions. Expected
+  cost: tens of milliseconds per round trip, so roughly 3–4× that per transaction and more per request
+  with several transactions. **To be measured; not yet measured.**
+- `nexoro-dev` and `nexoro-test` are development resources. Mumbai keeps them close to the development
+  laptop, which makes local development and the network-bound test suite faster. Their region does
+  **not** fix the production database region.
+- **Open decision, before any production deployment:** the production database region. Options:
+  1. Colocate it with the backend (for example Supabase Singapore + Render Singapore). This is the
+     lowest-latency option.
+  2. Keep it in Mumbai if there is a data-residency requirement, and either accept cross-region latency
+     or host the backend in Mumbai with another provider.
+
+  Measure first. Mitigations if regions differ:
+  - a persistent in-process connection pool, so TLS handshakes are not repeated per request;
+  - psycopg pipelining (for example `set_config` together with the first query);
+  - few transactions per request.
+
+## Dependency staging (director, 2026-11-09)
+- `psycopg`: approved for **Stage 1.0 only** (read-only environment checks). It is installed when Stage
+  1.0 begins.
+- `SQLAlchemy` and `Alembic`: approved when **Stage 1.1** begins.
+- No later-stage dependency is installed early.
+
+## Setup boundaries (director, 2026-11-09)
+- The user creates both Supabase projects personally; Claude does not create them.
+- Dev and test environments are kept completely separate.
+- Database passwords, connection strings, signing keys and other secrets are never requested or printed
+  in chat or logs.
+- Stage 1.0 is read-only and starts only after both projects and both local env files are ready.
+- No stage starts automatically. Each stage ends with a report and waits for review.
