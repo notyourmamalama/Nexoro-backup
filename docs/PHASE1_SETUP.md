@@ -1,7 +1,7 @@
 # Phase 1 — Environment Setup Checklist
 
-Status: **waiting for the user to create the Supabase projects.** No database work starts until every
-item in Part A is done and Part B (Stage 1.0) has passed and been reviewed by the director.
+Status: **Part A done. Stage 1.0 complete and approved by the director (2026-11-10)**; results are in
+Part B. Stage 1.1 has **not** started and needs separate approval.
 
 Ground rules (director decisions — see `DECISIONS.md`):
 - Two **completely separate** Supabase projects: `nexoro-dev` and `nexoro-test`, both in
@@ -81,9 +81,13 @@ Notes on the connection string:
   on the Free plan, and the transaction pooler (6543) is evaluated later (V5) before any use.
 - Copy the **host exactly from the Connect dialog**. It has the form
   `aws-<index>-<region>.pooler.supabase.com`, and the docs say it cannot be worked out from the region.
+  Two projects in the same region normally show the **same** pooler host; that is expected.
 - The username in the string is `postgres.<ref>`. Replace `[YOUR-PASSWORD]` with the database password,
   **percent-encoding** reserved characters (`@`→`%40`, `#`→`%23`, `/`→`%2F`, `:`→`%3A`, `&`→`%26`,
   `?`→`%3F`, space→`%20`).
+- **Lesson from Stage 1.0:** a raw `@` inside the password makes the database driver split the string at
+  the wrong place. The finished string must contain **exactly one** `@`, the one before the host. Use a
+  generated password, and a **different** one for each project.
 - Use the new **publishable** key, not the legacy `anon` key. Supabase is deprecating the legacy keys
   by the end of 2026.
 
@@ -154,7 +158,7 @@ Nothing is created or changed in either database.
 | Check | How | Pass condition |
 |---|---|---|
 | B1 Files | Both env files exist and are git-ignored. Only variable **names** are printed. | All required variables set in both |
-| B2 Separation | Compare refs, hosts, passwords and keys across files (comparison results only, no values) | Every pair differs; `ENVIRONMENT` is `development` / `test`; each URL's username matches its own ref |
+| B2 Separation | Compare refs, usernames, passwords and keys across files (comparison results only, no values); check connection-string encoding offline | Every pair differs **except the pooler host**, which is expected to be identical for projects on the same regional pooler (see note below); `ENVIRONMENT` is `development` / `test`; each username is `postgres.<own ref>`; exactly one structural `@`; whole password percent-encoded |
 | B3 Connectivity | TLS connection to each project via the session pooler as `postgres` | `SELECT version()` succeeds; `ssl` reported in use |
 | B4 V2 pgcrypto | `pg_available_extensions`, `pg_extension` | `pgcrypto` available (schema recorded) |
 | B5 V4 Data API | Requests with the publishable key to `/rest/v1/` (including a `nexoro` profile) and `/graphql/v1` | Both rejected: Data API disabled (E1) |
@@ -163,10 +167,67 @@ Nothing is created or changed in either database.
 | B8 Clean projects | List non-system schemas and roles | No unexpected objects |
 | B9 Latency | Time simple round trips from the laptop to each project | Recorded (baseline for the region decision) |
 
+**B2 correction (2026-11-10).** The original pass condition wrongly required different pooler hosts.
+Projects that share a regional pooler have **identical** pooler hostnames. Project separation is
+verified by **distinct project refs** and **distinct `postgres.<project_ref>` usernames** (plus distinct
+passwords), not by the hostname.
+
 V1, V3, V5, V6 and V8 need roles or objects. They run in Stages 1.2–1.4, **on `nexoro-test` first**,
 and on `nexoro-dev` only after they pass.
 
 Stage 1.0 ends with a report and **stops** for director review.
+
+### Stage 1.0 results (completed 2026-11-10, approved by the director)
+
+**Scope and safety**
+- All checks were **read-only**. Every SQL statement ran in a `READ ONLY` transaction
+  (`transaction_read_only = on` confirmed during the run), and no `txid_current()` was called.
+- **No database writes, schema changes, role creation, migrations or project-setting changes occurred**
+  in either project.
+- An offline pre-flight (B1, B2 and connection-string encoding) gated every network connection.
+- No secret values were printed. Two independent audits of the run logs found no secret values or
+  fragments.
+
+**Run history**
+1. **First run:** B2 and B3 failed. Both projects had the **same** database password, and it contained an
+   unencoded `@`.
+   - The database driver's error message printed a **6-character password fragment** in the tool
+     output, and the failed hostname lookup may have sent it to the DNS resolver.
+   - Response: the log was scrubbed, redaction was hardened to cover credential fragments, and **both
+     passwords were rotated**.
+2. **Second run:** the offline pre-flight stopped before any connection. An `@` was still unencoded.
+3. **Third run:** all pass conditions met.
+
+**Results (both `nexoro-dev` and `nexoro-test`)**
+| Check | Result |
+|---|---|
+| B1 Files | PASS: both files git-ignored and untracked; 8/8 variables; no placeholders |
+| B2 Separation | PASS: refs, usernames, database passwords, keys and generated secrets all distinct; exactly one structural `@`; passwords fully percent-encoded; both in `ap-south-1`, session pooler, port 5432. Pooler host identical (expected) |
+| B3 Connectivity | PASS: **PostgreSQL 17.11**; **TLS in use** (protocol version not reported by the client library) |
+| B4 pgcrypto (V2) | PASS: pgcrypto 1.3 installed in schema `extensions`; `hmac(…, 'sha256')` on a dummy message **matched** the Python reference |
+| B5 Data API (V4) | All probes rejected (`/rest/v1/` → 401, `/graphql/v1` → 503), but **V4 is NOT VERIFIED**; see `DECISIONS.md` S6 |
+| B6 Logging (V7) | Recorded; **V7 PARTIALLY ASSESSED**; see `DECISIONS.md` S6 |
+| B7 Clock (V9) | PASS: maximum skew **37 ms** (dev) and **33 ms** (test) against a 30 s expiry |
+| B8 Clean projects | PASS: no `nexoro*` schemas or roles; no tables in `public`. Present by default: 9 Supabase schemas, 15 Supabase roles, and one Supabase-provided function `public.rls_auto_enable` (to be examined read-only in Stage 1.2) |
+| B9 Latency | Recorded below |
+
+**Latency, measured from the development laptop.** These figures are **not** Render Singapore
+measurements and do not answer the production-region question (E2).
+
+| Measurement | dev | test |
+|---|---|---|
+| Query round trip `select 1` (median / p95) | 60 / 77 ms | 62 / 86 ms |
+| Full transaction BEGIN + query + COMMIT (median) | 194 ms | 207 ms |
+| TCP connect to pooler (median) | 78 ms | 177 ms |
+| New connection including TLS and authentication (median) | 449 ms | 616 ms |
+| Estimated signed-context (S3) overhead per transaction (about 4 round trips) | ~241 ms | ~248 ms |
+| HTTPS request to the project API (median) | 1003 ms | 1244 ms |
+
+**Outstanding from Stage 1.0**
+- **Manual dashboard confirmation that "Enable Data API" is off, in both projects** (V4).
+- Read-only examination of `public.rls_auto_enable` before any migration (Stage 1.2).
+- The two mandatory Stage 1.2 requirements recorded in `DECISIONS.md` (SCRAM verifier; bound
+  parameters for tenant-context tokens).
 
 ---
 
@@ -184,7 +245,7 @@ Stage 1.0 ends with a report and **stops** for director review.
 
 | Stage | Scope | New dependencies | Gate before the next stage |
 |---|---|---|---|
-| 1.0 | Environment verification (Part B) | `psycopg` | Director confirms environments |
+| 1.0 | Environment verification (Part B) — **complete, approved 2026-11-10** | `psycopg` (installed: `psycopg[binary]` 3.3.8) | Director confirms environments — **done** |
 | 1.1 | Engine, session and settings; safety guard (Part C) | `sqlalchemy`, `alembic` | Guard tests pass; existing checks green |
 | 1.2 | Bootstrap: schemas `nexoro`, `nexoro_sec`, `nexoro_admin`; roles `nexoro_app`, `nexoro_sec_owner`, `nexoro_admin_definer`; grants and revokes | — | V1, V3 verified; app connects as `nexoro_app` (V5) |
 | 1.3 | Core tables (`tenants`, `users`, `memberships`, `resource_limits`, `audit_logs`) with composite keys; Alembic round-trip | — | Migrations up/down/up clean |

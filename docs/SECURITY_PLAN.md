@@ -1,6 +1,6 @@
 # Nexoro — Security Verification Plan
 
-Version 2 · 2026-11-09 (v1: `fdbfffd`) · Owner: project director · Maintained alongside every phase.
+Version 3 · 2026-11-10 (v1: `fdbfffd`, v2: `c934a73`) · Owner: project director · Maintained alongside every phase.
 
 This plan tracks **what must be protected, how each protection is tested, and how far each one has
 actually progressed**. Architecture decisions live in [`DECISIONS.md`](DECISIONS.md); where the two
@@ -22,9 +22,16 @@ differ, `DECISIONS.md` wins on architecture and this plan wins on verification s
 or "expected to work". Status moves forward only with the evidence above. Any security-relevant change
 moves the affected controls back to *Implemented* until their tests are re-run.
 
-**Current overall position (2026-11-09):** Phase 0 only. No database, Auth, Storage, agents,
-integrations or deployment exist. Apart from the few Phase 0 items marked otherwise, every control
-below is at most **Designed**.
+**Current overall position (2026-11-10):** Phase 0 complete; Phase 1 **Stage 1.0** (read-only
+environment verification) complete and approved. The two Supabase projects exist, but no Nexoro schema,
+role, table, Auth, Storage, agent, integration or deployment exists yet. Verified so far:
+- **V2**, limited to the test performed (pgcrypto available; one HMAC-SHA256 computation matched a
+  reference value);
+- **V9**, development laptop measurements only; it must be re-verified from the deployment host;
+- **SEC-C3**, development vs test secret separation only (production does not exist yet).
+
+Apart from those and the few Phase 0 items marked otherwise, every control below is at most
+**Designed**.
 
 ---
 
@@ -49,9 +56,9 @@ conflict stated. It is never implemented quietly.
 |---|---|---|---|
 | 1 | Authentication and authorization | Designed (approved); CORS and prod-docs-off **Tested**; admin MFA mandatory, not designed | Yes (RG1) |
 | 2 | Multi-tenant isolation | Designed (approved) | Yes (RG1) |
-| 3 | Signed tenant context and RLS | Designed (approved in principle, **not proven secure**) | Yes (RG1) |
+| 3 | Signed tenant context and RLS | Designed (approved in principle, **not proven secure**). V2 verified (pgcrypto HMAC test only); V9 verified (development laptop only); V4 **not verified**; V7 **partially assessed**; V1, V3, V5, V6, V8 not tested | Yes (RG1) |
 | 4 | Platform-admin / client-role separation | Designed (approved; S4 binding) | Yes (RG1) |
-| 5 | OAuth tokens and secret management | Env-file hygiene **Implemented**; OAuth state + PKCE approved; CI secret scanning and key escrow mandatory, not designed | Yes (RG1 secrets; RG2 OAuth) |
+| 5 | OAuth tokens and secret management | Env-file hygiene **Implemented**; dev/test separation **Verified** (Stage 1.0); SCRAM verifier requirement added (SEC-C10); OAuth state + PKCE approved; CI secret scanning and key escrow mandatory, not designed | Yes (RG1 secrets; RG2 OAuth) |
 | 6 | Agent permissions and approvals | Designed (approved, incl. payload-bound approvals and idempotency keys) | Yes (RG1 if agents use real data; RG2) |
 | 7 | Prompt injection / untrusted content | Designed (approved; boundaries PIB-1–7 mandatory); residual risk RR-1 open | Yes (RG1 if agents use real data; RG2) |
 | 8 | Browser execution isolation | Egress allow-list approved; detailed design **mandatory before Phase 7**, not designed | Yes (RG2, if browser tools enabled) |
@@ -173,6 +180,7 @@ pre-Phase-1 review; AS1–AS9 and V1–V9 are defined in `DECISIONS.md`.
 | CTX-C7 | Missing context → no rows; invalid or tampered context → generic `42501` error with no secrets or identifiers; backend returns 403 and records an audit event without the token | Designed (approved) |
 | CTX-C8 | Tokens and keys never logged (engine `hide_parameters`, redaction filter, verifier messages) | Designed (approved) |
 | CTX-C9 | Policies call `(SELECT nexoro_sec.current_tenant_id())`, evaluated once per statement | Designed (approved in principle) |
+| CTX-C10 | Tenant-context tokens are sent **only as server-side bound parameters**, never interpolated or embedded in SQL text, never through client-side binding (DECISIONS R2) | Designed (**mandatory**, Stage 1.2+) |
 
 **Tests**
 | ID | Test | Phase |
@@ -182,9 +190,21 @@ pre-Phase-1 review; AS1–AS9 and V1–V9 are defined in `DECISIONS.md`.
 | CTX-T3 (T10) | Catalog coverage: every tenant table has RLS enabled and forced, plus a policy; `nexoro_app` cannot bypass RLS and owns nothing | 1.4 |
 | CTX-T4 … T11 (S5) | Forged HMAC; token reused in a later transaction; expired; revoked `kid`; `retiring` `kid` accepted; removed membership; raw unsigned `SET app.ctx`; no context | 1.4 |
 | CTX-T12 | Error text for every rejection is identical and contains no token, key, tenant or user identifiers | 1.4 |
+| CTX-T13 | The token reaches PostgreSQL only as a bound parameter: a test asserts the executed SQL text never contains the token, and a static check rejects string-formatted or client-side-bound `app.ctx` code | 1.4 |
 | V1–V9 | Supabase assumptions (see `DECISIONS.md` S6) | 1.0–1.4 |
 
-**Unresolved assumptions:** V1–V9 are all unverified.
+**Unresolved assumptions** (status 2026-11-10):
+- **V2 verified**, limited to pgcrypto availability and one HMAC-SHA256 computation matching a
+  reference value. The S3 verifier function is not built or tested.
+- **V9 verified** for the development laptop only; it must be re-verified from the deployment host.
+- **V4 NOT VERIFIED**: the REST 401 and GraphQL 503 responses do not independently prove the Data API is
+  disabled; manual dashboard confirmation is outstanding for both projects.
+- **V7 PARTIALLY ASSESSED**: PostgreSQL logging settings recorded; Supabase platform and pooler logs not
+  verified.
+- V1, V3, V5, V6 and V8 not tested.
+
+**Observed in Stage 1.0:** the Supabase `postgres` role has `BYPASSRLS`. It must never carry application
+traffic (CTX-C1); application traffic uses `nexoro_app`.
 
 **Accepted limitation (approved):** S3 limits *cross-tenant* SQL injection. It does **not** stop
 injected SQL from reaching data **within the currently authorized tenant**. Prevention relies on
@@ -245,13 +265,14 @@ parameterized queries, no dynamic SQL from input, and least-privilege grants.
 |---|---|---|
 | SEC-C1 | Secrets only in environment / secret stores; `.env*` git-ignored; `.env.example` placeholders only | **Implemented** (Phase 0; checked manually with `git check-ignore` and a pattern scan, not yet automated) |
 | SEC-C2 | Only public values use `NEXT_PUBLIC_`; no server secret ever reaches the frontend | **Implemented** (convention + `.env.example` warning); automated check pending |
-| SEC-C3 | Separate secrets per environment (dev ≠ test ≠ production) | Designed (approved); checked in Stage 1.0 (B2) |
+| SEC-C3 | Separate secrets per environment (dev ≠ test ≠ production) | **Verified for dev vs test** (Stage 1.0 B2, 2026-11-10: refs, usernames, database passwords, keys and generated secrets all distinct). Production not yet created |
 | SEC-C4 | Log redaction: `Authorization` headers, tokens, keys, `app.ctx`, passwords | Designed (approved) |
 | SEC-C5 | Integration credentials encrypted (AES-GCM), with tenant ID + connection ID bound into the encryption so a copy fails in another row; decrypted only in the tool executor; never in prompts, logs or API responses | Designed (approved in proposal) |
 | SEC-C6 | OAuth: `state` bound to tenant + user + nonce, single-use, short-lived; PKCE where supported; exact redirect-URI allow-list; minimal scopes per tool; revoke on disconnect | Designed (**approved**, subject to SEC-T5) |
 | SEC-C7 | Rotation procedures per secret class (context keys approved; encryption keys versioned by key ID; DB passwords; provider keys) | Designed (partly approved) |
 | SEC-C8 | Automated secret scanning in CI / pre-commit (tool choice needs dependency approval) | **Not designed — mandatory** (§6, M5) |
 | SEC-C9 | Backup copy (escrow) of encryption keys so stored credentials stay recoverable (see 4.12) | **Not designed — mandatory** (§6, M2) |
+| SEC-C10 | Database role passwords set only with a **client-computed SCRAM-SHA-256 verifier**; plaintext passwords never appear in SQL, because DDL is logged (`log_statement = ddl`; DECISIONS R1) | Designed (**mandatory**, Stage 1.2) |
 
 **Tests**
 | ID | Test | Phase |
@@ -263,6 +284,7 @@ parameterized queries, no dynamic SQL from input, and least-privilege grants.
 | SEC-T5 | OAuth `state` tampering, replay or cross-tenant callback rejected | 7 |
 | SEC-T6 | A connection is usable only by granted agents in the owning tenant | 7 |
 | SEC-T7 | Key rotation: new key encrypts; retiring key still decrypts; revoked key rejected | 1.4 / 7 |
+| SEC-T8 | Role-creation SQL text contains a `SCRAM-SHA-256$…` verifier and never the plaintext password; the role can log in with the password | 1.2 |
 
 **Unresolved assumptions**
 - No managed key service in the prototype: the master key lives in the host's environment (a
@@ -615,9 +637,9 @@ implementation and passing tests, before the gate shown.
    here:
    - **Auth:** AUTH-T1–T5 and AS1–AS5.
    - **Isolation:** TEN-T1–T8.
-   - **Context and RLS:** CTX-T1–T12, with V1–V9 resolved.
+   - **Context and RLS:** CTX-T1–T13, with V1–V9 resolved.
    - **Admin separation:** ADM-T1–T4.
-   - **Secrets:** SEC-T1–T3.
+   - **Secrets:** SEC-T1–T3 and SEC-T8.
    - **API:** API-T1–T7.
    - **Audit:** AUD-T1–T5.
    - **Backup:** BAK-T1, BAK-T2, BAK-T4.
@@ -651,7 +673,8 @@ implementation and passing tests, before the gate shown.
 | Date | Gate | Change | Evidence | Approved by |
 |---|---|---|---|---|
 | 2026-11-09 | RG0 | Plan created; synthetic-data development only | `fdbfffd` | — |
-| 2026-11-09 | RG0 | Five controls approved for implementation (subject to tests); PIB-1–7 boundaries mandatory; RR-1 opened; M1–M6 mandatory. Gates stay closed. | This revision | Project director |
+| 2026-11-09 | RG0 | Five controls approved for implementation (subject to tests); PIB-1–7 boundaries mandatory; RR-1 opened; M1–M6 mandatory. Gates stay closed. | `c934a73` | Project director |
+| 2026-11-10 | RG0 | Stage 1.0 complete (read-only, both projects). V2 verified (pgcrypto HMAC test only); V9 verified (dev laptop only; deployment host pending); SEC-C3 verified (dev vs test only); V4 not verified; V7 partially assessed. New mandatory controls SEC-C10 (SCRAM verifier, test SEC-T8) and CTX-C10 (bound parameters, test CTX-T13), both tests required for RG1. Incident: a 6-character DB-password fragment appeared in tool output during the first run; passwords rotated, redaction hardened. Gates stay closed. | `docs/PHASE1_SETUP.md` Part B | Project director |
 
 ---
 

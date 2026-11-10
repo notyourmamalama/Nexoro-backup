@@ -232,18 +232,38 @@ passes its tests before it is used. Implementation and verification belong to Ph
   - no context → zero rows.
 - S4 tests as listed above.
 
-### S6 — Requires real Supabase verification (Phase 1 gates; not yet verified)
-| # | Assumption to verify | Why it matters |
-|---|---|---|
-| V1 | `nexoro_app` can set placeholder settings; `GRANT SET ON PARAMETER` does not restrict them | Confirms the S2 threat model |
-| V2 | `pgcrypto` is available (expected in the `extensions` schema) and `hmac(…, 'sha256')` works | S3 verification depends on it |
-| V3 | The Supabase `postgres` role can create non-login roles, transfer ownership, and create `SECURITY DEFINER` functions owned by them | S3 / S4 ownership model |
-| V4 | `nexoro*` schemas are not reachable through the Data API with the anon key | S1.5 |
-| V5 | In the chosen pooler mode, `txid_current()` and `set_config(…, true)` behave per transaction, and prepared statements work (D5) | S3 binding and connection mode |
-| V6 | The policy function runs once per statement (InitPlan), with acceptable overhead | S3 performance |
-| V7 | Supabase Postgres logging does not record `app.ctx` values | S3 never-log rule |
-| V8 | Extra XID consumption from `txid_current()` is acceptable | S3 cost |
-| V9 | Clock skew between backend and database is small enough for a 30 s expiry | S3 expiry |
+### S6 — Requires real Supabase verification (Phase 1 gates; per-item status below)
+| # | Assumption to verify | Why it matters | Status (2026-11-10) |
+|---|---|---|---|
+| V1 | `nexoro_app` can set placeholder settings; `GRANT SET ON PARAMETER` does not restrict them | Confirms the S2 threat model | Not tested (Stage 1.2) |
+| V2 | `pgcrypto` is available (expected in the `extensions` schema) and `hmac(…, 'sha256')` works | S3 verification depends on it | **VERIFIED** in Stage 1.0 on both projects, **limited to the test performed**: pgcrypto 1.3 is installed in `extensions`, and one HMAC-SHA256 computation on a dummy message matched a Python reference value. The S3 verifier function itself is not built or tested |
+| V3 | The Supabase `postgres` role can create non-login roles, transfer ownership, and create `SECURITY DEFINER` functions owned by them | S3 / S4 ownership model | Not tested (Stage 1.2). Observed: `postgres` has `CREATEROLE` |
+| V4 | `nexoro*` schemas are not reachable through the Data API with the anon key | S1.5 | **NOT VERIFIED.** See the note below |
+| V5 | In the chosen pooler mode, `txid_current()` and `set_config(…, true)` behave per transaction, and prepared statements work (D5) | S3 binding and connection mode | Not tested (Stages 1.2–1.4) |
+| V6 | The policy function runs once per statement (InitPlan), with acceptable overhead | S3 performance | Not tested (Stage 1.4) |
+| V7 | Supabase Postgres logging does not record `app.ctx` values | S3 never-log rule | **PARTIALLY ASSESSED.** See the note below |
+| V8 | Extra XID consumption from `txid_current()` is acceptable | S3 cost | Not tested (Stage 1.4) |
+| V9 | Clock skew between backend and database is small enough for a 30 s expiry | S3 expiry | **VERIFIED for the development laptop** (maximum 37 ms on dev, 33 ms on test). Must be re-checked from the deployment host |
+
+**V4 note.** In Stage 1.0, `/rest/v1/` returned **HTTP 401** ("Secret API key required"), with and without
+a `nexoro` profile header, and `/graphql/v1` returned **HTTP 503** (PostgREST `PGRST002`, "Could not query
+the database for the schema cache"). Every probe was rejected, but these responses **do not independently
+prove that the Data API is disabled**: the gateway and PostgREST still answered. **Outstanding:**
+- manual dashboard confirmation that "Enable Data API" is off, in **both** projects;
+- a stronger probe against a real `nexoro` table once tables exist (Stage 1.3 or later).
+
+The approved architecture (E1: Data API disabled) is unchanged.
+
+**V7 note.** Observed on both projects: `log_statement = ddl`, `log_min_error_statement = error`,
+`log_min_duration_statement = -1`, `log_min_messages = warning`, `log_parameter_max_length = -1`,
+`log_parameter_max_length_on_error = 0`, `log_error_verbosity = default`. What this means:
+- **DDL statements are logged in full**, so a plaintext password in a `CREATE ROLE`/`ALTER ROLE`
+  statement would be written to the logs (hence requirement R1 below).
+- Statements that raise errors are logged as text, but bound parameter values are not logged on error.
+  A token passed as a server-side bound parameter therefore does not appear (hence requirement R2).
+
+Only these PostgreSQL settings were assessed. **Supabase platform logs, the pooler's logs and the log
+explorer were not verified** and cannot be checked from SQL.
 
 Until V1–V9 are verified, S3 and S4 are approved designs, not proven controls.
 
@@ -287,6 +307,11 @@ Until V1–V9 are verified, S3 and S4 are approved designs, not proven controls.
   2. Keep it in Mumbai if there is a data-residency requirement, and either accept cross-region latency
      or host the backend in Mumbai with another provider.
 
+  **Measured so far (Stage 1.0, 2026-11-10), from the development laptop only:** about **60 ms** per
+  query round trip to Mumbai, about 200 ms per BEGIN + query + COMMIT, and an estimated ~245 ms of S3
+  overhead per transaction. These are **not** Render Singapore figures. The Singapore-to-Mumbai latency
+  is still unmeasured.
+
   Measure first. Mitigations if regions differ:
   - a persistent in-process connection pool, so TLS handshakes are not repeated per request;
   - psycopg pipelining (for example `set_config` together with the first query);
@@ -301,7 +326,9 @@ The Data API is **disabled** in both `nexoro-dev` and `nexoro-test`. Reasons:
 
 This makes decision D3 and security decision S1.5 stronger: Nexoro schemas are unreachable through
 Supabase REST or GraphQL regardless of grants or RLS. Stage 1.0 check B5 verifies that both endpoints
-reject requests.
+reject requests. *(Clarification, 2026-11-10: both endpoints rejected the requests in Stage 1.0, but
+that does not prove the Data API is disabled. V4 remains **NOT VERIFIED**; see S6. This decision is
+unchanged.)*
 
 **Supabase Auth and Storage remain in the architecture.** Their compatibility with a disabled Data API
 is **expected but not verified**. It must be verified when each is implemented (Phase 2 for Auth;
@@ -359,9 +386,42 @@ release (RG1 if agents process real customer data, and RG2).
 
 This approval alone does not start any implementation or change any application code.
 
+## Stage 1.0 outcome and new mandatory requirements (director, 2026-11-10)
+Stage 1.0 (read-only environment verification, B1–B9) is **complete and approved** for both
+`nexoro-dev` and `nexoro-test`. Results are in [`PHASE1_SETUP.md`](PHASE1_SETUP.md) Part B. No database
+writes or schema changes occurred.
+
+**Mandatory implementation requirements for Stage 1.2 and later** (designed, not yet implemented)
+- **R1 — No plaintext database passwords in SQL.** Role passwords (for example `nexoro_app`) are set
+  only with a **client-computed SCRAM-SHA-256 password verifier** (`PASSWORD 'SCRAM-SHA-256$…'`), never
+  with the plaintext password, because DDL statements are logged (V7). Control **SEC-C10**; test
+  **SEC-T8**, which is required for release gate **RG1**.
+- **R2 — Tenant-context tokens only as server-side bound parameters.** The S3 token is always sent as a
+  server-side bound parameter (for example `set_config('app.ctx', $1, true)`). It is never interpolated
+  or embedded in SQL text, and client-side binding is never used for it. Control **CTX-C10**; test
+  **CTX-T13**, which is required for release gate **RG1**.
+
+**Recorded observations**
+- **B2 correction:** projects on the same regional pooler share an identical pooler hostname.
+  Separation is verified by distinct project refs and distinct `postgres.<project_ref>` usernames (and
+  distinct passwords), not by different hostnames.
+- **The Supabase `postgres` role has `BYPASSRLS`** (not a superuser; has `CREATEROLE` and `CREATEDB`).
+  It **must never be used for application traffic**; this restates S1.3. Application traffic uses
+  `nexoro_app` (`NOBYPASSRLS`).
+- **`public.rls_auto_enable`**: a Supabase-provided function present in both projects. It must be
+  **examined read-only in Stage 1.2, before any migration**, to confirm how it interacts with Nexoro's
+  schemas and RLS setup.
+- **Incident:** in the first Stage 1.0 run, a 6-character fragment of a database password appeared in
+  tool output (unencoded `@`). Both database passwords were rotated and redaction was hardened before
+  the successful run.
+
+**Still outstanding:** V4 manual dashboard confirmation (both projects), V7 platform-log verification,
+V1, V3, V5, V6 and V8.
+
 ## Dependency staging (director, 2026-11-09)
-- `psycopg`: approved for **Stage 1.0 only** (read-only environment checks). It is installed when Stage
-  1.0 begins.
+- `psycopg`: approved for **Stage 1.0 only** (read-only environment checks). Installed in Stage 1.0 as
+  `psycopg[binary]` 3.3.8 (the `binary` extra bundles libpq, which Windows lacks), together with its
+  dependencies `psycopg-binary` 3.3.8 and `tzdata` 2026.6.
 - `SQLAlchemy` and `Alembic`: approved when **Stage 1.1** begins.
 - No later-stage dependency is installed early.
 
