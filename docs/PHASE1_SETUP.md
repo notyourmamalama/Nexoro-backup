@@ -205,7 +205,7 @@ Stage 1.0 ends with a report and **stops** for director review.
 | B2 Separation | PASS: refs, usernames, database passwords, keys and generated secrets all distinct; exactly one structural `@`; passwords fully percent-encoded; both in `ap-south-1`, session pooler, port 5432. Pooler host identical (expected) |
 | B3 Connectivity | PASS: **PostgreSQL 17.11**; **TLS in use** (protocol version not reported by the client library) |
 | B4 pgcrypto (V2) | PASS: pgcrypto 1.3 installed in schema `extensions`; `hmac(…, 'sha256')` on a dummy message **matched** the Python reference |
-| B5 Data API (V4) | All probes rejected (`/rest/v1/` → 401, `/graphql/v1` → 503), but **V4 is NOT VERIFIED**; see `DECISIONS.md` S6 |
+| B5 Data API (V4) | All probes rejected (`/rest/v1/` → 401, `/graphql/v1` → 503). Dashboard later confirmed "Enable Data API" OFF and `nexoro` not exposed in both projects (2026-11-10). **V4 is still NOT VERIFIED** (table probe pending); see `DECISIONS.md` S6 |
 | B6 Logging (V7) | Recorded; **V7 PARTIALLY ASSESSED**; see `DECISIONS.md` S6 |
 | B7 Clock (V9) | PASS: maximum skew **37 ms** (dev) and **33 ms** (test) against a 30 s expiry |
 | B8 Clean projects | PASS: no `nexoro*` schemas or roles; no tables in `public`. Present by default: 9 Supabase schemas, 15 Supabase roles, and one Supabase-provided function `public.rls_auto_enable` (to be examined read-only in Stage 1.2) |
@@ -224,7 +224,9 @@ measurements and do not answer the production-region question (E2).
 | HTTPS request to the project API (median) | 1003 ms | 1244 ms |
 
 **Outstanding from Stage 1.0**
-- **Manual dashboard confirmation that "Enable Data API" is off, in both projects** (V4).
+- ~~Manual dashboard confirmation that "Enable Data API" is off, in both projects (V4).~~ **Done
+  2026-11-10:** OFF in `nexoro-dev` and `nexoro-test`; `nexoro` absent from exposed schemas in both.
+  V4 stays NOT VERIFIED until the table probe (Stage 1.3 or later).
 - Read-only examination of `public.rls_auto_enable` before any migration (Stage 1.2).
 - The two mandatory Stage 1.2 requirements recorded in `DECISIONS.md` (SCRAM verifier; bound
   parameters for tenant-context tokens).

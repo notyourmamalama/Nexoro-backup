@@ -238,7 +238,7 @@ passes its tests before it is used. Implementation and verification belong to Ph
 | V1 | `nexoro_app` can set placeholder settings; `GRANT SET ON PARAMETER` does not restrict them | Confirms the S2 threat model | Not tested (Stage 1.2) |
 | V2 | `pgcrypto` is available (expected in the `extensions` schema) and `hmac(…, 'sha256')` works | S3 verification depends on it | **VERIFIED** in Stage 1.0 on both projects, **limited to the test performed**: pgcrypto 1.3 is installed in `extensions`, and one HMAC-SHA256 computation on a dummy message matched a Python reference value. The S3 verifier function itself is not built or tested |
 | V3 | The Supabase `postgres` role can create non-login roles, transfer ownership, and create `SECURITY DEFINER` functions owned by them | S3 / S4 ownership model | Not tested (Stage 1.2). Observed: `postgres` has `CREATEROLE` |
-| V4 | `nexoro*` schemas are not reachable through the Data API with the anon key | S1.5 | **NOT VERIFIED.** See the note below |
+| V4 | `nexoro*` schemas are not reachable through the Data API with the anon key | S1.5 | **NOT VERIFIED.** Dashboard evidence recorded 2026-11-10 ("Enable Data API" OFF; `nexoro` not exposed, in both projects); the stronger probe against a real Nexoro table is still pending. See the note below |
 | V5 | In the chosen pooler mode, `txid_current()` and `set_config(…, true)` behave per transaction, and prepared statements work (D5) | S3 binding and connection mode | Not tested (Stages 1.2–1.4) |
 | V6 | The policy function runs once per statement (InitPlan), with acceptable overhead | S3 performance | Not tested (Stage 1.4) |
 | V7 | Supabase Postgres logging does not record `app.ctx` values | S3 never-log rule | **PARTIALLY ASSESSED.** See the note below |
@@ -248,9 +248,19 @@ passes its tests before it is used. Implementation and verification belong to Ph
 **V4 note.** In Stage 1.0, `/rest/v1/` returned **HTTP 401** ("Secret API key required"), with and without
 a `nexoro` profile header, and `/graphql/v1` returned **HTTP 503** (PostgREST `PGRST002`, "Could not query
 the database for the schema cache"). Every probe was rejected, but these responses **do not independently
-prove that the Data API is disabled**: the gateway and PostgREST still answered. **Outstanding:**
-- manual dashboard confirmation that "Enable Data API" is off, in **both** projects;
-- a stronger probe against a real `nexoro` table once tables exist (Stage 1.3 or later).
+prove that the Data API is disabled**: the gateway and PostgREST still answered.
+
+**Manual dashboard confirmation (2026-11-10, reported by the director).** In the Supabase dashboard
+(Integrations → Data API):
+
+| Project | "Enable Data API" | `nexoro` in exposed schemas |
+|---|---|---|
+| `nexoro-dev` | **OFF** | **No** |
+| `nexoro-test` | **OFF** | **No** |
+
+This is configuration evidence, not a functional test. V4 therefore **remains NOT VERIFIED**.
+**Outstanding:** a stronger probe against a real `nexoro` table once tables exist (Stage 1.3 or later).
+A request using the publishable key must be rejected.
 
 The approved architecture (E1: Data API disabled) is unchanged.
 
@@ -415,8 +425,8 @@ writes or schema changes occurred.
   tool output (unencoded `@`). Both database passwords were rotated and redaction was hardened before
   the successful run.
 
-**Still outstanding:** V4 manual dashboard confirmation (both projects), V7 platform-log verification,
-V1, V3, V5, V6 and V8.
+**Still outstanding:** V4's stronger probe against a real `nexoro` table (the dashboard confirmation was
+completed 2026-11-10; V4 remains NOT VERIFIED), V7 platform-log verification, V1, V3, V5, V6 and V8.
 
 ## Dependency staging (director, 2026-11-09)
 - `psycopg`: approved for **Stage 1.0 only** (read-only environment checks). Installed in Stage 1.0 as

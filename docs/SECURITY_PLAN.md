@@ -198,7 +198,9 @@ pre-Phase-1 review; AS1–AS9 and V1–V9 are defined in `DECISIONS.md`.
   reference value. The S3 verifier function is not built or tested.
 - **V9 verified** for the development laptop only; it must be re-verified from the deployment host.
 - **V4 NOT VERIFIED**: the REST 401 and GraphQL 503 responses do not independently prove the Data API is
-  disabled; manual dashboard confirmation is outstanding for both projects.
+  disabled. Manual dashboard confirmation was recorded on **2026-11-10**: "Enable Data API" is OFF and
+  `nexoro` is absent from the exposed schemas, in both projects. This is configuration evidence only;
+  the stronger probe against a real Nexoro table (Stage 1.3 or later) is still pending.
 - **V7 PARTIALLY ASSESSED**: PostgreSQL logging settings recorded; Supabase platform and pooler logs not
   verified.
 - V1, V3, V5, V6 and V8 not tested.
@@ -675,6 +677,7 @@ implementation and passing tests, before the gate shown.
 | 2026-11-09 | RG0 | Plan created; synthetic-data development only | `fdbfffd` | — |
 | 2026-11-09 | RG0 | Five controls approved for implementation (subject to tests); PIB-1–7 boundaries mandatory; RR-1 opened; M1–M6 mandatory. Gates stay closed. | `c934a73` | Project director |
 | 2026-11-10 | RG0 | Stage 1.0 complete (read-only, both projects). V2 verified (pgcrypto HMAC test only); V9 verified (dev laptop only; deployment host pending); SEC-C3 verified (dev vs test only); V4 not verified; V7 partially assessed. New mandatory controls SEC-C10 (SCRAM verifier, test SEC-T8) and CTX-C10 (bound parameters, test CTX-T13), both tests required for RG1. Incident: a 6-character DB-password fragment appeared in tool output during the first run; passwords rotated, redaction hardened. Gates stay closed. | `docs/PHASE1_SETUP.md` Part B | Project director |
+| 2026-11-10 | RG0 | V4 evidence added: dashboard shows "Enable Data API" OFF and `nexoro` not exposed, in both projects (manual check reported by the director). V4 remains NOT VERIFIED until the table probe. Gates stay closed. | `DECISIONS.md` S6 (V4 note) | Project director |
 
 ---
 
