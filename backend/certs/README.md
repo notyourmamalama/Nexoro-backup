@@ -27,25 +27,41 @@ TLS can never be silently downgraded.
 - If `nexoro-dev` and `nexoro-test` provide **different** certificates, store both (e.g.
   `certs/supabase-ca-dev.crt`, `certs/supabase-ca-test.crt`) and set `DATABASE_SSL_ROOT_CERT` in
   each env file.
-- Whether to commit the file is a director decision. It is public, so committing it is safe; until
-  that decision, it is simply not present in the repository.
+- **Committed to the repository** (director decision, 2026-11-10). It is a public CA certificate
+  with no private key, so committing it is safe, and it lets fresh checkouts verify TLS without a
+  separate download.
 
 ## Verification before first use
 
 1. Confirm the file starts with `-----BEGIN CERTIFICATE-----`.
 2. Record its SHA-256 fingerprint and expiry date here (fingerprint, not the file contents):
 
-   | Project | File | SHA-256 fingerprint | Not after | Recorded |
-   |---|---|---|---|---|
-   | nexoro-dev | — | — | — | — |
-   | nexoro-test | — | — | — | — |
+   | File | Subject | SHA-256 fingerprint | Not before | Not after | Recorded |
+   |---|---|---|---|---|---|
+   | `certs/supabase-ca.crt` | `CN=Supabase Root 2021 CA, O=Supabase Inc` (self-signed root, `CA:TRUE`) | `80:70:25:AD:50:D4:ED:21:9D:2C:9C:7D:29:9C:00:4F:82:4E:B0:0C:F7:F6:5A:FE:F6:07:D0:7B:72:E6:CA:FA` | 2021-04-28 | **2031-04-26** | 2026-11-10 |
 
-3. If dev and test show the same fingerprint, a single file may serve both.
+   **How it was verified (2026-11-10, offline):**
+   - Python's `ssl` module loads it as one CA certificate.
+   - The file contains no private key.
+   - It is currently valid.
+   - The engine's own certificate check accepts it at the default path.
+
+   **Not yet verified:** a live `verify-full` connection through the shared pooler (DBT-T5, Stage
+   1.2).
+
+3. One file is used for both projects. This is the Supabase root CA, so `nexoro-dev` and
+   `nexoro-test` are expected to use the same certificate. If either dashboard ever provides a
+   different fingerprint, store separate files as described above.
 
 ## Rotation
 
-- Supabase may rotate its root certificate. Re-download it from the dashboard when Supabase
+- **Monitor the expiry: this certificate expires on 2031-04-26.** It must be rotated before then.
+  Plan the rotation no later than **2030-10-26** (six months ahead) and track it as an operational
+  reminder.
+- Supabase may rotate its root certificate earlier. Re-download it from the dashboard when Supabase
   announces a change, and in any case **before the recorded expiry date**.
+- After any rotation, confirm the new file's fingerprint against the dashboard download and update
+  the table above.
 - On rotation: replace the file, update the fingerprint table, and run the connection checks again.
   A verification failure after a rotation is expected until the new file is in place; the fix is
   always a new certificate, **never** a weaker `sslmode`.
