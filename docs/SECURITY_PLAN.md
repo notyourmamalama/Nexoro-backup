@@ -66,6 +66,7 @@ conflict stated. It is never implemented quietly.
 | 10 | API security, rate limiting, abuse | Two controls **Tested**; idempotency approved; rest Designed (outline) | Yes (RG1) |
 | 11 | Audit logs and incident response | Audit Designed; runbook mandatory, **not designed** | Yes (RG1) |
 | 12 | Backup and recovery | **Not designed** — mandatory (RPO/RTO, key escrow) | Yes (RG1) |
+| 13 | Database connection transport security (TLS, libpq environment) | Implemented and tested offline in Stage 1.1 (**uncommitted, pending approval**); **not verified live** | Yes (RG1) |
 
 ---
 
@@ -597,6 +598,88 @@ None of PIB-1–7 is implemented, tested or verified. They are designed boundari
 - RPO/RTO targets.
 - Where escrowed keys live.
 
+### 4.13 Database connection transport security (TLS and libpq environment)
+
+**Threats**
+- Man-in-the-middle through a downgraded `sslmode`, a substituted CA, a hostname mismatch or an old
+  TLS version.
+- A non-TLS encrypted channel (GSSAPI) replacing TLS.
+- Process environment variables or service files silently changing how libpq connects: TLS options,
+  routing, injected server options.
+
+**Required protections** (code: `backend/app/db/engine.py`, `backend/app/db/url.py`)
+| ID | Protection | Status |
+|---|---|---|
+| DBT-C1 | `sslmode=verify-full`: libpq verifies the server certificate chain **and** that the certificate matches the connection hostname | Implemented (Stage 1.1, uncommitted); offline-tested |
+| DBT-C2 | `sslrootcert` = the Supabase root CA. Before an engine is built, the file must exist and Python's `ssl` module must load it as at least one **CA** certificate | Implemented; offline-tested. Certificate not yet downloaded |
+| DBT-C3 | `ssl_min_protocol_version=TLSv1.2`, set explicitly whatever libpq's default is | Implemented; offline-tested |
+| DBT-C4 | `gssencmode=disable`, so GSSAPI encryption can never replace TLS | Implemented; offline-tested |
+| DBT-C5 | The connection URL may not carry TLS options or any query parameter; only `*.pooler.supabase.com` hosts are accepted | Implemented; offline-tested |
+| DBT-C6 | The 15 libpq environment variables below are **refused** when the engine is built **and** again immediately before every connection. The same pre-connection hook re-checks that the enforced TLS arguments are unchanged and that `sslrootcert` is set | Implemented; offline-tested |
+
+**The 15 refused libpq environment variables.** libpq reads these from the process environment.
+- **Group A (explicitly enforced):** Nexoro sets the equivalent connection parameter itself, and an
+  explicit parameter takes precedence over the environment, so the variable cannot weaken TLS. It is
+  refused anyway, because its presence signals a misconfigured or hostile environment.
+- **Group B (would otherwise take effect):** Nexoro does **not** set the equivalent parameter, so an
+  environment value **would** change libpq's behaviour. Refusing it is the only control.
+
+| Variable | Group | Why it is refused |
+|---|---|---|
+| `PGSSLMODE` | A (`sslmode=verify-full`) | Could request `disable`, `allow`, `prefer` or `require`, all weaker than `verify-full` |
+| `PGREQUIRESSL` | A (`sslmode`) | Legacy SSL-mode switch; a conflicting value signals misconfiguration |
+| `PGSSLROOTCERT` | A (`sslrootcert`) | Could point certificate verification at a different (attacker-controlled) CA |
+| `PGSSLMINPROTOCOLVERSION` | A (`ssl_min_protocol_version=TLSv1.2`) | Could lower the minimum TLS version |
+| `PGGSSENCMODE` | A (`gssencmode=disable`) | Could enable GSSAPI encryption, which libpq uses *instead of* TLS |
+| `PGSSLCRL` | B | Sets a certificate revocation list, changing which certificates verification accepts or rejects |
+| `PGSSLCRLDIR` | B | Same, by directory |
+| `PGSSLSNI` | B | `0` stops sending the server name; the shared pooler may then present a different certificate or route differently |
+| `PGSSLNEGOTIATION` | B | Changes how the TLS handshake is started (`postgres` vs `direct`) |
+| `PGSSLMAXPROTOCOLVERSION` | B | Could cap the maximum TLS version (e.g. block TLS 1.3) |
+| `PGOPTIONS` | B | Injects server-side session settings (`-c …`) into every connection |
+| `PGHOSTADDR` | B | Connects to an alternative IP address, bypassing DNS resolution of the validated host |
+| `PGSERVICE` | B | Pulls extra connection parameters from a service file, including ones Nexoro does not set |
+| `PGSERVICEFILE` | B | Points libpq at an alternative service file |
+| `PGSYSCONFDIR` | B | Points libpq at an alternative directory for the system-wide `pg_service.conf` |
+
+**Deliberately not refused**, because Nexoro passes the value explicitly (explicit wins) or the variable
+cannot weaken server verification: `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE`, `PGPASSWORD`,
+`PGPASSFILE`, `PGCONNECT_TIMEOUT`, `PGAPPNAME`, `PGSSLCERT`, `PGSSLKEY` (client certificates).
+
+**`PGCHANNELBINDING` (not refused yet; Stage 1.2 verification item V10).**
+- **What it does:** channel binding (`channel_binding`: `disable` / `prefer` / `require`; libpq default
+  `prefer`) ties SCRAM authentication to the TLS session, adding protection against a man in the
+  middle. It **does not affect** certificate or hostname verification, which `verify-full` already
+  enforces.
+- **Why it is not refused:** a value of `disable` would remove that extra layer but would not weaken
+  TLS. Whether Supabase's shared pooler supports channel binding (SCRAM-SHA-256-PLUS) is
+  **unknown**. Refusing the variable or setting `channel_binding=require` without that knowledge
+  could break connections, and the director's rule is not to change connection behaviour without a
+  demonstrated need.
+- **Stage 1.2 (V10):** test against `nexoro-test` whether `channel_binding=require` succeeds through
+  the pooler.
+  - If it does: set it explicitly and add `PGCHANNELBINDING` to the refused list (group A).
+  - If it does not: keep libpq's default, refuse `PGCHANNELBINDING` only if a demonstrated need
+    appears, and record the result.
+
+**Tests**
+| ID | Test | Phase |
+|---|---|---|
+| DBT-T1 | Enforced TLS arguments reach the driver, for both the pooled and the migration engine (`test_tls_settings_reach_the_driver`, `test_migration_engine_reuses_the_factory_with_identical_tls`) | 1.1 (offline, passing) |
+| DBT-T2 | Missing, unparseable, header-only, empty and non-CA certificate files, and directories, are rejected (`test_db_engine.py` certificate tests) | 1.1 (offline, passing) |
+| DBT-T3 | Each of the 15 variables is refused at build time; variables set after the build are refused before the driver is reached | 1.1 (offline, passing) |
+| DBT-T4 | TLS options, any query parameter and non-pooler hosts in the URL are rejected (`test_db_url.py`) | 1.1 (offline, passing) |
+| DBT-T5 | **Live:** `verify-full` succeeds against the shared pooler with the downloaded root CA; a wrong CA and a wrong hostname both fail | 1.2 |
+| DBT-T6 | **Live:** channel-binding compatibility (V10) | 1.2 |
+
+**Unresolved assumptions**
+- The shared pooler's certificate chains to the downloadable Supabase root CA and matches the pooler
+  hostname (DBT-T5).
+- Channel-binding support on the shared pooler (V10).
+- Each refused variable was checked against libpq's documented environment variables; their effect on
+  this specific libpq build (18.0.4, bundled with `psycopg-binary`) has not been tested individually
+  against a live server.
+
 ---
 
 ## 5. Residual risk register
@@ -642,6 +725,7 @@ implementation and passing tests, before the gate shown.
    - **Context and RLS:** CTX-T1–T13, with V1–V9 resolved.
    - **Admin separation:** ADM-T1–T4.
    - **Secrets:** SEC-T1–T3 and SEC-T8.
+   - **Database transport:** DBT-T1–T6 (DBT-T5 and DBT-T6 live, Stage 1.2).
    - **API:** API-T1–T7.
    - **Audit:** AUD-T1–T5.
    - **Backup:** BAK-T1, BAK-T2, BAK-T4.

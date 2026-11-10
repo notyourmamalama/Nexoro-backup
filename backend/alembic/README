@@ -1,0 +1,8 @@
+Nexoro Alembic configuration (Stage 1.1: configuration only).
+
+- No migration revisions exist yet; models and the first revision arrive in Stage 1.3.
+- Online migrations are disabled in Stage 1.1 (see ONLINE_MIGRATIONS_ENABLED in env.py).
+- No connection URL is stored in alembic.ini. When online runs are enabled, the target must be selected
+  explicitly:  alembic -x env=test upgrade head   (or -x env=dev). There is no default.
+- Migrations connect as the Supabase `postgres` role (BYPASSRLS): never use it for application traffic.
+- Role passwords are never written in migrations (requirement R1: SCRAM verifier via the bootstrap script).

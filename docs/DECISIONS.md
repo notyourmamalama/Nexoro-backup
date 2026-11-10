@@ -428,6 +428,49 @@ writes or schema changes occurred.
 **Still outstanding:** V4's stronger probe against a real `nexoro` table (the dashboard confirmation was
 completed 2026-11-10; V4 remains NOT VERIFIED), V7 platform-log verification, V1, V3, V5, V6 and V8.
 
+## Migration-state isolation (director, 2026-11-10; Stage 1.2 design item)
+**APPROVED requirement:** the application role (`nexoro_app`) must have **no** access to migration
+state (Alembic's version table): no `SELECT`, `INSERT`, `UPDATE`, `DELETE` or `TRUNCATE`, and no
+ability to create or alter it.
+
+- **Recommended design, decided in Stage 1.2:** put the version table in a dedicated migration-only
+  schema (for example `nexoro_migrations`), owned by the migration role, with `USAGE` revoked from
+  `PUBLIC`, `anon`, `authenticated` and `nexoro_app`. The alternative is to keep it in `nexoro` with an
+  explicit exclusion from every grant and default privilege.
+- Stage 1.1 records only a provisional `VERSION_TABLE_SCHEMA = "nexoro"` in `alembic/env.py`. **No
+  schema is created and no grant is changed in Stage 1.1.**
+- **Test requirement (MIG-T1, Stage 1.2 gate):** a catalog test asserts that
+  `has_table_privilege('nexoro_app', <version table>, priv)` is false for every privilege, that
+  `nexoro_app` has no `USAGE` on the migration schema if one is used, and that default privileges
+  grant `nexoro_app` nothing there.
+
+## Stage 1.1 security review outcome (director, 2026-11-10)
+All findings from the independent review were fixed within Stage 1.1, with regression tests. Every fix
+was confirmed by re-introducing the original flaw in a throwaway copy and checking that a test fails:
+- **H1:** env files are read literally (`interpolate=False`); shell variables cannot alter values.
+- **M1:** URL parser errors (`ArgumentError`, `ValueError`) become `DatabaseConfigError`; port must be
+  1–65535.
+- **M2:** `db` tests are detected by marker only.
+- **Also fixed:**
+  - URL validation rejects `%00`, control characters and invalid UTF-8;
+  - shared-pooler hosts only (direct-database hosts removed);
+  - TLS hardened: `ssl_min_protocol_version=TLSv1.2`, `gssencmode=disable`;
+  - libpq environment variables that could alter TLS or routing are refused at build time and again
+    before every connection;
+  - the CA file must parse as a CA certificate with Python's `ssl` module;
+  - the guard reads only the dev ref;
+  - Alembic reuses the shared engine factory and resolves imports from `%(here)s`;
+  - the database-settings fixture requires the `db` marker and `--run-db`.
+- **Deferred to Stage 1.2:** M3, migration-state isolation (above), and live verification of the
+  read-only helper and of TLS `verify-full` against the shared pooler.
+- **libpq environment:** the 15 refused variables, the reason for each, and which ones Nexoro already
+  enforces explicitly are documented in [`SECURITY_PLAN.md`](SECURITY_PLAN.md) §4.13.
+- **New Stage 1.2 verification item V10 — channel binding:** `PGCHANNELBINDING` is not refused and
+  `channel_binding` is not set, because it does not affect certificate or hostname verification and
+  Supabase shared-pooler support is unknown (no change to connection behaviour without a demonstrated
+  need). Stage 1.2 tests whether `channel_binding=require` works through the pooler. If it does, set it
+  and refuse `PGCHANNELBINDING`; if not, record the result.
+
 ## Dependency staging (director, 2026-11-09)
 - `psycopg`: approved for **Stage 1.0 only** (read-only environment checks). Installed in Stage 1.0 as
   `psycopg[binary]` 3.3.8 (the `binary` extra bundles libpq, which Windows lacks), together with its

@@ -5,9 +5,11 @@ description = "Nexoro API and AI runtime"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "alembic>=1.20.1,<1.21",
     "fastapi>=0.162.2",
     "psycopg[binary]>=3.3.8",
     "pydantic-settings>=2.16.2",
+    "sqlalchemy>=2.1.8,<2.2",
     "uvicorn>=0.54.0",
 ]
 
@@ -31,7 +33,9 @@ target-version = "py312"
 select = ["E", "W", "F", "I", "B", "UP", "S", "N"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101"]  # assert is the point of tests
+# S101: assert is the point of tests. S105/S106: tests use deliberately fake, synthetic secrets
+# (tests/synthetic.py) to prove real ones never leak; no real credential may ever appear in tests.
+"tests/**" = ["S101", "S105", "S106"]
 
 [tool.mypy]
 python_version = "3.12"

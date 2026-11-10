@@ -1,7 +1,12 @@
 # Phase 1 — Environment Setup Checklist
 
 Status: **Part A done. Stage 1.0 complete and approved by the director (2026-11-10)**; results are in
-Part B. Stage 1.1 has **not** started and needs separate approval.
+Part B. **Stage 1.1 implemented (2026-11-10), awaiting director review**; nothing connects to a
+database yet.
+
+**Before any later stage connects to a database:** download the Supabase root certificate for TLS
+`verify-full` (Database Settings → SSL Configuration) and place it as described in
+[`backend/certs/README.md`](../backend/certs/README.md). Without it the engine refuses to build.
 
 Ground rules (director decisions — see `DECISIONS.md`):
 - Two **completely separate** Supabase projects: `nexoro-dev` and `nexoro-test`, both in
@@ -240,6 +245,9 @@ measurements and do not answer the production-region question (E2).
 - Destructive fixtures (reset, truncate) exist only in the test harness and re-check the guard before
   they act.
 - Tests that need no database (the current suite) keep running without any env files.
+- **Implemented in Stage 1.1:** `app/db/guard.py` (`require_test_database`), the `db` pytest marker
+  (skipped unless `--run-db`; with `--run-db` the session stops if the guard refuses), and
+  `NEXORO_DISABLE_DOTENV=1` for the whole test session so the API settings never read `backend/.env`.
 
 ---
 
@@ -248,8 +256,8 @@ measurements and do not answer the production-region question (E2).
 | Stage | Scope | New dependencies | Gate before the next stage |
 |---|---|---|---|
 | 1.0 | Environment verification (Part B) — **complete, approved 2026-11-10** | `psycopg` (installed: `psycopg[binary]` 3.3.8) | Director confirms environments — **done** |
-| 1.1 | Engine, session and settings; safety guard (Part C) | `sqlalchemy`, `alembic` | Guard tests pass; existing checks green |
-| 1.2 | Bootstrap: schemas `nexoro`, `nexoro_sec`, `nexoro_admin`; roles `nexoro_app`, `nexoro_sec_owner`, `nexoro_admin_definer`; grants and revokes | — | V1, V3 verified; app connects as `nexoro_app` (V5) |
+| 1.1 | Engine, session and settings; safety guard (Part C) — **implemented 2026-11-10, awaiting review** | `sqlalchemy` 2.1.8, `alembic` 1.20.1 (+ `mako` 1.4.3, `markupsafe` 3.0.4) | Guard tests pass; existing checks green |
+| 1.2 | Bootstrap: schemas `nexoro`, `nexoro_sec`, `nexoro_admin`; roles `nexoro_app`, `nexoro_sec_owner`, `nexoro_admin_definer`; grants and revokes | — | V1, V3 verified; app connects as `nexoro_app` (V5); **MIG-T1**: `nexoro_app` has no access to migration state; live checks of the read-only helper and TLS `verify-full` (DBT-T5); channel-binding assessment **V10** (DBT-T6) |
 | 1.3 | Core tables (`tenants`, `users`, `memberships`, `resource_limits`, `audit_logs`) with composite keys; Alembic round-trip | — | Migrations up/down/up clean |
 | 1.4 | Signed tenant context (S3), RLS policies, context-key bootstrap | — | S5 context tests, T9, T9b, T10 pass; V6, V8 measured |
 | 1.5 | Cross-tenant admin functions (S4 checklist) | — | S4 catalog and behaviour tests pass |
