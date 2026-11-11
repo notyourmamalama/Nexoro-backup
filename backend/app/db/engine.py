@@ -26,9 +26,10 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import NullPool
 
 from app.core.env_files import BACKEND_DIR
+from app.db.bootstrap_config import AppRoleSettings
 from app.db.errors import DatabaseConfigError
 from app.db.settings import DatabaseSettings
-from app.db.url import build_admin_url
+from app.db.url import build_admin_url, build_app_url
 
 TLS_MODE = "verify-full"
 MIN_TLS_VERSION = "TLSv1.2"
@@ -155,6 +156,24 @@ def create_admin_engine(
         )
     else:
         engine = create_engine(url, **engine_options(settings, backend_dir))
+    _install_connect_guard(engine)
+    return engine
+
+
+def create_app_engine(
+    settings: DatabaseSettings,
+    app_settings: AppRoleSettings,
+    backend_dir: Path = BACKEND_DIR,
+) -> Engine:
+    """Build (but do not connect) the engine for the ``nexoro_app`` role (application traffic).
+
+    Identical TLS verify-full, certificate, libpq-environment, pre-connect and logging protections
+    as the admin engine; only the credentials differ (``nexoro_app.<ref>``, NOBYPASSRLS).
+    """
+    check_libpq_environment()
+    engine = create_engine(
+        build_app_url(settings, app_settings), **engine_options(settings, backend_dir)
+    )
     _install_connect_guard(engine)
     return engine
 

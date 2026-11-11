@@ -79,3 +79,19 @@ def write_cert(backend_dir: Path, content: str = SYNTHETIC_CA_PEM) -> Path:
 def assert_no_secrets(text: str) -> None:
     leaked = [s for s in SECRETS if s in text]
     assert not leaked, f"secret material leaked: {len(leaked)} item(s)"
+
+
+# The real, public Supabase root CA committed in the repository (no private key; see certs/README).
+REPO_SUPABASE_CA_PEM = (
+    Path(__file__).resolve().parents[1] / "certs" / "supabase-ca.crt"
+).read_text(encoding="utf-8")
+
+
+def write_probe_cas(backend_dir: Path) -> Path:
+    """Lay out the TLS-probe CAs as in the repository: the real Supabase CA as the configured root
+    CA, and the synthetic test CA (unrelated; private key discarded) as the wrong-CA fixture."""
+    write_cert(backend_dir, REPO_SUPABASE_CA_PEM)
+    wrong = backend_dir / "tests" / "fixtures" / "synthetic-ca.pem"
+    wrong.parent.mkdir(parents=True, exist_ok=True)
+    wrong.write_text(SYNTHETIC_CA_PEM, encoding="utf-8")
+    return wrong

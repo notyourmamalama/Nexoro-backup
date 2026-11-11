@@ -20,7 +20,9 @@ from urllib.parse import unquote
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
 
+from app.db.bootstrap_config import AppRoleSettings
 from app.db.errors import DatabaseConfigError
+from app.db.names import APP_ROLE
 from app.db.settings import DatabaseSettings
 
 DRIVERNAME = "postgresql+psycopg"
@@ -101,4 +103,22 @@ def build_admin_url(settings: DatabaseSettings) -> URL:
         host=parsed.host,
         port=parsed.port,
         database=parsed.database,
+    )
+
+
+def build_app_url(settings: DatabaseSettings, app_settings: AppRoleSettings) -> URL:
+    """URL for the ``nexoro_app`` login role through the same validated shared pooler.
+
+    Host, port and database are taken from the fully validated admin URL; the username is the
+    pooler form ``nexoro_app.<SUPABASE_PROJECT_REF>`` and the password comes from
+    ``NEXORO_APP_DB_PASSWORD``. Built with ``URL.create``, never by string concatenation.
+    """
+    admin = build_admin_url(settings)
+    return URL.create(
+        drivername=DRIVERNAME,
+        username=f"{APP_ROLE}.{settings.supabase_project_ref}",
+        password=app_settings.app_db_password.get_secret_value(),
+        host=admin.host,
+        port=admin.port,
+        database=admin.database,
     )
