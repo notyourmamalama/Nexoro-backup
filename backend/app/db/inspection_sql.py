@@ -219,14 +219,19 @@ _FORBIDDEN_WORDS: Final = frozenset(
 )  # fmt: skip
 # Constructs that can hide a function name or a statement from a lexical check: quoted identifiers
 # ("set_config"), comments (pg_sleep/**/(1), --), dollar quoting ($$...$$, $tag$) and Unicode
-# escapes (U&"..."). None is needed by the inspection queries, so all are rejected outright.
+# escapes (U&"..."), and backslash escapes (E'\'' is ONE literal in PostgreSQL, so the literal
+# stripper below would misread everything after it; a backslash in a plain literal depends on
+# standard_conforming_strings). None is needed by the inspection queries, so all are rejected.
 _FORBIDDEN_CONSTRUCTS: Final = (
     ('"', "double quote (quoted identifier)"),
     ("--", "line comment"),
     ("/*", "block comment"),
     ("*/", "block comment"),
     ("$", "dollar quoting"),
+    ("\\", "backslash (escape string)"),
 )
+# An escape-string literal: E'...' / e'...' not preceded by an identifier character.
+_ESCAPE_STRING = re.compile(r"(?<![A-Za-z0-9_])[Ee]'")
 
 
 def _strip_literals(sql: str) -> str:
@@ -247,6 +252,8 @@ def query_violations(sql: str) -> list[str]:
             problems.append(label)
     if re.search(r"u&", sql, re.IGNORECASE):
         problems.append("Unicode escape (U&)")
+    if _ESCAPE_STRING.search(sql):
+        problems.append("escape string literal (E'...')")
     body = _strip_literals(sql)
     words = {w.lower() for w in re.findall(r"[A-Za-z_]+", body)}
     if bad := sorted(words & _FORBIDDEN_WORDS):

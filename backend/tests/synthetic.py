@@ -3,6 +3,7 @@
 Every secret here is fake but distinctive, so tests can assert it never appears in any output.
 """
 
+import re
 from pathlib import Path
 
 TEST_REF = "testrefaaaaaaaaaaaaa"
@@ -12,7 +13,8 @@ POOLER_HOST = "aws-9-synthetic-region.pooler.supabase.com"  # fake; matches the 
 # Synthetic secrets (contain characters that need percent-encoding in a URL).
 TEST_DB_PASSWORD = "Synth@Test#Pw/12345"
 DEV_DB_PASSWORD = "Synth@Dev#Pw/67890"
-TEST_APP_PASSWORD = "synthetic-app-password-test-0000000000000"
+# Satisfies the L-2 structural policy (>= 40 chars, >= 16 distinct, no char > 25%); still fake.
+TEST_APP_PASSWORD = "Synthetic-App-Pw-test-K7q2Xr9Lm4Vb8Tn3Wz6Hd5Pj"
 TEST_CONTEXT_KEY = "synthetic-context-key-test-111111111111111"
 
 # Percent-encoded forms (what a correct env file contains).
@@ -89,9 +91,28 @@ REPO_SUPABASE_CA_PEM = (
 
 def write_probe_cas(backend_dir: Path) -> Path:
     """Lay out the TLS-probe CAs as in the repository: the real Supabase CA as the configured root
-    CA, and the synthetic test CA (unrelated; private key discarded) as the wrong-CA fixture."""
+    CA, and the unrelated public test CA (private key discarded) at certs/unrelated-test-ca.pem."""
     write_cert(backend_dir, REPO_SUPABASE_CA_PEM)
-    wrong = backend_dir / "tests" / "fixtures" / "synthetic-ca.pem"
+    wrong = backend_dir / "certs" / "unrelated-test-ca.pem"
     wrong.parent.mkdir(parents=True, exist_ok=True)
     wrong.write_text(SYNTHETIC_CA_PEM, encoding="utf-8")
     return wrong
+
+
+# Shapes that must never appear in inspection output (review finding L-6). Matched values are only
+# ever counted, never printed.
+SENSITIVE_OUTPUT_PATTERNS = {
+    "IPv4 address": re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b"),
+    "IPv6 address": re.compile(
+        r"(?<![0-9A-Za-z:])(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}(?![0-9A-Za-z:])"
+        r"|(?<![0-9A-Za-z:])(?:[0-9A-Fa-f]{1,4}:){1,7}:(?:[0-9A-Fa-f]{1,4})?(?![0-9A-Za-z:])"
+    ),
+    "pooler username": re.compile(r"\b(?:postgres|nexoro_app)\.[a-z0-9]{20}\b"),
+    "pooler host": re.compile(r"[a-z0-9-]+\.pooler\.supabase\.com"),
+    "project URL": re.compile(r"\b[a-z0-9]{20}\.supabase\.co\b"),
+}
+
+
+def count_sensitive_patterns(text: str) -> int:
+    """Number of sensitive-shaped matches in ``text`` (values are never returned)."""
+    return sum(len(pattern.findall(text)) for pattern in SENSITIVE_OUTPUT_PATTERNS.values())

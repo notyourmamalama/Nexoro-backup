@@ -21,6 +21,7 @@ from app.db.tls_probe import (
     check_probe_environment,
     classify_connection_error,
     probe_connect_kwargs,
+    scram_requirement_refused,
     wrong_ca_path,
 )
 from tests.synthetic import (
@@ -70,9 +71,14 @@ def test_probes_differ_only_in_host_ca_and_authentication(backend_dir: Path) -> 
     assert wrong_ca["host"] == POOLER_HOST
     assert wrong_ca["sslrootcert"] == str(backend_dir / WRONG_CA_FIXTURE)
     assert control["password"] == TEST_DB_PASSWORD
-    auth_keys = ("host", "password", "sslrootcert", "require_auth", "passfile")
+    auth_keys = ("host", "password", "sslrootcert", "require_auth", "passfile", "channel_binding")
     base = {k: v for k, v in control.items() if k not in auth_keys}
-    for probe in (wrong_host, wrong_ca):
+    for probe in (
+        wrong_host,
+        wrong_ca,
+        _kwargs(backend_dir, mode="channel_binding"),
+        _kwargs(backend_dir, mode="require_scram"),
+    ):
         assert {k: v for k, v in probe.items() if k not in auth_keys} == base
     assert control["hostaddr"] == IP
     assert control["user"] == f"postgres.{TEST_REF}"
@@ -85,14 +91,67 @@ def test_negative_probes_are_password_free_by_enforcement(
     kwargs = _kwargs(backend_dir, mode=mode)
     assert "password" not in kwargs
     assert TEST_DB_PASSWORD not in repr(kwargs)
-    assert kwargs["require_auth"] == "none"
-    assert kwargs["passfile"] == _missing(backend_dir)
-    assert not os.path.lexists(str(kwargs["passfile"]))
+    assert kwargs.get("require_auth") == "none"
+    assert kwargs.get("passfile") == _missing(backend_dir)
+    assert not os.path.lexists(str(kwargs.get("passfile")))
 
 
 def test_control_probe_has_no_auth_restrictions(backend_dir: Path) -> None:
     control = _kwargs(backend_dir, mode="control")
     assert "require_auth" not in control and "passfile" not in control
+    assert "channel_binding" not in control
+
+
+# ---- M-1 / L-3: capability checks (recorded, never enforced) ----
+
+
+def test_channel_binding_check_requires_binding_and_authenticates(backend_dir: Path) -> None:
+    kwargs = _kwargs(backend_dir, mode="channel_binding")
+    assert kwargs["channel_binding"] == "require"
+    assert kwargs["password"] == TEST_DB_PASSWORD
+    assert "require_auth" not in kwargs and "passfile" not in kwargs
+    assert kwargs["host"] == POOLER_HOST
+    assert kwargs["sslrootcert"] == str(backend_dir / "certs" / "supabase-ca.crt")
+
+
+def test_scram_only_check_requires_scram_and_authenticates(backend_dir: Path) -> None:
+    kwargs = _kwargs(backend_dir, mode="require_scram")
+    assert kwargs.get("require_auth") == "scram-sha-256"
+    assert kwargs["password"] == TEST_DB_PASSWORD
+    assert "channel_binding" not in kwargs and "passfile" not in kwargs
+
+
+def test_scram_only_check_is_refused_without_require_auth_support(backend_dir: Path) -> None:
+    with (
+        patch.object(tls_probe, "libpq_supports_require_auth", return_value=False),
+        pytest.raises(DatabaseConfigError, match="require_auth"),
+    ):
+        _kwargs(backend_dir, mode="require_scram")
+    assert _kwargs(backend_dir, mode="channel_binding")["channel_binding"] == "require"
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "channel binding is required, but server did not offer an authentication method that "
+        "supports channel binding",
+        "channel binding required but not supported by server's authentication request",
+        "channel binding required, but SSL not in use",
+    ],
+)
+def test_channel_binding_refusals_are_classified(message: str) -> None:
+    assert classify_connection_error(message) == "channel_binding_unsupported"
+
+
+def test_scram_requirement_refusal_is_recognised() -> None:
+    assert scram_requirement_refused(
+        'authentication method requirement "scram-sha-256" failed: server requested a cleartext '
+        "password"
+    )
+    assert not scram_requirement_refused(
+        'authentication method requirement "none" failed: server requested SASL authentication'
+    )
+    assert not scram_requirement_refused("FATAL: password authentication failed")
 
 
 @pytest.mark.parametrize("passfile", [None, "relative/no-pgpass.conf", "EXISTING"])
@@ -147,8 +206,18 @@ def test_password_and_auth_environment_variables_are_refused(name: str) -> None:
 def test_wrong_ca_is_the_synthetic_fixture_and_unrelated(backend_dir: Path) -> None:
     settings = database_settings_from_mapping(mapping())
     path = wrong_ca_path(settings, backend_dir)
-    assert path == backend_dir / "tests" / "fixtures" / "synthetic-ca.pem"
+    assert path == backend_dir / "certs" / "unrelated-test-ca.pem"
     assert path.read_text(encoding="utf-8") == SYNTHETIC_CA_PEM
+
+
+def test_repository_unrelated_ca_is_public_and_identical_to_the_test_fixture() -> None:
+    """L-4: production code reads certs/unrelated-test-ca.pem, never the tests/ tree."""
+    backend = Path(__file__).resolve().parents[1]
+    production = backend / "certs" / "unrelated-test-ca.pem"
+    fixture = backend / "tests" / "fixtures" / "synthetic-ca.pem"
+    assert production.read_bytes() == fixture.read_bytes()
+    assert b"PRIVATE KEY" not in production.read_bytes()
+    assert "tests" not in WRONG_CA_FIXTURE.parts
 
 
 def test_repository_wrong_ca_fixture_is_valid_against_the_repository_ca() -> None:
@@ -189,7 +258,9 @@ def test_wrong_ca_that_is_or_contains_the_real_ca_is_refused(backend_dir: Path) 
 # ---- common rules ----
 
 
-@pytest.mark.parametrize("mode", ["control", "wrong_host", "wrong_ca"])
+@pytest.mark.parametrize(
+    "mode", ["control", "channel_binding", "require_scram", "wrong_host", "wrong_ca"]
+)
 def test_probe_keeps_production_tls(backend_dir: Path, mode: ProbeMode) -> None:
     kwargs = _kwargs(backend_dir, mode=mode)
     assert kwargs["sslmode"] == "verify-full"

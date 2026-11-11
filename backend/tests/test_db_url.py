@@ -132,7 +132,16 @@ def test_any_parser_error_becomes_a_clean_config_error(error: Exception) -> None
     # Defence in depth (finding M1): even if make_url raises after the up-front checks pass, the
     # caller sees DatabaseConfigError with no chained exception, never a raw ValueError.
     with patch("app.db.url.make_url", side_effect=error):
-        _rejected(admin_url(), "not a parseable connection URL")
+        try:
+            build_admin_url(_settings(admin_url()))
+        except Exception as exc:  # broad on purpose: the exact type is asserted below
+            caught: BaseException = exc
+        else:
+            pytest.fail("expected DatabaseConfigError; nothing was raised")
+    assert type(caught) is DatabaseConfigError
+    assert "not a parseable connection URL" in str(caught)
+    assert_no_secrets(str(caught) + repr(caught) + "".join(traceback.format_exception(caught)))
+    assert caught.__cause__ is None
 
 
 @pytest.mark.parametrize("port", ["1", "5432", "6543", "65535"])

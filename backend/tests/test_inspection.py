@@ -46,6 +46,7 @@ from tests.synthetic import (
     TEST_REF,
     admin_url,
     assert_no_secrets,
+    count_sensitive_patterns,
     mapping,
     write_env,
     write_probe_cas,
@@ -116,14 +117,23 @@ class FakeConn:
 class Connector:
     """Records psycopg.connect calls; returns a FakeConn or raises per probe."""
 
-    def __init__(self, answers: dict[str, Any] | None = None, *, wrong_host_connects: bool = False,
-                 wrong_ca_error: str = "SSL error: certificate verify failed") -> None:  # fmt: skip
+    def __init__(
+        self,
+        answers: dict[str, Any] | None = None,
+        *,
+        wrong_host_connects: bool = False,
+        wrong_ca_error: str = "SSL error: certificate verify failed",
+        binding_error: str | None = None,
+        scram_error: str | None = None,
+    ) -> None:
         self.answers = answers
         self.calls: list[dict[str, Any]] = []
         self.conns: list[FakeConn] = []
         self.wrong_host_connects = wrong_host_connects
         self.wrong_ca_error = wrong_ca_error
         self.passfile_existed: list[bool] = []
+        self.binding_error = binding_error
+        self.scram_error = scram_error
 
     def __call__(self, **kwargs: Any) -> FakeConn:
         self.calls.append(kwargs)
@@ -134,7 +144,11 @@ class Connector:
                 f'connection to server at "{IP}", port 5432 failed: server certificate for '
                 f'"{POOLER_HOST}" does not match host name "{MISMATCH_HOSTNAME}"'
             )
-        if str(kwargs.get("sslrootcert", "")).endswith("synthetic-ca.pem"):
+        if kwargs.get("channel_binding") == "require" and self.binding_error:
+            raise psycopg.OperationalError(f"{POOLER_HOST} ({IP}): {self.binding_error}")
+        if kwargs.get("require_auth") == "scram-sha-256" and self.scram_error:
+            raise psycopg.OperationalError(f"{POOLER_HOST} ({IP}): {self.scram_error}")
+        if str(kwargs.get("sslrootcert", "")).endswith("unrelated-test-ca.pem"):
             raise psycopg.OperationalError(f"{POOLER_HOST} ({IP}): {self.wrong_ca_error}")
         conn = FakeConn(self.answers)
         self.conns.append(conn)
@@ -291,7 +305,8 @@ def test_run_all_uses_only_read_only_sessions_and_allowed_statements(backend_dir
     findings = run("all", backend_dir=backend_dir, connect=connector, resolve=_resolve)
     sections = {f.section for f in findings}
     assert {"session", "settings", "scram-logging", "role", "dependencies", "tls"} <= sections
-    assert len(connector.conns) == 2  # inspections + TLS control; negative probes never connect
+    # inspections + TLS control + channel-binding check + SCRAM-only check; negatives never connect
+    assert len(connector.conns) == 4
     for conn in connector.conns:
         assert conn.events[:3] == [
             ("autocommit", False),
@@ -351,10 +366,14 @@ def test_tls_probes_pass_when_both_negative_probes_are_refused(backend_dir: Path
     assert statuses == {
         "pooler address resolution": "OK",
         "control connection with the Supabase root CA": "OK",
+        "channel binding supported (channel_binding=require; V10 / DBT-T6)": "INFO",
+        "SCRAM-only authentication supported (require_auth=scram-sha-256)": "INFO",
         "wrong hostname is refused": "OK",
         "wrong CA is refused": "OK",
     }
-    control, wrong_host, wrong_ca = connector.calls
+    control, binding, scram_only, wrong_host, wrong_ca = connector.calls
+    assert binding["channel_binding"] == "require" and binding["password"] == TEST_DB_PASSWORD
+    assert scram_only["require_auth"] == "scram-sha-256"
     assert control["hostaddr"] == wrong_host["hostaddr"] == wrong_ca["hostaddr"] == IP
     assert control["password"] == TEST_DB_PASSWORD
     assert "require_auth" not in control and "passfile" not in control
@@ -610,7 +629,10 @@ def test_negative_probe_with_a_password_is_refused_before_connecting(backend_dir
         pytest.raises(InspectionError, match="must be password-free") as info,
     ):
         run("tls", backend_dir=backend_dir, connect=connector, resolve=_resolve)
-    assert len(connector.calls) == 1  # only the control connection was opened
+    # Only the authenticated connections (control, channel binding, SCRAM-only) were opened.
+    assert len(connector.calls) == 3
+    assert all(c["host"] != MISMATCH_HOSTNAME for c in connector.calls)
+    assert all(not str(c["sslrootcert"]).endswith("unrelated-test-ca.pem") for c in connector.calls)
     _assert_value_free(str(info.value))
 
 
@@ -682,7 +704,8 @@ def test_negative_probes_are_skipped_when_libpq_lacks_require_auth(backend_dir: 
     connector = Connector()
     with patch.object(inspection, "libpq_supports_require_auth", return_value=False):
         findings = run("tls", backend_dir=backend_dir, connect=connector, resolve=_resolve)
-    assert len(connector.calls) == 1  # control only
+    assert len(connector.calls) == 2  # control and channel-binding check only
+    assert "require_auth" not in connector.calls[1]
     negative = next(f for f in findings if f.name == "negative probes")
     assert negative.status == "ATTENTION" and "require_auth" in negative.detail
 
@@ -736,10 +759,12 @@ def test_cli_error_and_environment_refusal_also_end_blocked(
 # ---------------------------------------------------------------- live suite: static guarantees
 
 LIVE_MODULE = Path(__file__).with_name("test_inspection_live.py")
+ENGINE_LIVE_MODULE = Path(__file__).with_name("test_engine_live.py")
 
 
-def test_live_suite_attempts_no_write_and_uses_no_private_connection() -> None:
-    tree = ast.parse(LIVE_MODULE.read_text(encoding="utf-8"))
+@pytest.mark.parametrize("module", [LIVE_MODULE, ENGINE_LIVE_MODULE], ids=lambda p: p.name)
+def test_live_suite_attempts_no_write_and_uses_no_private_connection(module: Path) -> None:
+    tree = ast.parse(module.read_text(encoding="utf-8"))
     import re as _re
 
     write = _re.compile(
@@ -775,3 +800,99 @@ def test_live_secret_test_holds_no_secret_in_its_own_frame() -> None:
     )
     assert ast.unparse(helper.returns) == "tuple[int, int]"  # type: ignore[arg-type]
     assert not [n for n in ast.walk(helper) if isinstance(n, ast.Assert)]
+
+
+# ---------------------------------------------------------------- M-1 / L-3 capability checks
+
+BINDING = "channel binding supported (channel_binding=require; V10 / DBT-T6)"
+SCRAM_ONLY = "SCRAM-only authentication supported (require_auth=scram-sha-256)"
+
+
+def _tls_findings(backend_dir: Path, connector: Connector) -> dict[str, Any]:
+    findings = run("tls", backend_dir=backend_dir, connect=connector, resolve=_resolve)
+    return {f.name: f for f in findings}
+
+
+def test_capabilities_supported_are_recorded_and_sessions_are_read_only(backend_dir: Path) -> None:
+    connector = Connector()
+    found = _tls_findings(backend_dir, connector)
+    assert (found[BINDING].status, found[BINDING].detail) == (
+        "INFO", "yes: connected; read-only transaction confirmed")  # fmt: skip
+    assert found[SCRAM_ONLY].status == "INFO" and found[SCRAM_ONLY].detail.startswith("yes")
+    for conn in connector.conns[1:3]:  # the two capability connections
+        assert _executed(conn) == [Q_SESSION]
+        assert conn.events[:2] == [("autocommit", False), ("read_only", True)]
+        assert conn.events[-2:] == [("rollback", None), ("close", None)]
+
+
+def test_capabilities_not_supported_are_recorded_without_failing(backend_dir: Path) -> None:
+    connector = Connector(
+        binding_error="channel binding is required, but server did not offer an authentication "
+        "method that supports channel binding",
+        scram_error='authentication method requirement "scram-sha-256" failed: server requested '
+        "a cleartext password",
+    )
+    found = _tls_findings(backend_dir, connector)
+    assert found[BINDING].status == "INFO" and found[BINDING].detail.startswith("no:")
+    assert found[SCRAM_ONLY].status == "INFO" and found[SCRAM_ONLY].detail.startswith("no:")
+    assert found["wrong hostname is refused"].status == "OK"  # the run continues
+    _assert_value_free(" ".join(f.detail for f in found.values()))
+
+
+@pytest.mark.parametrize(
+    ("binding_error", "scram_error"),
+    [("timeout expired", None), (None, "FATAL: password authentication failed")],
+)
+def test_capability_failures_for_other_reasons_are_inconclusive(
+    backend_dir: Path, binding_error: str | None, scram_error: str | None
+) -> None:
+    found = _tls_findings(
+        backend_dir, Connector(binding_error=binding_error, scram_error=scram_error)
+    )
+    name = BINDING if binding_error else SCRAM_ONLY
+    assert found[name].status == "ATTENTION"
+    assert found[name].detail.startswith("inconclusive")
+
+
+@pytest.mark.parametrize("name", PROBE_FORBIDDEN_ENV)
+def test_capability_probe_rechecks_the_environment(
+    backend_dir: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.setenv(name, "x")
+    connector = Connector()
+    with pytest.raises(DatabaseConfigError, match=name):
+        inspection._capability_probe(connector, {"channel_binding": "require"}, "channel_binding")
+    assert connector.calls == []
+
+
+# ---------------------------------------------------------------- L-6: sensitive output shapes
+
+
+def test_cli_output_contains_no_sensitive_shapes(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], backend_dir: Path
+) -> None:
+    code, output = _cli(monkeypatch, capsys, backend_dir, ["all", "--env", "test"],
+                        Connector(_answers()))  # fmt: skip
+    assert count_sensitive_patterns(output) == 0
+
+
+@pytest.mark.parametrize(
+    "leak",
+    [
+        f"address {IP} reached",
+        "address 2001:db8::1 reached",
+        "address 2001:db8:0:0:0:0:0:1 reached",
+        f"user postgres.{TEST_REF} connected",
+        f"user nexoro_app.{TEST_REF} connected",
+        f"host {POOLER_HOST}",
+        f"url https://{TEST_REF}.supabase.co/x",
+    ],
+)
+def test_sensitive_patterns_detect_each_leak_shape(leak: str) -> None:
+    """Positive control: every shape the live leak check relies on is actually detected."""
+    assert count_sensitive_patterns(leak) >= 1
+
+
+def test_sensitive_patterns_ignore_normal_inspection_text() -> None:
+    normal = "server_version_num=170011 TLSv1.2+ version 1.6.4 time 12:30:45 nexoro_app USAGE"
+    assert count_sensitive_patterns(normal) == 0

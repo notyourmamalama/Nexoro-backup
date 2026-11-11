@@ -406,6 +406,9 @@ writes or schema changes occurred.
   only with a **client-computed SCRAM-SHA-256 password verifier** (`PASSWORD 'SCRAM-SHA-256$…'`), never
   with the plaintext password, because DDL statements are logged (V7). Control **SEC-C10**; test
   **SEC-T8**, which is required for release gate **RG1**.
+  *Stage 1.2 note (2026-11-11):* implemented without any `PASSWORD '…'` literal in SQL text: the
+  verifier is a server-side bound parameter to a session-temporary setter. SEC-T8 is split into
+  SEC-T8a (offline, passing) and SEC-T8b (live, **BLOCKED**). See "Stage 1.2a/1.2b" below.
 - **R2 — Tenant-context tokens only as server-side bound parameters.** The S3 token is always sent as a
   server-side bound parameter (for example `set_config('app.ctx', $1, true)`). It is never interpolated
   or embedded in SQL text, and client-side binding is never used for it. Control **CTX-C10**; test
@@ -443,6 +446,10 @@ ability to create or alter it.
   `has_table_privilege('nexoro_app', <version table>, priv)` is false for every privilege, that
   `nexoro_app` has no `USAGE` on the migration schema if one is used, and that default privileges
   grant `nexoro_app` nothing there.
+- **Stage 1.2 decision (2026-11-11, review finding I-6):** the dedicated schema `nexoro_migrations`
+  (owned by `nexoro_owner`) is used. `alembic/env.py` sets `VERSION_TABLE_SCHEMA = SCHEMA_MIGRATIONS`;
+  online migrations remain disabled. The bootstrap's catalog checks cover MIG-T1 at schema level
+  (no `USAGE` or `CREATE` for `nexoro_app`); the table-level part needs the version table (Stage 1.3).
 
 ## Stage 1.1 security review outcome (director, 2026-11-10)
 All findings from the independent review were fixed within Stage 1.1, with regression tests. Every fix
@@ -470,6 +477,104 @@ was confirmed by re-introducing the original flaw in a throwaway copy and checki
   Supabase shared-pooler support is unknown (no change to connection behaviour without a demonstrated
   need). Stage 1.2 tests whether `channel_binding=require` works through the pooler. If it does, set it
   and refuse `PGCHANNELBINDING`; if not, record the result.
+  *Stage 1.2 note (2026-11-11):* the capability check is implemented offline (`inspection tls`); the
+  live result is pending, so the engines are unchanged. See "Stage 1.2a/1.2b" below.
+
+## Stage 1.2a/1.2b: offline bootstrap tooling and read-only inspection (director, 2026-11-10/11)
+**Status.** The offline checkpoint `22c60e6` is **approved as an offline implementation only**. The
+independent review concluded APPROVE WITH CONDITIONS; **Stage 1.2 is not approved**. Review
+corrections are implemented offline and **uncommitted, pending review**. Nothing has been run against
+either Supabase project, and the bootstrap has **not** been applied.
+
+**Bootstrap design (Stage 1.2a; `backend/app/db/bootstrap*.py`, `names.py`, `catalog.py`)**
+- **Roles:**
+  - owner roles `nexoro_owner`, `nexoro_sec_owner`, `nexoro_admin_definer`: `NOLOGIN`, `NOBYPASSRLS`,
+    `NOINHERIT`, no other elevated attribute;
+  - login role `nexoro_app`: `NOBYPASSRLS`, `NOINHERIT`, member of no role, an explicit
+    `CONNECTION LIMIT` (`NEXORO_APP_CONNECTION_LIMIT`, mandatory, 1–100), `search_path = ''`, and
+    bounded statement, idle-in-transaction and lock timeouts;
+  - `postgres` is granted the owner roles `WITH INHERIT FALSE, SET TRUE`.
+- **Schemas and owners:** `nexoro` and `nexoro_migrations` → `nexoro_owner`; `nexoro_sec` →
+  `nexoro_sec_owner`; `nexoro_admin` → `nexoro_admin_definer`. All access is revoked from `PUBLIC`,
+  `anon`, `authenticated` and `service_role`. `nexoro_app` gets `USAGE` on `nexoro`, `nexoro_sec` and
+  `nexoro_admin` only, and nothing on `nexoro_migrations`.
+- **Default privileges (D6):** revoked globally per owner role (`EXECUTE` on functions and `USAGE` on
+  types from `PUBLIC`), set while acting as that owner (`SET LOCAL ROLE`). Built-in `PUBLIC` defaults
+  cannot be removed per schema. Defaults of `postgres` and Supabase roles are never modified.
+- **Execution:** one transaction after pre-checks (current user `postgres`; no existing Nexoro roles
+  or schemas; Supabase API roles present). `--confirm-ref` must match; `dev` additionally needs
+  `--allow-dev`. Teardown is test-only and refuses if any Nexoro role owns or holds privileges
+  outside the four empty schemas, or has unexpected memberships.
+- **R1 implementation:** the verifier is computed client-side (RFC 7677 test vector) and sent only as
+  a bound parameter to `pg_temp.nexoro_set_app_password`. That function:
+  - checks the exact verifier format;
+  - runs `ALTER ROLE … PASSWORD` internally;
+  - masks every error, including `query_canceled`;
+  - is dropped in the same transaction.
+
+  SQL text never contains the password or the verifier. The internal statement still contains the
+  verifier inside the server, so **verifier logging stays BLOCKED** (SECURITY_PLAN RR-2) until a
+  separately authorized canary provides evidence.
+- **Application password (L-2):** generated with `secrets.token_urlsafe(32)`. The structural rules
+  (at least 40 characters, at least 16 distinct, no character over 25 %) reject obviously weak values
+  but **do not measure entropy**.
+
+**Read-only inspection (Stage 1.2b; `python -m app.db.inspection {settings,roles,dependencies,tls,all}
+--env test`)**
+- **Target:** `--env` accepts only `test`; settings come only from the Part C guard. There is no
+  library parameter selecting another target.
+- **Read-only execution:**
+  - raw psycopg with `read_only=True`, so every transaction starts `BEGIN READ ONLY`, and
+    `transaction_read_only = on` is confirmed first;
+  - only the fixed, identity-checked query constants run, each a `SELECT` calling allow-listed
+    `pg_catalog` functions;
+  - the checker rejects quoting, comments, dollar quoting, `U&`, backslashes and `E'…'` strings, and
+    runs at import time;
+  - every session is rolled back and closed.
+- **Output:** setting values are printed only for allow-listed names; driver errors are reduced to a
+  classification or SQLSTATE.
+- **SCRAM logging assessment:** reported as **BLOCKED** in every run. Any unrecognized extension or
+  preloaded library, or hidden preload settings, makes it UNKNOWN.
+- **TLS (DBT-T5):** a control connection, plus wrong-hostname and wrong-CA probes
+  (`certs/unrelated-test-ca.pem`, identical to the test fixture). The negative probes are
+  password-free by enforcement (`require_auth=none`, a nonexistent `passfile`, and `PGPASSWORD`,
+  `PGPASSFILE`, `PGREQUIREAUTH` and `PGCHANNELBINDING` refused).
+- **Capability checks:** channel binding (V10) and SCRAM-only authentication (L-3 Phase 1) are
+  **recorded, never enforced**. Support for either is **unconfirmed**.
+- **Removed (M5):** a live `CREATE TEMP TABLE` write attempt. No write attempt replaces it; the live
+  read-only check is DBT-T7, which only reads `transaction_read_only`.
+
+**Review findings and dispositions**
+- **First Stage 1.2b review:** H1 (live leak test), M1 (negative-probe passwords), M2 (query
+  allow-list), M3 (wrong CA), M4 (unknown extensions), M5 (`CREATE TEMP TABLE`), L1 (mutation
+  validity) and L2 (BLOCKED status line) were fixed offline and included in `22c60e6`.
+- **Independent review of `22c60e6`:** all corrected offline and pending review:
+  - M-1: channel-binding capability check;
+  - M-2: DBT-T7 live test written, not run;
+  - M-3: this documentation;
+  - L-1: escape-string checker bypass closed;
+  - L-2: password policy;
+  - L-3 Phase 1: SCRAM-only capability check;
+  - L-4: unrelated CA moved out of `tests/`;
+  - L-5: committed targeted mutation runner (`backend/tools/mutation/`; tool comparison in its
+    README);
+  - L-6: IP-address, username, host and URL patterns in the live leak check;
+  - I-6: version table in `nexoro_migrations`.
+
+  The informational items (I-1–I-5, I-7) are recorded; no change is needed now.
+- **Evidence (offline):** 678 tests passed with 7 live tests skipped; mutation suites 1.1 13/13,
+  1.2a 42/42, 1.2b 71/71 caught (JUnit-based verdicts: CAUGHT only for assertion failures).
+
+**Conditions before Stage 1.2 can be approved**
+1. Review and commit of the offline corrections.
+2. A separately authorized live run against `nexoro-test` of the 7 live tests (DBT-T5, DBT-T6
+   capability results, DBT-T7, inspection checks, output leak check), with the results recorded.
+3. The L-3 Phase 2 decision (pin `require_auth` and/or `channel_binding` in the engines) based on
+   those results, with separate approval.
+4. The SCRAM verifier logging canary (SEC-T8b, RR-2), separately authorized. Until it passes, the
+   bootstrap is not applied (Stage 1.2c).
+5. Still outstanding from Stage 1.0: `public.rls_auto_enable` examined read-only before any
+   migration. The inspection tool does not cover it yet.
 
 ## Dependency staging (director, 2026-11-09)
 - `psycopg`: approved for **Stage 1.0 only** (read-only environment checks). Installed in Stage 1.0 as

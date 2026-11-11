@@ -58,7 +58,7 @@ conflict stated. It is never implemented quietly.
 | 2 | Multi-tenant isolation | Designed (approved) | Yes (RG1) |
 | 3 | Signed tenant context and RLS | Designed (approved in principle, **not proven secure**). V2 verified (pgcrypto HMAC test only); V9 verified (development laptop only); V4 **not verified**; V7 **partially assessed**; V1, V3, V5, V6, V8 not tested | Yes (RG1) |
 | 4 | Platform-admin / client-role separation | Designed (approved; S4 binding) | Yes (RG1) |
-| 5 | OAuth tokens and secret management | Env-file hygiene **Implemented**; dev/test separation **Verified** (Stage 1.0); SCRAM verifier requirement added (SEC-C10); OAuth state + PKCE approved; CI secret scanning and key escrow mandatory, not designed | Yes (RG1 secrets; RG2 OAuth) |
+| 5 | OAuth tokens and secret management | Env-file hygiene **Implemented**; dev/test separation **Verified** (Stage 1.0); SCRAM verifier (SEC-C10) and app-password policy (SEC-C11) **Implemented offline** (Stage 1.2); SEC-T8a passing offline, SEC-T8b (live login and log exposure) **BLOCKED** pending a separately authorized canary; OAuth state + PKCE approved; CI secret scanning and key escrow mandatory, not designed | Yes (RG1 secrets; RG2 OAuth) |
 | 6 | Agent permissions and approvals | Designed (approved, incl. payload-bound approvals and idempotency keys) | Yes (RG1 if agents use real data; RG2) |
 | 7 | Prompt injection / untrusted content | Designed (approved; boundaries PIB-1–7 mandatory); residual risk RR-1 open | Yes (RG1 if agents use real data; RG2) |
 | 8 | Browser execution isolation | Egress allow-list approved; detailed design **mandatory before Phase 7**, not designed | Yes (RG2, if browser tools enabled) |
@@ -66,7 +66,7 @@ conflict stated. It is never implemented quietly.
 | 10 | API security, rate limiting, abuse | Two controls **Tested**; idempotency approved; rest Designed (outline) | Yes (RG1) |
 | 11 | Audit logs and incident response | Audit Designed; runbook mandatory, **not designed** | Yes (RG1) |
 | 12 | Backup and recovery | **Not designed** — mandatory (RPO/RTO, key escrow) | Yes (RG1) |
-| 13 | Database connection transport security (TLS, libpq environment) | Implemented and tested offline in Stage 1.1 (**uncommitted, pending approval**); **not verified live** | Yes (RG1) |
+| 13 | Database connection transport security (TLS, libpq environment) | Engine protections implemented and tested offline (Stage 1.1, committed `13b9a3b`; CA certificate `3529a97`). Stage 1.2b TLS probes and channel-binding / SCRAM-only capability checks implemented and tested offline. **Not verified live** (DBT-T5–T7 pending a separately authorized live run) | Yes (RG1) |
 
 ---
 
@@ -275,7 +275,8 @@ parameterized queries, no dynamic SQL from input, and least-privilege grants.
 | SEC-C7 | Rotation procedures per secret class (context keys approved; encryption keys versioned by key ID; DB passwords; provider keys) | Designed (partly approved) |
 | SEC-C8 | Automated secret scanning in CI / pre-commit (tool choice needs dependency approval) | **Not designed — mandatory** (§6, M5) |
 | SEC-C9 | Backup copy (escrow) of encryption keys so stored credentials stay recoverable (see 4.12) | **Not designed — mandatory** (§6, M2) |
-| SEC-C10 | Database role passwords set only with a **client-computed SCRAM-SHA-256 verifier**; plaintext passwords never appear in SQL, because DDL is logged (`log_statement = ddl`; DECISIONS R1) | Designed (**mandatory**, Stage 1.2) |
+| SEC-C10 | Database role passwords set only with a **client-computed SCRAM-SHA-256 verifier** (DECISIONS R1). Neither the plaintext password nor the verifier appears in any SQL text: the verifier is sent as a **server-side bound parameter** to a session-temporary function (`pg_temp.nexoro_set_app_password`) that runs `ALTER ROLE … PASSWORD` internally, masks every error (including `query_canceled`) and is dropped in the same transaction (`backend/app/db/bootstrap_sql.py`, `scram.py`) | **Implemented offline** (Stage 1.2a, `22c60e6`). The internal statement still contains the verifier inside the server; whether any log or statistics channel records it is **BLOCKED** (RR-2) |
+| SEC-C11 | Application-role password (`NEXORO_APP_DB_PASSWORD`) generated with `secrets.token_urlsafe(32)`; structural validation rejects obviously weak values (at least 40 characters, printable ASCII without spaces, at least 16 distinct characters, no character more than 25 %). These rules do **not** measure entropy; only CSPRNG generation provides strength (`backend/app/db/bootstrap_config.py`) | **Implemented offline** (Stage 1.2 review finding L-2; uncommitted) |
 
 **Tests**
 | ID | Test | Phase |
@@ -287,7 +288,9 @@ parameterized queries, no dynamic SQL from input, and least-privilege grants.
 | SEC-T5 | OAuth `state` tampering, replay or cross-tenant callback rejected | 7 |
 | SEC-T6 | A connection is usable only by granted agents in the owning tenant | 7 |
 | SEC-T7 | Key rotation: new key encrypts; retiring key still decrypts; revoked key rejected | 1.4 / 7 |
-| SEC-T8 | Role-creation SQL text contains a `SCRAM-SHA-256$…` verifier and never the plaintext password; the role can log in with the password | 1.2 |
+| SEC-T8a | **Offline:** no rendered SQL text contains the plaintext password or the verifier; the verifier is only the bound parameter of the `pg_temp` setter call (sent as `$1`); the setter validates the verifier format, masks errors (including `query_canceled`) and is dropped in the same transaction; driver errors and logs never expose the value (`test_bootstrap_sql.py`, `test_bootstrap_driver_path.py`, `test_scram.py`) | 1.2 (offline, passing) |
+| SEC-T8b | **Live:** the role can log in with the password, **and** a separately authorized canary shows the verifier absent from PostgreSQL logs, pgaudit, `pg_stat_statements` and platform (Supavisor / Supabase) logs | 1.2c (**BLOCKED**: not authorized) |
+| SEC-T9 | **Offline:** structurally weak application passwords are rejected with value-free errors; `secrets.token_urlsafe(32)` values always pass (`test_bootstrap_config.py`) | 1.2 (offline, passing) |
 
 **Unresolved assumptions**
 - No managed key service in the prototype: the master key lives in the host's environment (a
@@ -607,11 +610,12 @@ None of PIB-1–7 is implemented, tested or verified. They are designed boundari
 - Process environment variables or service files silently changing how libpq connects: TLS options,
   routing, injected server options.
 
-**Required protections** (code: `backend/app/db/engine.py`, `backend/app/db/url.py`)
+**Required protections** (code: `backend/app/db/engine.py`, `backend/app/db/url.py`; Stage 1.2b
+inspection tool: `backend/app/db/inspection.py`, `backend/app/db/tls_probe.py`)
 | ID | Protection | Status |
 |---|---|---|
-| DBT-C1 | `sslmode=verify-full`: libpq verifies the server certificate chain **and** that the certificate matches the connection hostname | Implemented (Stage 1.1, uncommitted); offline-tested |
-| DBT-C2 | `sslrootcert` = the Supabase root CA. Before an engine is built, the file must exist and Python's `ssl` module must load it as at least one **CA** certificate | Implemented; offline-tested. Certificate not yet downloaded |
+| DBT-C1 | `sslmode=verify-full`: libpq verifies the server certificate chain **and** that the certificate matches the connection hostname | Implemented (Stage 1.1, committed `13b9a3b`); offline-tested |
+| DBT-C2 | `sslrootcert` = the Supabase root CA. Before an engine is built, the file must exist and Python's `ssl` module must load it as at least one **CA** certificate | Implemented; offline-tested. Certificate committed (`3529a97`, `backend/certs/supabase-ca.crt`) |
 | DBT-C3 | `ssl_min_protocol_version=TLSv1.2`, set explicitly whatever libpq's default is | Implemented; offline-tested |
 | DBT-C4 | `gssencmode=disable`, so GSSAPI encryption can never replace TLS | Implemented; offline-tested |
 | DBT-C5 | The connection URL may not carry TLS options or any query parameter; only `*.pooler.supabase.com` hosts are accepted | Implemented; offline-tested |
@@ -642,11 +646,30 @@ None of PIB-1–7 is implemented, tested or verified. They are designed boundari
 | `PGSERVICEFILE` | B | Points libpq at an alternative service file |
 | `PGSYSCONFDIR` | B | Points libpq at an alternative directory for the system-wide `pg_service.conf` |
 
-**Deliberately not refused**, because Nexoro passes the value explicitly (explicit wins) or the variable
-cannot weaken server verification: `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE`, `PGPASSWORD`,
-`PGPASSFILE`, `PGCONNECT_TIMEOUT`, `PGAPPNAME`, `PGSSLCERT`, `PGSSLKEY` (client certificates).
+**Deliberately not refused by the engines** (`app/db/engine.py`, unchanged), because Nexoro passes the
+value explicitly (explicit wins) or the variable cannot weaken server verification: `PGHOST`,
+`PGPORT`, `PGUSER`, `PGDATABASE`, `PGPASSWORD`, `PGPASSFILE`, `PGCONNECT_TIMEOUT`, `PGAPPNAME`,
+`PGSSLCERT`, `PGSSLKEY` (client certificates). libpq 18's `sslkeylogfile` option has no environment
+variable, so the environment cannot enable TLS key logging.
 
-**`PGCHANNELBINDING` (not refused yet; Stage 1.2 verification item V10).**
+**Inspection tool restrictions (Stage 1.2b, `app/db/inspection.py`; stricter than the engines).**
+The read-only inspection command (`python -m app.db.inspection … --env test`) refuses the 15 variables
+above **and** `PGPASSWORD`, `PGPASSFILE`, `PGREQUIREAUTH` and `PGCHANNELBINDING`. The four extra
+variables are checked before any configuration is read and again before every connection; their values
+are never printed. This applies only to the inspection tool; the engines' rules above are unchanged.
+
+**Negative TLS probes are password-free by enforcement (review finding M1; `app/db/tls_probe.py`).**
+The wrong-hostname and wrong-CA probes carry no `password` keyword, set `require_auth=none` (libpq
+aborts if the server asks for any authentication) and an explicit `passfile` path that does not exist
+(inside a temporary directory); these settings are re-verified immediately before connecting, and the
+probes are refused if the installed libpq lacks `require_auth`. A test against a fake server on the
+loopback interface proves the installed libpq sends no password message with these settings, and that
+without them it would send a pgpass password (`test_probe_auth_runtime.py`). Its over-TLS cases need
+`openssl`: locally they skip without it, while CI and release verification must run the suite with
+`NEXORO_REQUIRE_TLS_TESTS=1` (for example `NEXORO_REQUIRE_TLS_TESTS=1 python -m pytest`), which makes a
+missing `openssl` a failure. No CI configuration exists yet; this is the required invocation.
+
+**`PGCHANNELBINDING` (engines: not refused yet; inspection tool: refused; V10 result pending).**
 - **What it does:** channel binding (`channel_binding`: `disable` / `prefer` / `require`; libpq default
   `prefer`) ties SCRAM authentication to the TLS session, adding protection against a man in the
   middle. It **does not affect** certificate or hostname verification, which `verify-full` already
@@ -657,7 +680,20 @@ cannot weaken server verification: `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE`, `
   could break connections, and the director's rule is not to change connection behaviour without a
   demonstrated need.
 - **Stage 1.2 (V10):** test against `nexoro-test` whether `channel_binding=require` succeeds through
-  the pooler.
+  the pooler. **Implemented offline, result pending:** `inspection tls` records (never enforces)
+  whether a read-only `channel_binding=require` connection succeeds. Offline tests prove libpq refuses
+  before sending any authentication proof when binding is unavailable, including over real TLS to a
+  server offering SCRAM-SHA-256 but not SCRAM-SHA-256-PLUS. **Support is not confirmed.**
+- **SCRAM-only authentication (review finding L-3, Phase 1):** `inspection tls` likewise records
+  whether a `require_auth=scram-sha-256` connection succeeds; offline tests prove libpq sends no
+  password when a server requests cleartext or MD5 instead. **Support is not confirmed.** Phase 2
+  (pinning `require_auth` and/or `channel_binding` in the engines) needs the live result and separate
+  director approval.
+- **Scope of both capability checks:** they concern only the **client-to-pooler** connection (Nexoro
+  to Supavisor), where the client authenticates. The **pooler-to-database** connection (Supavisor to
+  PostgreSQL) is a separate connection that Nexoro does not control; a positive result says nothing
+  about channel binding or the authentication method on that hop. `inspection roles` reports what
+  `pg_stat_ssl` shows for it (TLS on or off and the version), as information only.
   - If it does: set it explicitly and add `PGCHANNELBINDING` to the refused list (group A).
   - If it does not: keep libpq's default, refuse `PGCHANNELBINDING` only if a demonstrated need
     appears, and record the result.
@@ -669,13 +705,16 @@ cannot weaken server verification: `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE`, `
 | DBT-T2 | Missing, unparseable, header-only, empty and non-CA certificate files, and directories, are rejected (`test_db_engine.py` certificate tests) | 1.1 (offline, passing) |
 | DBT-T3 | Each of the 15 variables is refused at build time; variables set after the build are refused before the driver is reached | 1.1 (offline, passing) |
 | DBT-T4 | TLS options, any query parameter and non-pooler hosts in the URL are rejected (`test_db_url.py`) | 1.1 (offline, passing) |
-| DBT-T5 | **Live:** `verify-full` succeeds against the shared pooler with the downloaded root CA; a wrong CA and a wrong hostname both fail | 1.2 |
-| DBT-T6 | **Live:** channel-binding compatibility (V10) | 1.2 |
+| DBT-T5 | **Live:** `verify-full` succeeds against the shared pooler with the downloaded root CA (read-only control connection); a wrong CA (`backend/certs/unrelated-test-ca.pem`) and a wrong hostname both fail by certificate verification; the negative probes are password-free. Offline half passing (`test_tls_probe.py`, `test_inspection.py`, `test_probe_auth_runtime.py`) | 1.2 (offline passing; **live pending**) |
+| DBT-T6 | **Live:** channel-binding capability (V10) and SCRAM-only capability (L-3 Phase 1) recorded by `inspection tls`; inconclusive results fail. Offline refusal behaviour passing | 1.2 (offline passing; **live pending**) |
+| DBT-T7 | **Live, non-mutating:** `engine.read_only_transaction` yields `transaction_read_only = on` for the migration engine, and for the pooled engine on a fresh and on a re-used (pre-pinged) connection (`tests/test_engine_live.py`) | 1.2 (written, **not run**) |
 
 **Unresolved assumptions**
 - The shared pooler's certificate chains to the downloadable Supabase root CA and matches the pooler
   hostname (DBT-T5).
-- Channel-binding support on the shared pooler (V10).
+- Channel-binding support on the shared pooler (V10) and whether the pooler authenticates clients with
+  SCRAM-SHA-256 (L-3): both **unconfirmed** until the live run.
+- Supavisor (pooler) logging cannot be inspected from SQL (see RR-2).
 - Each refused variable was checked against libpq's documented environment variables; their effect on
   this specific libpq build (18.0.4, bundled with `psycopg-binary`) has not been tested individually
   against a live server.
@@ -690,6 +729,7 @@ the gate they affect opens**. A risk entry never makes a control count as Verifi
 | ID | Risk | What remains after the boundaries | Explicitly **not** accepted | Review required before | Status |
 |---|---|---|---|---|---|
 | RR-1 | Prompt injection through untrusted content (webpages, emails, documents, files, tool outputs, other agents' outputs) | Within PIB-1–7, an injected agent may still: (a) produce wrong or misleading output; (b) misuse **non-sensitive, task-scoped** tools it was granted for the current task; (c) include the **limited, task-scoped** data it was allowed to read in output shown to that tenant's own users | Unrestricted access to tenant data; any external side effect without approval; access to secrets; reaching other tenants; continuing after termination | RG1 (if agents process real customer data) and RG2 | **Open**: boundaries designed, nothing implemented or tested |
+| RR-2 | SCRAM verifier logging exposure (SEC-C10) | The setter's internal `ALTER ROLE … PASSWORD '<verifier>'` exists inside the server. It could be recorded by: pgaudit (ROLE class, or FUNCTION/READ with parameter logging); `pg_stat_statements` with `track = all`; statement, duration or sampling logs with parameter logging; `auto_explain` with parameter logging; `debug_print_*`; per-role or per-database overrides; unrecognized extensions or preloaded libraries; Supavisor or platform logging (not inspectable from SQL); and a FATAL error raised during the statement, whose CONTEXT may be logged. `inspection settings` can find exposing configuration but cannot clear this risk | Applying the bootstrap (Stage 1.2c) before evidence; accepting exposure silently | Stage 1.2c (bootstrap apply) | **BLOCKED** until a separately authorized canary provides evidence |
 
 ---
 
@@ -724,8 +764,8 @@ implementation and passing tests, before the gate shown.
    - **Isolation:** TEN-T1–T8.
    - **Context and RLS:** CTX-T1–T13, with V1–V9 resolved.
    - **Admin separation:** ADM-T1–T4.
-   - **Secrets:** SEC-T1–T3 and SEC-T8.
-   - **Database transport:** DBT-T1–T6 (DBT-T5 and DBT-T6 live, Stage 1.2).
+   - **Secrets:** SEC-T1–T3, SEC-T8a, SEC-T8b and SEC-T9.
+   - **Database transport:** DBT-T1–T7 (DBT-T5, DBT-T6 and DBT-T7 live, Stage 1.2).
    - **API:** API-T1–T7.
    - **Audit:** AUD-T1–T5.
    - **Backup:** BAK-T1, BAK-T2, BAK-T4.
@@ -762,6 +802,7 @@ implementation and passing tests, before the gate shown.
 | 2026-11-09 | RG0 | Five controls approved for implementation (subject to tests); PIB-1–7 boundaries mandatory; RR-1 opened; M1–M6 mandatory. Gates stay closed. | `c934a73` | Project director |
 | 2026-11-10 | RG0 | Stage 1.0 complete (read-only, both projects). V2 verified (pgcrypto HMAC test only); V9 verified (dev laptop only; deployment host pending); SEC-C3 verified (dev vs test only); V4 not verified; V7 partially assessed. New mandatory controls SEC-C10 (SCRAM verifier, test SEC-T8) and CTX-C10 (bound parameters, test CTX-T13), both tests required for RG1. Incident: a 6-character DB-password fragment appeared in tool output during the first run; passwords rotated, redaction hardened. Gates stay closed. | `docs/PHASE1_SETUP.md` Part B | Project director |
 | 2026-11-10 | RG0 | V4 evidence added: dashboard shows "Enable Data API" OFF and `nexoro` not exposed, in both projects (manual check reported by the director). V4 remains NOT VERIFIED until the table probe. Gates stay closed. | `DECISIONS.md` S6 (V4 note) | Project director |
+| 2026-11-11 | RG0 | Stage 1.2a/1.2b offline checkpoint committed (bootstrap tooling, SCRAM verifier, read-only inspection); approved as an **offline implementation only**. Independent review: APPROVE WITH CONDITIONS; Stage 1.2 **not approved**. Review corrections (M-1, M-2, M-3, L-1–L-6, I-6, L-3 Phase 1) implemented offline and **uncommitted, pending review**; offline suite 678 passed with 7 live tests skipped; targeted mutation suites 13/13, 42/42, 71/71 caught. No live verification has run; SEC-C10 logging (RR-2) **BLOCKED**. Gates stay closed. | `22c60e6`; `DECISIONS.md` "Stage 1.2a/1.2b" | Project director (offline checkpoint only) |
 
 ---
 

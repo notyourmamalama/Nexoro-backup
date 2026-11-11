@@ -95,7 +95,7 @@ def test_engine_options_are_safe_and_conservative(backend_dir: Path) -> None:
     args = opts["connect_args"]
     assert args["sslmode"] == TLS_MODE == "verify-full"
     assert args["ssl_min_protocol_version"] == MIN_TLS_VERSION == "TLSv1.2"
-    assert args["gssencmode"] == "disable"
+    assert args.get("gssencmode") == "disable"
     assert args["sslrootcert"] == str(backend_dir / "certs" / "supabase-ca.crt")
 
 

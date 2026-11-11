@@ -9,6 +9,7 @@ SELECTs inside ``BEGIN READ ONLY``, always rolled back):
 - the read-only inspections (settings, roles, dependencies);
 - DBT-T5 / B2: the control connection succeeds; wrong hostname and wrong CA are refused, and the
   negative probes are password-free (``require_auth=none``, nonexistent ``passfile``);
+- V10 / DBT-T6 and L-3: channel-binding and SCRAM-only support are recorded (never enforced);
 - the full CLI output contains no credential, project ref, host or IP address.
 
 Removed (Stage 1.2b security review, finding M5): an earlier version attempted ``CREATE TEMP TABLE``
@@ -37,6 +38,7 @@ from app.core.env_files import read_env_file
 from app.db.inspection import main, run
 from app.db.inspection_checks import Finding
 from app.db.settings import DatabaseSettings
+from tests.synthetic import count_sensitive_patterns
 
 pytestmark = pytest.mark.db
 
@@ -67,6 +69,8 @@ def _run_cli_and_count_sensitive_values() -> tuple[int, int]:
     )
     output = buffer.getvalue()
     count = sum(1 for value in set(candidates) if len(value) >= 6 and value in output)
+    # Shapes that must never appear at all (L-6): IP addresses, pooler usernames, hosts, URLs.
+    count += count_sensitive_patterns(output)
     return code, count
 
 
@@ -103,13 +107,20 @@ def test_live_no_nexoro_role_or_dependency_exists_before_bootstrap(
 def test_live_tls_control_succeeds_and_wrong_host_and_ca_are_refused(
     test_database_settings: DatabaseSettings,
 ) -> None:
-    findings = run("tls")
-    assert {f.name: f.status for f in findings} == {
-        "pooler address resolution": "OK",
-        "control connection with the Supabase root CA": "OK",
-        "wrong hostname is refused": "OK",
-        "wrong CA is refused": "OK",
-    }
+    statuses = {f.name: f.status for f in run("tls")}
+    for name in (
+        "pooler address resolution",
+        "control connection with the Supabase root CA",
+        "wrong hostname is refused",
+        "wrong CA is refused",
+    ):
+        assert statuses[name] == "OK", name
+    # Capability checks are recorded either way (supported or not); only inconclusive fails.
+    for name in (
+        "channel binding supported (channel_binding=require; V10 / DBT-T6)",
+        "SCRAM-only authentication supported (require_auth=scram-sha-256)",
+    ):
+        assert statuses[name] == "INFO", name
 
 
 def test_live_cli_output_contains_no_secrets(test_database_settings: DatabaseSettings) -> None:

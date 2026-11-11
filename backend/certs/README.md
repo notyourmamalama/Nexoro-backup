@@ -65,3 +65,15 @@ TLS can never be silently downgraded.
 - On rotation: replace the file, update the fingerprint table, and run the connection checks again.
   A verification failure after a rotation is expected until the new file is in place; the fix is
   always a new certificate, **never** a weaker `sslmode`.
+
+## `unrelated-test-ca.pem` (wrong-CA probe only)
+
+- **Purpose:** the Stage 1.2b TLS check (DBT-T5) proves that a connection is **refused** when the
+  server certificate is checked against a CA that is not Supabase's. This file is that wrong CA. It
+  is never used to trust anything.
+- **What it is:** a public, self-signed test CA certificate generated for Nexoro's tests. Its
+  private key was discarded when it was generated, so no certificate can ever be issued by it. It is
+  not a secret.
+- **Why it lives here:** production code (`app/db/tls_probe.py`) must not depend on the `tests/`
+  tree. The file is byte-identical to `tests/fixtures/synthetic-ca.pem`; a test enforces this, and
+  that it contains no private key and shares no certificate with `supabase-ca.crt`.

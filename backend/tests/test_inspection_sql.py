@@ -194,3 +194,50 @@ def test_importing_the_module_with_an_unsafe_query_fails_closed() -> None:
         exec(compile(unsafe, "inspection_sql_unsafe_copy", "exec"), namespace)  # noqa: S102
     safe_namespace: dict[str, object] = {"__name__": "inspection_sql_safe_copy"}
     exec(compile(source, "inspection_sql_safe_copy", "exec"), safe_namespace)  # noqa: S102
+
+
+# ---- L-1: escape-string literals (independent review finding) ----
+
+_BS = chr(92)  # a backslash, built explicitly so no tooling can alter it
+
+
+@pytest.mark.parametrize(
+    ("sql", "reason"),
+    [
+        # PostgreSQL reads E'\'' as ONE literal, so the set_config call after it is real code.
+        (
+            "SELECT E'" + _BS + "'', pg_catalog.set_config('log_statement', 'all', false)",
+            "backslash",
+        ),
+        (
+            "SELECT E'" + _BS + "'', pg_catalog.set_config('log_statement', 'all', false)",
+            "escape string",
+        ),
+        ("SELECT e'x', pg_catalog.pg_terminate_backend(1)", "escape string"),
+        ("SELECT 'x" + _BS + "', pg_catalog.pg_sleep(1), 'y'", "backslash"),
+    ],
+)
+def test_escape_string_bypasses_are_rejected(sql: str, reason: str) -> None:
+    assert any(reason in problem for problem in query_violations(sql)), query_violations(sql)
+
+
+def test_escape_string_rule_does_not_flag_identifiers_ending_in_e() -> None:
+    assert query_violations("SELECT 1 FROM pg_catalog.pg_roles r WHERE r.rolname = 'name'") == []
+
+
+def test_importing_the_module_with_an_escape_string_bypass_fails_closed() -> None:
+    from pathlib import Path
+
+    import app.db.inspection_sql as module
+
+    source = Path(module.__file__).read_text(encoding="utf-8")
+    count_line = '    "SELECT pg_catalog.count(*) AS client_backends, "\n'
+    injected = (
+        "    \"SELECT E'" + _BS + _BS + "'', pg_catalog.set_config('log_statement', 'all', false), "
+        'pg_catalog.count(*) AS client_backends, "\n'
+    )
+    unsafe = source.replace(count_line, injected)
+    assert unsafe != source
+    namespace: dict[str, object] = {"__name__": "inspection_sql_escape_copy"}
+    with pytest.raises(RuntimeError, match="violates the read-only safety rules"):
+        exec(compile(unsafe, "inspection_sql_escape_copy", "exec"), namespace)  # noqa: S102

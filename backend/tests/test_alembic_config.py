@@ -108,3 +108,30 @@ def test_online_mode_is_refused_from_an_unrelated_working_directory(tmp_path: Pa
     assert result.returncode != 0
     assert "Online migrations are disabled in Stage 1.1" in result.stderr
     assert "ModuleNotFoundError" not in result.stderr  # failed for the right reason
+
+
+def test_version_table_lives_in_the_migration_schema() -> None:
+    """I-6: migration state is in nexoro_migrations, which nexoro_app cannot use (MIG-T1)."""
+    import ast
+
+    from app.db.names import SCHEMA_MIGRATIONS
+
+    source = (BACKEND_DIR / "alembic" / "env.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    assigned = [
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign)
+        and any(isinstance(t, ast.Name) and t.id == "VERSION_TABLE_SCHEMA" for t in node.targets)
+    ]
+    assert len(assigned) == 1
+    assert isinstance(assigned[0], ast.Name) and assigned[0].id == "SCHEMA_MIGRATIONS"
+    imports = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module == "app.db.names"
+    ]
+    assert any(alias.name == "SCHEMA_MIGRATIONS" for node in imports for alias in node.names)
+    assert source.count("version_table_schema=VERSION_TABLE_SCHEMA") == 2  # offline and online
+    assert SCHEMA_MIGRATIONS == "nexoro_migrations"
+    assert "ONLINE_MIGRATIONS_ENABLED = False" in source  # still disabled

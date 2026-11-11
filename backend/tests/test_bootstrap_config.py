@@ -87,7 +87,7 @@ def test_app_password_is_loaded_as_secret() -> None:
     ("value", "rule"),
     [
         ("", "NEXORO_APP_DB_PASSWORD: missing"),
-        ("Synth-short-12345", "at least 32"),
+        ("Synth-short-12345", "at least 40"),
         ("Synth has spaces 12345 " + "x" * 20, "printable ASCII"),
         ("Synth-ünicode-12345-" + "x" * 20, "printable ASCII"),
     ],
@@ -152,3 +152,45 @@ def test_env_example_contains_no_secret_values() -> None:
         match = re.fullmatch(r"#? ?([A-Z_]*(?:PASSWORD|KEY|SECRET)[A-Z_]*)=(.*)", line)
         if match:
             assert match.group(2).startswith("<") or match.group(2) == "", match.group(1)
+
+
+# ---- L-2: structural application-password policy ----
+
+
+@pytest.mark.parametrize(
+    ("value", "rule"),
+    [
+        ("Synth-" + "x" * 34, "distinct characters"),  # 40 chars, only 9 distinct
+        ("Synth-abcdefghijklmnop-" + "Z" * 17, "repeats one character"),  # 'Z' > 25 %
+        ("Synth0123456789abcdefghijklmnopqrstuv", "at least 40"),  # 37 chars
+    ],
+)
+def test_structurally_weak_app_passwords_are_rejected(value: str, rule: str) -> None:
+    with pytest.raises(DatabaseConfigError, match=rule) as info:
+        app_role_settings_from_mapping(mapping(NEXORO_APP_DB_PASSWORD=value))
+    text = str(info.value) + repr(info.value) + "".join(traceback.format_exception(info.value))
+    assert value not in text
+    assert info.value.__cause__ is None
+
+
+def test_csprng_generated_passwords_always_pass() -> None:
+    import secrets
+
+    for _ in range(200):
+        app_role_settings_from_mapping(mapping(NEXORO_APP_DB_PASSWORD=secrets.token_urlsafe(32)))
+
+
+def test_policy_is_never_weaker_than_the_scram_minimum() -> None:
+    from app.db import bootstrap_config
+    from app.db.scram import MIN_PASSWORD_LENGTH
+
+    assert bootstrap_config.APP_PASSWORD_MIN_LENGTH >= MIN_PASSWORD_LENGTH
+    assert bootstrap_config.APP_PASSWORD_MIN_LENGTH == 40
+    assert bootstrap_config.APP_PASSWORD_MIN_DISTINCT == 16
+    assert bootstrap_config.APP_PASSWORD_MAX_CHAR_SHARE == 0.25
+
+
+def test_env_example_documents_password_generation() -> None:
+    text = ENV_EXAMPLE.read_text(encoding="utf-8")
+    assert "secrets.token_urlsafe(32)" in text
+    assert "at least 40 characters" in text and "at least 16 distinct" in text

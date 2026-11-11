@@ -1,14 +1,17 @@
 """Helpers for the live TLS checks DBT-T5 / B2 (Stage 1.2b), run only against nexoro-test.
 
-Three raw psycopg connections go to the real pooler IP address, supplied explicitly as ``hostaddr``:
+Raw psycopg connections go to the real pooler IP address, supplied explicitly as ``hostaddr``:
 
 - control: ``host`` = the real pooler host, the downloaded Supabase root CA -> must succeed (proves
   the IP and route are correct). Authenticates; runs only inside a read-only transaction.
+- capability checks (record, never enforce): the control connection plus ``channel_binding=require``
+  (V10 / DBT-T6) or ``require_auth=scram-sha-256`` (review finding L-3). If unsupported, libpq
+  refuses before sending any authentication proof or password.
 - wrong host: ``host`` = a deliberately wrong name -> must fail **certificate hostname
   verification**.
-- wrong CA: ``sslrootcert`` = an explicit, unrelated CA (the synthetic test CA fixture, whose
-  private key was discarded, so no server certificate can chain to it) -> must fail **certificate
-  chain verification**.
+- wrong CA: ``sslrootcert`` = ``certs/unrelated-test-ca.pem``, a public CA unrelated to Supabase
+  whose private key was discarded, so no server certificate can chain to it -> must fail
+  **certificate chain verification**.
 
 With ``hostaddr`` set, libpq connects to that address without resolving ``host`` through DNS and
 verifies the server certificate against ``host``. Every other TLS setting is the production one
@@ -42,14 +45,27 @@ from app.db.settings import DatabaseSettings
 from app.db.url import build_admin_url
 
 MISMATCH_HOSTNAME: Final = "nexoro-hostname-mismatch.invalid"
-# Relative to the backend directory. Self-signed test CA; its private key was discarded.
-WRONG_CA_FIXTURE: Final = Path("tests") / "fixtures" / "synthetic-ca.pem"
+# Relative to the backend directory. A public, self-signed CA certificate unrelated to Supabase;
+# its private key was discarded when it was generated, so no server certificate can chain to it.
+# Identical to tests/fixtures/synthetic-ca.pem (asserted by the tests); see certs/README.md.
+WRONG_CA_FIXTURE: Final = Path("certs") / "unrelated-test-ca.pem"
 NEGATIVE_REQUIRE_AUTH: Final = "none"
 PROBE_FORBIDDEN_ENV: Final = ("PGPASSWORD", "PGPASSFILE", "PGREQUIREAUTH", "PGCHANNELBINDING")
 MIN_LIBPQ_FOR_REQUIRE_AUTH: Final = 160000
 
-ProbeMode = Literal["control", "wrong_host", "wrong_ca"]
-PROBE_MODES: tuple[ProbeMode, ...] = ("control", "wrong_host", "wrong_ca")
+ProbeMode = Literal["control", "channel_binding", "require_scram", "wrong_host", "wrong_ca"]
+PROBE_MODES: tuple[ProbeMode, ...] = (
+    "control",
+    "channel_binding",
+    "require_scram",
+    "wrong_host",
+    "wrong_ca",
+)
+# Authenticated probes send the real password, only after verify-full TLS succeeds.
+AUTHENTICATED_MODES: tuple[ProbeMode, ...] = ("control", "channel_binding", "require_scram")
+# Capability checks (V10 / DBT-T6 and review finding L-3): record support; never enforce here.
+CHANNEL_BINDING_REQUIRED: Final = "require"
+SCRAM_ONLY: Final = "scram-sha-256"
 
 ErrorKind = Literal[
     "hostname_mismatch",
@@ -57,6 +73,7 @@ ErrorKind = Literal[
     "dns",
     "refused",
     "timeout",
+    "channel_binding_unsupported",
     "authentication",
     "other",
 ]
@@ -70,6 +87,9 @@ _PATTERNS: tuple[tuple[ErrorKind, tuple[str, ...]], ...] = (
     ("certificate_untrusted", ("certificate verify failed", "unable to get local issuer")),
     ("refused", ("connection refused",)),
     ("timeout", ("timeout expired", "timed out")),
+    # libpq refuses before sending any authentication proof when channel binding is required but
+    # the server (or the connection) cannot provide it.
+    ("channel_binding_unsupported", ("channel binding",)),
     (
         "authentication",
         (
@@ -117,15 +137,15 @@ def wrong_ca_path(settings: DatabaseSettings, backend_dir: Path = BACKEND_DIR) -
     """
     path = backend_dir / WRONG_CA_FIXTURE
     if not path.is_file():
-        raise DatabaseConfigError("wrong-CA probe: the synthetic CA fixture is missing")
+        raise DatabaseConfigError("wrong-CA probe: the unrelated test CA file is missing")
     try:
         context = ssl.create_default_context(cafile=str(path))
     except (ssl.SSLError, OSError, ValueError):
         raise DatabaseConfigError(
-            "wrong-CA probe: the synthetic CA fixture does not parse"
+            "wrong-CA probe: the unrelated test CA file does not parse"
         ) from None
     if context.cert_store_stats().get("x509_ca", 0) < 1:
-        raise DatabaseConfigError("wrong-CA probe: the synthetic CA fixture is not a CA")
+        raise DatabaseConfigError("wrong-CA probe: the unrelated test CA file is not a CA")
     real_ca = settings.resolved_ssl_root_cert(backend_dir)
     if path.resolve() == real_ca.resolve() or (
         real_ca.is_file() and _pem_blocks(path) & _pem_blocks(real_ca)
@@ -161,8 +181,17 @@ def probe_connect_kwargs(
         "user": admin.username,
         **connect_args(settings, backend_dir),
     }
-    if mode == "control":
+    if mode in AUTHENTICATED_MODES:
         kwargs["password"] = admin.password
+        if mode == "channel_binding":
+            kwargs["channel_binding"] = CHANNEL_BINDING_REQUIRED
+        if mode == "require_scram":
+            if not libpq_supports_require_auth():
+                raise DatabaseConfigError(
+                    "Refusing the SCRAM-only check: the installed libpq does not support "
+                    "require_auth"
+                )
+            kwargs["require_auth"] = SCRAM_ONLY
         return kwargs
     if not libpq_supports_require_auth():
         raise DatabaseConfigError(
@@ -181,6 +210,14 @@ def probe_connect_kwargs(
     if mode == "wrong_ca":
         kwargs["sslrootcert"] = str(wrong_ca_path(settings, backend_dir))
     return kwargs
+
+
+def scram_requirement_refused(message: str) -> bool:
+    """True if libpq refused because the server asked for something other than SCRAM-SHA-256.
+
+    libpq aborts before sending any password in that case (``require_auth=scram-sha-256``).
+    """
+    return f'authentication method requirement "{SCRAM_ONLY}" failed' in message.lower()
 
 
 def classify_connection_error(message: str) -> ErrorKind:

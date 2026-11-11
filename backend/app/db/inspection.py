@@ -84,6 +84,7 @@ from app.db.tls_probe import (
     classify_connection_error,
     libpq_supports_require_auth,
     probe_connect_kwargs,
+    scram_requirement_refused,
 )
 from app.db.url import build_admin_url
 
@@ -213,9 +214,8 @@ def _open(connect: Connect, kwargs: dict[str, Any]) -> Any:
 
 
 @contextlib.contextmanager
-def read_only_session(connect: Connect, kwargs: dict[str, Any]) -> Iterator[ReadOnlySession]:
-    """Connect, force read-only transactions, confirm read-only, always roll back and close."""
-    conn = _open(connect, kwargs)
+def _read_only_on(conn: Any) -> Iterator[ReadOnlySession]:
+    """On an open connection: force read-only transactions, confirm, always roll back and close."""
     try:
         conn.autocommit = False
         conn.read_only = True  # psycopg begins every transaction with BEGIN READ ONLY
@@ -227,6 +227,14 @@ def read_only_session(connect: Connect, kwargs: dict[str, Any]) -> Iterator[Read
             conn.rollback()
         with contextlib.suppress(psycopg.Error):
             conn.close()
+
+
+@contextlib.contextmanager
+def read_only_session(connect: Connect, kwargs: dict[str, Any]) -> Iterator[ReadOnlySession]:
+    """Connect, force read-only transactions, confirm read-only, always roll back and close."""
+    conn = _open(connect, kwargs)
+    with _read_only_on(conn) as session:
+        yield session
 
 
 # ---------------------------------------------------------------- inspections
@@ -276,6 +284,48 @@ _EXPECTED_REFUSAL: Final[dict[ProbeMode, str]] = {
 }
 
 
+_CAPABILITY_LABELS: Final[dict[ProbeMode, str]] = {
+    "channel_binding": "channel binding supported (channel_binding=require; V10 / DBT-T6)",
+    "require_scram": "SCRAM-only authentication supported (require_auth=scram-sha-256)",
+}
+
+
+def _capability_probe(connect: Connect, kwargs: dict[str, Any], mode: ProbeMode) -> Finding:
+    """Record whether the pooler supports an authentication hardening option; never enforce it.
+
+    Supported: the connection succeeds and a read-only transaction is confirmed (INFO).
+    Not supported: libpq refuses before sending any authentication proof or password (INFO).
+    Anything else is inconclusive (ATTENTION). The raw driver message is never kept.
+    """
+    label = _CAPABILITY_LABELS[mode]
+    check_libpq_environment()
+    check_probe_environment()
+    outcome = "other"
+    scram_refused = False
+    conn = None
+    try:
+        conn = connect(**kwargs)
+    except psycopg.Error as exc:
+        outcome = classify_connection_error(str(exc))
+        scram_refused = scram_requirement_refused(str(exc))
+    if conn is not None:
+        with _read_only_on(conn):
+            pass
+        return Finding("tls", label, "INFO", "yes: connected; read-only transaction confirmed")
+    if mode == "channel_binding" and outcome == "channel_binding_unsupported":
+        return Finding(
+            "tls", label, "INFO", "no: libpq refused before sending any authentication proof"
+        )
+    if mode == "require_scram" and scram_refused:
+        return Finding(
+            "tls",
+            label,
+            "INFO",
+            "no: the pooler requested another method; libpq refused before sending the password",
+        )
+    return Finding("tls", label, "ATTENTION", f"inconclusive: failed with '{outcome}'")
+
+
 def _assert_password_free(kwargs: dict[str, Any]) -> None:
     """Re-verify, immediately before connecting, that a negative probe cannot send a password."""
     passfile = kwargs.get("passfile")
@@ -313,7 +363,11 @@ def _negative_probe(connect: Connect, kwargs: dict[str, Any], mode: ProbeMode) -
 def inspect_tls(
     settings: DatabaseSettings, backend_dir: Path, connect: Connect, resolve: Resolve
 ) -> list[Finding]:
-    """DBT-T5 / B2: control succeeds; wrong hostname and wrong CA are refused."""
+    """DBT-T5 / B2: control succeeds; wrong hostname and wrong CA are refused.
+
+    Also records (never enforces) channel-binding support (V10 / DBT-T6) and SCRAM-only
+    authentication support (review finding L-3), each over its own verify-full connection.
+    """
     admin = build_admin_url(settings)
     try:
         addresses = resolve(str(admin.host), int(admin.port or 0))
@@ -337,16 +391,25 @@ def inspect_tls(
                 "verify-full succeeded; read-only transaction confirmed",
             )
         )
+    binding = _checked_tls(
+        probe_connect_kwargs(settings, address, mode="channel_binding", backend_dir=backend_dir)
+    )
+    findings.append(_capability_probe(connect, binding, "channel_binding"))
     if not libpq_supports_require_auth():
         findings.append(
             Finding(
                 "tls",
                 "negative probes",
                 "ATTENTION",
-                "not run: the installed libpq does not support require_auth",
+                "not run (nor the SCRAM-only check): the installed libpq does not support "
+                "require_auth",
             )
         )
         return findings
+    scram_only = _checked_tls(
+        probe_connect_kwargs(settings, address, mode="require_scram", backend_dir=backend_dir)
+    )
+    findings.append(_capability_probe(connect, scram_only, "require_scram"))
     negative_modes: tuple[ProbeMode, ...] = ("wrong_host", "wrong_ca")
     with tempfile.TemporaryDirectory(prefix="nexoro-probe-") as scratch:
         missing_passfile = os.path.join(scratch, "no-pgpass.conf")  # never created

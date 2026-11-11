@@ -430,13 +430,19 @@ def _assert_value_free(exc: BaseException) -> None:
 def test_commit_failure_is_value_free_and_reports_unknown_outcome(backend_dir: Path) -> None:
     conn = FakeConn(_apply_answers(), fail_commit=True)
     engine = FakeEngine(conn)
-    with pytest.raises(BootstrapError, match=r"failed \(08006\).*unless 'verify'") as info:
+    try:
         apply(
             "test", confirm_ref=TEST_REF, backend_dir=backend_dir, engine_factory=_factory(engine)
         )
+    except Exception as exc:  # broad on purpose: the exact type is asserted below
+        caught: BaseException = exc
+    else:
+        pytest.fail("expected BootstrapError; nothing was raised")
+    assert type(caught) is BootstrapError
+    assert "failed (08006)" in str(caught) and "unless 'verify'" in str(caught)
     assert conn.events == ["begin", "commit-failed"]
     assert engine.disposed
-    _assert_value_free(info.value)
+    _assert_value_free(caught)
 
 
 def test_connection_failure_is_value_free(backend_dir: Path) -> None:

@@ -14,14 +14,16 @@ from logging.config import fileConfig
 
 from alembic import context
 from app.db.engine import create_admin_engine
+from app.db.names import SCHEMA_MIGRATIONS
 from app.db.settings import load_database_settings
 
 ONLINE_MIGRATIONS_ENABLED = False
 
-# Provisional. Stage 1.2 decides where the version table lives; the application role must never
-# be able to read or change migration state (DECISIONS: "Migration-state isolation"). Nothing is
-# created here in Stage 1.1.
-VERSION_TABLE_SCHEMA = "nexoro"
+# Migration state lives in nexoro_migrations (owned by nexoro_owner; nexoro_app has no USAGE or
+# CREATE on it, MIG-T1). Stage 1.2 decision (review finding I-6). Stage 1.3 requirement, not
+# implemented here: online migrations must run with SET LOCAL ROLE nexoro_owner (postgres does not
+# inherit the owner roles), and migrations touching nexoro_sec / nexoro_admin need their own owner.
+VERSION_TABLE_SCHEMA = SCHEMA_MIGRATIONS
 
 config = context.config
 if config.config_file_name is not None:

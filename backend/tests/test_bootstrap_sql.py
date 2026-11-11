@@ -179,8 +179,14 @@ def test_supabase_api_roles_and_public_are_revoked_on_every_nexoro_schema() -> N
 
 
 def test_connection_limit_must_be_configured_explicitly() -> None:
-    with pytest.raises(DatabaseConfigError, match="NEXORO_APP_CONNECTION_LIMIT is not configured"):
+    try:
         render_bootstrap(bootstrap_config_from_mapping({}), RENDER_PLACEHOLDER_VERIFIER)
+    except Exception as exc:  # broad on purpose: the exact type is asserted below
+        caught: BaseException = exc
+    else:
+        pytest.fail("expected DatabaseConfigError; nothing was raised")
+    assert type(caught) is DatabaseConfigError
+    assert "NEXORO_APP_CONNECTION_LIMIT is not configured" in str(caught)
 
 
 def test_configured_timeouts_and_limit_are_rendered() -> None:

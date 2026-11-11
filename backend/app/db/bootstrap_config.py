@@ -16,6 +16,17 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 from app.db.errors import DatabaseConfigError
 from app.db.scram import MIN_PASSWORD_LENGTH
 
+# Application-role password policy (Stage 1.2 review finding L-2). Generate the password with
+#     python -c "import secrets; print(secrets.token_urlsafe(32))"
+# (43 URL-safe characters from the operating system's CSPRNG). These rules are STRUCTURAL checks
+# that reject obviously weak or hand-made values; they do not measure entropy, and a password that
+# passes them is not thereby proven strong. Only CSPRNG generation provides that.
+APP_PASSWORD_MIN_LENGTH = 40
+APP_PASSWORD_MIN_DISTINCT = 16
+APP_PASSWORD_MAX_CHAR_SHARE = 0.25  # no single character may exceed a quarter of the password
+if APP_PASSWORD_MIN_LENGTH < MIN_PASSWORD_LENGTH:  # never weaker than the SCRAM module's floor
+    raise RuntimeError("application password policy is weaker than the SCRAM minimum")
+
 _DURATION = re.compile(r"^([1-9][0-9]{0,5})(ms|s|min)$")
 _UNIT_MS = {"ms": 1, "s": 1000, "min": 60_000}
 
@@ -79,12 +90,24 @@ def app_role_settings_from_mapping(values: dict[str, str]) -> AppRoleSettings:
     except ValidationError as exc:
         raise _value_free("app role settings", exc) from None
     password = settings.app_db_password.get_secret_value()
-    if len(password) < MIN_PASSWORD_LENGTH:
+    if len(password) < APP_PASSWORD_MIN_LENGTH:
         raise DatabaseConfigError(
-            f"NEXORO_APP_DB_PASSWORD must be at least {MIN_PASSWORD_LENGTH} characters"
+            f"NEXORO_APP_DB_PASSWORD must be at least {APP_PASSWORD_MIN_LENGTH} characters"
         )
     if re.fullmatch(r"[\x21-\x7e]+", password) is None:
         raise DatabaseConfigError("NEXORO_APP_DB_PASSWORD must be printable ASCII without spaces")
+    if len(set(password)) < APP_PASSWORD_MIN_DISTINCT:
+        raise DatabaseConfigError(
+            f"NEXORO_APP_DB_PASSWORD must contain at least {APP_PASSWORD_MIN_DISTINCT} distinct "
+            "characters (generate it with secrets.token_urlsafe(32))"
+        )
+    if max(password.count(ch) for ch in set(password)) > APP_PASSWORD_MAX_CHAR_SHARE * len(
+        password
+    ):
+        raise DatabaseConfigError(
+            "NEXORO_APP_DB_PASSWORD repeats one character too often "
+            "(generate it with secrets.token_urlsafe(32))"
+        )
     return settings
 
 
