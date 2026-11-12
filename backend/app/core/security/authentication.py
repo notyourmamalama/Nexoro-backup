@@ -30,15 +30,10 @@ def bearer_token_from_header(authorization: str | None) -> str:
     parts = authorization.split(" ")
     if len(parts) == 1 and parts[0].lower() == _SCHEME:
         raise AuthenticationError(AuthFailure.MISSING)
-    if (
-        len(parts) != 2
-        or parts[0].lower() != _SCHEME
-        or not parts[1]
-        or parts[1] != parts[1].strip()
-    ):
+    if len(parts) != 2 or parts[0].lower() != _SCHEME or not parts[1]:
         raise AuthenticationError(AuthFailure.MALFORMED)
     token = parts[1]
-    if any(ch.isspace() for ch in token):
+    if any(ch.isspace() for ch in token):  # tabs, newlines, other whitespace
         raise AuthenticationError(AuthFailure.MALFORMED)
     return token
 

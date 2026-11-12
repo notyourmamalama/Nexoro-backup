@@ -18,7 +18,6 @@ Rules:
   for ``iat``).
 """
 
-import math
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -89,8 +88,7 @@ def _timestamp(claims: Mapping[str, object], name: str) -> datetime | None:
     # ``bool`` is an ``int`` subclass: ``true`` must not be read as the timestamp 1.
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise _fail(AuthFailure.MALFORMED)
-    if isinstance(value, float) and not math.isfinite(value):
-        raise _fail(AuthFailure.MALFORMED)
+    # The range check also rejects NaN and infinity (every comparison with NaN is false).
     if not 0 <= value <= _MAX_TIMESTAMP:
         raise _fail(AuthFailure.MALFORMED)
     return datetime.fromtimestamp(value, tz=UTC)
@@ -114,7 +112,7 @@ def _check_audience(claims: Mapping[str, object], expected: str) -> None:
     value = claims.get("aud")
     if isinstance(value, str):
         accepted = value == expected
-    elif isinstance(value, list) and value and all(isinstance(item, str) for item in value):
+    elif isinstance(value, list) and all(isinstance(item, str) for item in value):
         accepted = expected in value
     else:
         accepted = False
