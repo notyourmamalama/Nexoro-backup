@@ -470,8 +470,9 @@ was confirmed by re-introducing the original flaw in a throwaway copy and checki
   - the database-settings fixture requires the `db` marker and `--run-db`.
 - **Deferred to Stage 1.2:** M3, migration-state isolation (above), and live verification of the
   read-only helper and of TLS `verify-full` against the shared pooler.
-- **libpq environment:** the 15 refused variables, the reason for each, and which ones Nexoro already
-  enforces explicitly are documented in [`SECURITY_PLAN.md`](SECURITY_PLAN.md) §4.13.
+- **libpq environment:** the 15 refused variables (16 since L-3 Phase 2 added `PGREQUIREAUTH`), the
+  reason for each, and which ones Nexoro already enforces explicitly are documented in
+  [`SECURITY_PLAN.md`](SECURITY_PLAN.md) §4.13.
 - **New Stage 1.2 verification item V10 — channel binding:** `PGCHANNELBINDING` is not refused and
   `channel_binding` is not set, because it does not affect certificate or hostname verification and
   Supabase shared-pooler support is unknown (no change to connection behaviour without a demonstrated
@@ -479,6 +480,10 @@ was confirmed by re-introducing the original flaw in a throwaway copy and checki
   and refuse `PGCHANNELBINDING`; if not, record the result.
   *Stage 1.2 note (2026-11-11):* the capability check is implemented offline (`inspection tls`); the
   live result is pending, so the engines are unchanged. See "Stage 1.2a/1.2b" below.
+  *L-3 Phase 2 (director, 2026-11-12):* V10 is recorded as **unsupported on the current
+  client-to-pooler path**, based on the A2 evidence (`nexoro-test`, `postgres` user). `channel_binding`
+  stays unset (libpq default `prefer`) and the engines do not refuse `PGCHANNELBINDING`. Residual risk
+  RR-4 (`SECURITY_PLAN.md` §5).
 
 ## Stage 1.2a/1.2b: offline bootstrap tooling and read-only inspection (director, 2026-11-10/11)
 **Status.** The offline checkpoint `22c60e6` is **approved as an offline implementation only**. The
@@ -544,6 +549,8 @@ either Supabase project, and the bootstrap has **not** been applied.
   only): channel binding **not supported** (libpq refused before sending any authentication proof);
   SCRAM-only authentication **supported**. Nothing is enforced; L-3 Phase 2 remains a separate
   decision.
+  *Update (L-3 Phase 2, 2026-11-12):* SCRAM-SHA-256 is now **enforced** on every authenticated
+  connection (see "L-3 Phase 2" below); channel binding is still only recorded.
 - **Removed (M5):** a live `CREATE TEMP TABLE` write attempt. No write attempt replaces it; the live
   read-only check is DBT-T7, which only reads `transaction_read_only`.
 
@@ -687,6 +694,58 @@ uncommitted, pending review; SECURITY_PLAN SEC-C12 / SEC-T10 / RR-3)**
 - **Summary:** DDL-hooks BLOCKED (10 attention, 16 unknown). Nothing was approved: M-3 approvals,
   R7, L-3 Phase 2, M2 option B, T9 and SEC-T8b remain open.
 
+**L-3 Phase 2: SCRAM-SHA-256 enforced (director, 2026-11-12, A3 Option A; implemented offline (L-3 Phase 2, 2026-11-12; uncommitted, pending review))**
+- **Decisions:** (1) `require_auth=scram-sha-256` set explicitly in the connection arguments of every
+  authenticated connection; (2) `channel_binding` left unset (libpq default `prefer`); (3) V10
+  recorded as unsupported on the current client-to-pooler path (A2 evidence); (4) `PGREQUIREAUTH`
+  added to the engines' refused variables as defence in depth (16 variables), consistently with the
+  inspection tool; (5) the negative TLS probes keep their explicit `require_auth=none`; (6) a formal
+  residual-risk record, RR-4 (`SECURITY_PLAN.md` §5).
+- **Single enforcement point:** `engine._ENFORCED_CONNECT_ARGS`, merged by `engine.connect_args()`.
+  Every authenticated connection is built from it: the pooled admin engine and the migration engine
+  (`create_admin_engine`: Alembic, bootstrap apply, teardown and verify), the app engine
+  (`create_app_engine`), the inspection session (`inspection.connection_kwargs`) and the
+  authenticated TLS probes (control, channel binding, SCRAM-only; `tls_probe.probe_connect_kwargs`).
+  No other engine or `psycopg.connect` call exists in `app/`, `alembic/` or `tools/`.
+- **Re-checks:** the engines' pre-connect guard refuses a missing or altered `require_auth` before the
+  driver is reached; the inspection TLS check requires `scram-sha-256` on every authenticated
+  connection and accepts `none` only where the caller declares a negative probe, whose
+  password-free check (M1) is unchanged.
+- **Precedence:** the explicit argument takes precedence over `PGREQUIREAUTH` (proved offline against
+  the installed libpq 18 with a loopback fake server); the variable is also refused.
+- **Fail-closed behaviour:** libpq aborts before sending a password or proof if the server requests
+  cleartext or MD5, or completes without authentication. If a future pooler stops offering
+  SCRAM-SHA-256, every Nexoro connection fails; there is no fallback. A libpq older than 16 rejects
+  the option, which also fails closed (the bundled libpq is 18.0.4).
+- **What the evidence covers:** A2 observed SCRAM-SHA-256 support for the `postgres` user on
+  `nexoro-test`, client-to-pooler only, before enforcement. **Unverified:** `nexoro_app` (role not yet
+  created), `nexoro-dev`, future pooler configurations and the pooler-to-database hop.
+- **Not done:** the live re-check under enforcement (DBT-T5 to DBT-T7). It needs separate
+  authorization; until then L-3 Phase 2 is verified offline only.
+- **Evidence (offline only; no database contacted).** The final tree is uncommitted on top of
+  `88ebeef`. Product code: `engine.py` (`require_auth` pin, `PGREQUIREAUTH` refused, guard),
+  `inspection.py` (authentication check with the declared negative-probe exception), `tls_probe.py`
+  (docstring only). Paths covered: pooled admin, migration, app, inspection session, authenticated
+  TLS probes.
+  - *Freshly verified on the final tree (2026-11-12):* full offline regression (network blocked,
+    `NEXORO_REQUIRE_TLS_TESTS=1`): **1220 passed, 0 failed, 8 skipped** (the 8 live tests, which need
+    `--run-db`). Stage counts 13 / 42 / **161**; the nine L-3 Phase 2 mutations (1.2b #153–#161) are
+    active and apply. **#153** (`require_auth` removed from the enforced arguments) and **#161**
+    (negative-probe exception removed; judged by the passing-probes test) were **CAUGHT** on
+    assertions, with both baselines passing.
+  - *Previously reported, after the final test corrections:* focused suites 291 passed (engine, app
+    engine, TLS probe, inspection, runtime authentication, mutation runner); mutation-runner tests 34
+    passed after the #161 selection change; ruff, ruff format, `mypy --strict` and
+    `git diff --check` clean.
+  - *Previously reported, before the corrections:* a targeted run of the 64 mutations touching a
+    changed file (all stages): baselines 13/13 passed, 61/64 caught, including #154–#160. The three
+    exceptions led to the corrections: #153 and #161 (then INVALID) now caught as above; #62 retired.
+    **This 64-mutation set has not been rerun as a whole since.**
+  - **Retired, not counted as caught:** 1.2b #62, "L-3 SCRAM-only check does not set require_auth".
+    Every authenticated probe now inherits the pin, so the mutant is equivalent; it is superseded by
+    #153. The reason is recorded in `tools/mutation/stage_1_2b.py`.
+  - **Still open:** the live DBT-T5–T7 re-check under enforcement; RR-4 (no channel binding).
+
 **Hook approval procedure (M3).** No step may be skipped; D4 (human SQL-editor reads) is not yet
 authorized, so no approval can be made today.
 1. Obtain each definition outside Nexoro's tooling: in the Supabase SQL editor, inside
@@ -771,6 +830,8 @@ been approved.
    **Done (A2, 2026-11-12):** 8/8 passed; results under "A2 live read-only verification".
 3. The L-3 Phase 2 decision (pin `require_auth` and/or `channel_binding` in the engines) based on
    those results, with separate approval.
+   **Decided (director, 2026-11-12): A3 Option A**, implemented offline (L-3 Phase 2, 2026-11-12; uncommitted, pending review); see "L-3 Phase 2" above. The live
+   re-check under enforcement is **not done**.
 4. The SCRAM verifier logging canary (SEC-T8b, RR-2), separately authorized. Until it passes, the
    bootstrap is not applied (Stage 1.2c).
 5. Still outstanding from Stage 1.0: `public.rls_auto_enable` examined read-only before any

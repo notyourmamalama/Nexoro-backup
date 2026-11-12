@@ -610,17 +610,13 @@ MUTATIONS: list[tuple[str, list[tuple[str, str, str]], str]] = [
         ],
         "tests/test_inspection.py",
     ),
-    (
-        "L-3 SCRAM-only check does not set require_auth",
-        [
-            (
-                "app/db/tls_probe.py",
-                '            kwargs["require_auth"] = SCRAM_ONLY\n',
-                "            pass\n",
-            ),
-        ],
-        "tests/test_tls_probe.py tests/test_inspection.py tests/test_probe_auth_runtime.py",
-    ),
+    # RETIRED 2026-11-12 (director, L-3 Phase 2): "L-3 SCRAM-only check does not set require_auth"
+    # (formerly 1.2b #62; removed `kwargs["require_auth"] = SCRAM_ONLY` from tls_probe.py). Since
+    # L-3 Phase 2 every authenticated probe inherits require_auth=scram-sha-256 from
+    # engine.connect_args, so that line is redundant and the mutant is equivalent (it SURVIVED: no
+    # behaviour changes). Superseded by "L-3P2 require_auth removed from the enforced connection
+    # arguments", which removes the requirement at its single source. Not counted as caught; excluded
+    # from active mutation coverage.
     (
         "L-3 SCRAM refusal not recognised",
         [
@@ -1617,5 +1613,104 @@ MUTATIONS: list[tuple[str, list[tuple[str, str, str]], str]] = [
             ),
         ],
         "tests/test_approval_records.py",
+    ),
+    (
+        "L-3P2 require_auth removed from the enforced connection arguments",
+        [
+            (
+                "app/db/engine.py",
+                '    "require_auth": REQUIRED_AUTH,\n}',
+                "}",
+            ),
+        ],
+        "tests/test_db_engine.py tests/test_app_engine.py tests/test_tls_probe.py tests/test_inspection.py tests/test_probe_auth_runtime.py",
+    ),
+    (
+        "L-3P2 SCRAM requirement weakened to SCRAM or MD5",
+        [
+            (
+                "app/db/engine.py",
+                'REQUIRED_AUTH = "scram-sha-256"',
+                'REQUIRED_AUTH = "scram-sha-256,md5"',
+            ),
+        ],
+        "tests/test_db_engine.py tests/test_app_engine.py tests/test_tls_probe.py tests/test_inspection.py tests/test_probe_auth_runtime.py",
+    ),
+    (
+        "L-3P2 PGREQUIREAUTH not refused",
+        [
+            (
+                "app/db/engine.py",
+                '    "PGSYSCONFDIR",\n    "PGREQUIREAUTH",\n',
+                '    "PGSYSCONFDIR",\n',
+            ),
+        ],
+        "tests/test_db_engine.py tests/test_app_engine.py",
+    ),
+    (
+        "L-3P2 pre-connect guard skips the enforced-argument check",
+        [
+            (
+                "app/db/engine.py",
+                "            if cparams.get(key) != value:\n",
+                "            if False:\n",
+            ),
+        ],
+        "tests/test_db_engine.py tests/test_app_engine.py",
+    ),
+    (
+        "L-3P2 channel_binding forced to require",
+        [
+            (
+                "app/db/engine.py",
+                '    "require_auth": REQUIRED_AUTH,\n}',
+                '    "require_auth": REQUIRED_AUTH,\n    "channel_binding": "require",\n}',
+            ),
+        ],
+        "tests/test_db_engine.py tests/test_app_engine.py tests/test_tls_probe.py tests/test_inspection.py tests/test_probe_auth_runtime.py",
+    ),
+    (
+        "L-3P2 channel_binding forced to disable",
+        [
+            (
+                "app/db/engine.py",
+                '    "require_auth": REQUIRED_AUTH,\n}',
+                '    "require_auth": REQUIRED_AUTH,\n    "channel_binding": "disable",\n}',
+            ),
+        ],
+        "tests/test_db_engine.py tests/test_app_engine.py tests/test_tls_probe.py tests/test_inspection.py tests/test_probe_auth_runtime.py",
+    ),
+    (
+        "L-3P2 inspection TLS check ignores require_auth",
+        [
+            (
+                "app/db/inspection.py",
+                '    if kwargs.get("require_auth") != require_auth:\n',
+                "    if False:\n",
+            ),
+        ],
+        "tests/test_inspection.py",
+    ),
+    (
+        "L-3P2 inspection TLS check accepts any expected requirement",
+        [
+            (
+                "app/db/inspection.py",
+                "    if require_auth not in (REQUIRED_AUTH, NEGATIVE_REQUIRE_AUTH):\n",
+                "    if False:\n",
+            ),
+        ],
+        "tests/test_inspection.py",
+    ),
+    (
+        "L-3P2 negative-probe require_auth=none exception removed",
+        [
+            (
+                "app/db/inspection.py",
+                "                require_auth=NEGATIVE_REQUIRE_AUTH,\n",
+                "",
+            ),
+        ],
+        "tests/test_inspection.py::test_tls_probes_pass_when_both_negative_probes_are_refused",
     ),
 ]

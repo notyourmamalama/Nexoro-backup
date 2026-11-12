@@ -27,7 +27,7 @@ from app.db.ddl_hook_policy import (
     ApprovedRole,
     RoleAttributes,
 )
-from app.db.engine import FORBIDDEN_LIBPQ_ENV
+from app.db.engine import FORBIDDEN_LIBPQ_ENV, REQUIRED_AUTH
 from app.db.errors import DatabaseConfigError, TestIsolationError
 from app.db.inspection import SCRAM_STATUS_LINE, InspectionError, main, read_only_session, run
 from app.db.inspection_checks import Unavailable
@@ -389,18 +389,35 @@ def test_main_connection_uses_production_tls(backend_dir: Path) -> None:
     assert kwargs["sslrootcert"] == str(backend_dir / "certs" / "supabase-ca.crt")
     assert kwargs["user"] == f"postgres.{TEST_REF}"
     assert kwargs["host"] == POOLER_HOST
+    assert kwargs.get("require_auth") == "scram-sha-256"  # L-3 Phase 2
+    assert "channel_binding" not in kwargs
+
+
+_GOOD_TLS = {"sslmode": "verify-full", "ssl_min_protocol_version": "TLSv1.2",
+             "gssencmode": "disable", "sslrootcert": "ca.crt",
+             "require_auth": "scram-sha-256"}  # fmt: skip
 
 
 @pytest.mark.parametrize(
     ("key", "value"),
     [("sslmode", "require"), ("ssl_min_protocol_version", "TLSv1"), ("gssencmode", "prefer"),
-     ("sslrootcert", "")],
+     ("sslrootcert", ""), ("require_auth", None), ("require_auth", "none"),
+     ("require_auth", "password"), ("require_auth", "scram-sha-256,md5")],
 )  # fmt: skip
-def test_weakened_tls_arguments_are_refused(key: str, value: str) -> None:
-    kwargs = {"sslmode": "verify-full", "ssl_min_protocol_version": "TLSv1.2",
-              "gssencmode": "disable", "sslrootcert": "ca.crt", key: value}  # fmt: skip
+def test_weakened_tls_arguments_are_refused(key: str, value: str | None) -> None:
+    inspection._checked_tls(dict(_GOOD_TLS))  # the unweakened arguments are accepted
     with pytest.raises(InspectionError, match="Refusing"):
-        inspection._checked_tls(kwargs)
+        inspection._checked_tls({**_GOOD_TLS, key: value})
+
+
+def test_only_negative_probes_may_carry_require_auth_none() -> None:
+    negative = {**_GOOD_TLS, "require_auth": "none"}
+    assert inspection._checked_tls(negative, require_auth="none") is negative
+    with pytest.raises(InspectionError, match="authentication requirement"):
+        inspection._checked_tls(dict(_GOOD_TLS), require_auth="none")  # SCRAM where none expected
+    with pytest.raises(InspectionError, match="unexpected authentication requirement"):
+        inspection._checked_tls({**_GOOD_TLS, "require_auth": "md5"}, require_auth="md5")
+    assert REQUIRED_AUTH == "scram-sha-256"
 
 
 # ---------------------------------------------------------------- TLS probes (DBT-T5 / B2)
@@ -408,7 +425,10 @@ def test_weakened_tls_arguments_are_refused(key: str, value: str) -> None:
 
 def test_tls_probes_pass_when_both_negative_probes_are_refused(backend_dir: Path) -> None:
     connector = Connector()
-    findings = run("tls", backend_dir=backend_dir, connect=connector, resolve=_resolve)
+    try:
+        findings = run("tls", backend_dir=backend_dir, connect=connector, resolve=_resolve)
+    except InspectionError as exc:  # e.g. a negative probe refused by the TLS/auth check
+        pytest.fail(f"unexpected InspectionError: {exc}")
     statuses = {f.name: f.status for f in findings}
     assert statuses == {
         "pooler address resolution": "OK",
@@ -423,7 +443,8 @@ def test_tls_probes_pass_when_both_negative_probes_are_refused(backend_dir: Path
     assert scram_only["require_auth"] == "scram-sha-256"
     assert control["hostaddr"] == wrong_host["hostaddr"] == wrong_ca["hostaddr"] == IP
     assert control["password"] == TEST_DB_PASSWORD
-    assert "require_auth" not in control and "passfile" not in control
+    assert control.get("require_auth") == binding.get("require_auth") == "scram-sha-256"
+    assert "passfile" not in control and "channel_binding" not in control
     for probe in (wrong_host, wrong_ca):
         assert "password" not in probe
         assert probe["require_auth"] == "none"
@@ -752,7 +773,7 @@ def test_negative_probes_are_skipped_when_libpq_lacks_require_auth(backend_dir: 
     with patch.object(inspection, "libpq_supports_require_auth", return_value=False):
         findings = run("tls", backend_dir=backend_dir, connect=connector, resolve=_resolve)
     assert len(connector.calls) == 2  # control and channel-binding check only
-    assert "require_auth" not in connector.calls[1]
+    assert connector.calls[1]["channel_binding"] == "require"
     negative = next(f for f in findings if f.name == "negative probes")
     assert negative.status == "ATTENTION" and "require_auth" in negative.detail
 
@@ -851,6 +872,10 @@ def test_live_secret_test_holds_no_secret_in_its_own_frame() -> None:
 
 # ---------------------------------------------------------------- M-1 / L-3 capability checks
 
+SCRAM_REFUSAL = (
+    'authentication method requirement "scram-sha-256" failed: server requested '
+    "a cleartext password"
+)
 BINDING = "channel binding supported (channel_binding=require; V10 / DBT-T6)"
 SCRAM_ONLY = "SCRAM-only authentication supported (require_auth=scram-sha-256)"
 
@@ -876,33 +901,63 @@ def test_capabilities_supported_are_recorded_and_sessions_are_read_only(backend_
         assert conn.events[-2:] == [("rollback", None), ("close", None)]
 
 
-def test_capabilities_not_supported_are_recorded_without_failing(backend_dir: Path) -> None:
+def test_channel_binding_not_supported_is_recorded_without_failing(backend_dir: Path) -> None:
     connector = Connector(
         binding_error="channel binding is required, but server did not offer an authentication "
         "method that supports channel binding",
-        scram_error='authentication method requirement "scram-sha-256" failed: server requested '
-        "a cleartext password",
     )
     found = _tls_findings(backend_dir, connector)
     assert found[BINDING].status == "INFO" and found[BINDING].detail.startswith("no:")
-    assert found[SCRAM_ONLY].status == "INFO" and found[SCRAM_ONLY].detail.startswith("no:")
+    assert found[SCRAM_ONLY].status == "INFO" and found[SCRAM_ONLY].detail.startswith("yes")
     assert found["wrong hostname is refused"].status == "OK"  # the run continues
     _assert_value_free(" ".join(f.detail for f in found.values()))
 
 
-@pytest.mark.parametrize(
-    ("binding_error", "scram_error"),
-    [("timeout expired", None), (None, "FATAL: password authentication failed")],
-)
-def test_capability_failures_for_other_reasons_are_inconclusive(
-    backend_dir: Path, binding_error: str | None, scram_error: str | None
+@pytest.mark.parametrize("command", ["tls", "roles", "all"])
+def test_pooler_without_scram_fails_closed_on_the_first_connection(
+    backend_dir: Path, command: inspection.Command
 ) -> None:
-    found = _tls_findings(
-        backend_dir, Connector(binding_error=binding_error, scram_error=scram_error)
-    )
-    name = BINDING if binding_error else SCRAM_ONLY
-    assert found[name].status == "ATTENTION"
-    assert found[name].detail.startswith("inconclusive")
+    """L-3 Phase 2: SCRAM is enforced, so no authenticated connection survives its absence."""
+    connector = Connector(_answers(), scram_error=SCRAM_REFUSAL)
+    with pytest.raises(InspectionError, match="Connection failed") as info:
+        run(command, backend_dir=backend_dir, connect=connector, resolve=_resolve)
+    assert len(connector.calls) == 1  # nothing after the refused first connection
+    assert connector.calls[0].get("require_auth") == "scram-sha-256"
+    assert connector.conns == []
+    _assert_value_free(str(info.value))
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "prefix"),
+    [(SCRAM_REFUSAL, "INFO", "no:"),
+     ("FATAL: password authentication failed", "ATTENTION", "inconclusive")],
+)  # fmt: skip
+def test_scram_capability_probe_records_refusal_or_inconclusive(
+    error: str, status: str, prefix: str
+) -> None:
+    def refuse(**kwargs: Any) -> FakeConn:
+        raise psycopg.OperationalError(f"{POOLER_HOST} ({IP}): {error}")
+
+    finding = inspection._capability_probe(refuse, {"require_auth": REQUIRED_AUTH}, "require_scram")
+    assert (finding.name, finding.status) == (SCRAM_ONLY, status)
+    assert finding.detail.startswith(prefix)
+    _assert_value_free(finding.detail)
+
+
+def test_channel_binding_failure_for_other_reasons_is_inconclusive(backend_dir: Path) -> None:
+    found = _tls_findings(backend_dir, Connector(binding_error="timeout expired"))
+    assert found[BINDING].status == "ATTENTION"
+    assert found[BINDING].detail.startswith("inconclusive")
+
+
+def test_cli_output_is_value_free_when_scram_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], backend_dir: Path
+) -> None:
+    connector = Connector(_answers(), scram_error=SCRAM_REFUSAL)
+    code, output = _cli(monkeypatch, capsys, backend_dir, ["all", "--env", "test"], connector)
+    assert code == 2
+    assert output.startswith("ERROR: Connection failed (authentication)")
+    _assert_value_free(output)
 
 
 @pytest.mark.parametrize("name", PROBE_FORBIDDEN_ENV)

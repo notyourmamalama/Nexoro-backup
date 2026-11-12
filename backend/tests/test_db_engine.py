@@ -18,9 +18,11 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.pool import NullPool, QueuePool
 
+import app.db.engine as engine_module
 from app.db.engine import (
     FORBIDDEN_LIBPQ_ENV,
     MIN_TLS_VERSION,
+    REQUIRED_AUTH,
     TLS_MODE,
     check_libpq_environment,
     create_admin_engine,
@@ -97,6 +99,8 @@ def test_engine_options_are_safe_and_conservative(backend_dir: Path) -> None:
     assert args["ssl_min_protocol_version"] == MIN_TLS_VERSION == "TLSv1.2"
     assert args.get("gssencmode") == "disable"
     assert args["sslrootcert"] == str(backend_dir / "certs" / "supabase-ca.crt")
+    assert args.get("require_auth") == REQUIRED_AUTH == "scram-sha-256"  # L-3 Phase 2
+    assert "channel_binding" not in args  # left at libpq's default (prefer); unsupported (A2)
 
 
 def test_pool_settings_are_configurable(backend_dir: Path) -> None:
@@ -129,6 +133,8 @@ def test_tls_settings_reach_the_driver(backend_dir: Path) -> None:
     assert kwargs["gssencmode"] == "disable"
     assert kwargs["sslrootcert"] == str(backend_dir / "certs" / "supabase-ca.crt")
     assert kwargs["password"] == TEST_DB_PASSWORD  # decoded password handed only to the driver
+    assert kwargs.get("require_auth") == "scram-sha-256"
+    assert "channel_binding" not in kwargs
 
 
 def test_migration_engine_reuses_the_factory_with_identical_tls(backend_dir: Path) -> None:
@@ -139,6 +145,51 @@ def test_migration_engine_reuses_the_factory_with_identical_tls(backend_dir: Pat
     assert kwargs["sslmode"] == "verify-full"
     assert kwargs["gssencmode"] == "disable"
     assert kwargs["ssl_min_protocol_version"] == "TLSv1.2"
+    assert kwargs.get("require_auth") == "scram-sha-256"
+    assert "channel_binding" not in kwargs
+
+
+# ---- L-3 Phase 2: SCRAM-SHA-256 cannot be omitted or altered before the driver is reached ----
+
+
+@pytest.mark.parametrize("for_migrations", [False, True], ids=["pooled", "migrations"])
+@pytest.mark.parametrize(
+    "tamper",
+    [
+        lambda p: p.pop("require_auth", None),
+        lambda p: p.update(require_auth="password"),
+        lambda p: p.update(require_auth="scram-sha-256,md5"),
+        lambda p: p.update(require_auth="none"),
+        lambda p: p.update(require_auth="!password"),
+    ],
+    ids=["removed", "password", "scram-or-md5", "none", "negated"],
+)
+def test_altered_require_auth_is_refused_before_the_driver(
+    backend_dir: Path, for_migrations: bool, tamper: Any
+) -> None:
+    real = engine_module.connect_args
+
+    def omitting(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        built = real(*args, **kwargs)
+        tamper(built)  # models a construction path that drops or weakens the requirement
+        return built
+
+    with patch.object(engine_module, "connect_args", omitting):
+        engine = create_admin_engine(_settings(), backend_dir, for_migrations=for_migrations)
+    with patch("psycopg.connect", side_effect=AssertionError("driver reached")) as connect:
+        with pytest.raises(DatabaseConfigError, match="'require_auth' was altered") as info:
+            engine.connect()
+        engine.dispose()
+    connect.assert_not_called()
+    assert_no_secrets(str(info.value))
+
+
+def test_pgrequireauth_is_refused_and_pgchannelbinding_is_not() -> None:
+    assert "PGREQUIREAUTH" in FORBIDDEN_LIBPQ_ENV
+    assert "PGCHANNELBINDING" not in FORBIDDEN_LIBPQ_ENV  # channel binding stays at libpq default
+    with pytest.raises(DatabaseConfigError, match="PGREQUIREAUTH"):
+        check_libpq_environment({"PGREQUIREAUTH": "password"})
+    check_libpq_environment({"PGCHANNELBINDING": "prefer"})
 
 
 # ---- certificate validation (Python ssl parsing) ----
@@ -186,7 +237,9 @@ def test_libpq_environment_variables_are_refused_at_build_time(
     connect.assert_not_called()
 
 
-@pytest.mark.parametrize("name", ["PGSSLMODE", "PGGSSENCMODE", "PGOPTIONS", "PGHOSTADDR"])
+@pytest.mark.parametrize(
+    "name", ["PGSSLMODE", "PGGSSENCMODE", "PGOPTIONS", "PGHOSTADDR", "PGREQUIREAUTH"]
+)
 def test_libpq_environment_set_after_build_is_refused_before_connecting(
     backend_dir: Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:

@@ -4,9 +4,12 @@ Raw psycopg connections go to the real pooler IP address, supplied explicitly as
 
 - control: ``host`` = the real pooler host, the downloaded Supabase root CA -> must succeed (proves
   the IP and route are correct). Authenticates; runs only inside a read-only transaction.
+- every authenticated probe inherits ``require_auth=scram-sha-256`` from ``connect_args`` (L-3
+  Phase 2): libpq sends no password unless the server asks for SCRAM-SHA-256.
 - capability checks (record, never enforce): the control connection plus ``channel_binding=require``
-  (V10 / DBT-T6) or ``require_auth=scram-sha-256`` (review finding L-3). If unsupported, libpq
-  refuses before sending any authentication proof or password.
+  (V10 / DBT-T6), or the explicit SCRAM-only check (review finding L-3; now also implied by the
+  control connection). If unsupported, libpq refuses before sending any authentication proof or
+  password.
 - wrong host: ``host`` = a deliberately wrong name -> must fail **certificate hostname
   verification**.
 - wrong CA: ``sslrootcert`` = ``certs/unrelated-test-ca.pem``, a public CA unrelated to Supabase
@@ -19,8 +22,9 @@ verifies the server certificate against ``host``. Every other TLS setting is the
 
 The two negative probes are password-free **by enforcement, not by omission** (review finding M1):
 - no ``password`` keyword;
-- ``require_auth=none``: libpq aborts if the server asks for any authentication, before sending
-  anything (libpq 16+; the probes are refused on an older libpq);
+- ``require_auth=none``, replacing the inherited ``scram-sha-256``: libpq aborts if the server asks
+  for any authentication, before sending anything (libpq 16+; the probes are refused on an older
+  libpq);
 - ``passfile`` = an explicit path that does not exist, so no pgpass file is consulted;
 - ``PGPASSWORD``, ``PGPASSFILE``, ``PGREQUIREAUTH`` and ``PGCHANNELBINDING`` must be unset
   (``check_probe_environment``), so libpq's environment fallbacks cannot supply or alter anything.

@@ -50,7 +50,13 @@ from app.db.ddl_hook_policy import (
     RLS_AUTO_ENABLE,
     ROLE_SEMANTICS_REVIEWED_MAJORS,
 )
-from app.db.engine import MIN_TLS_VERSION, TLS_MODE, check_libpq_environment, connect_args
+from app.db.engine import (
+    MIN_TLS_VERSION,
+    REQUIRED_AUTH,
+    TLS_MODE,
+    check_libpq_environment,
+    connect_args,
+)
 from app.db.errors import DatabaseConfigError, TestIsolationError
 from app.db.guard import require_test_database
 from app.db.inspection_checks import (
@@ -158,8 +164,18 @@ def _quiet_driver_logs() -> Iterator[None]:
             logger.setLevel(level)
 
 
-def _checked_tls(kwargs: dict[str, Any], *, expect_ca: bool = True) -> dict[str, Any]:
-    """Refuse unless the production TLS arguments are present and unweakened."""
+def _checked_tls(
+    kwargs: dict[str, Any], *, expect_ca: bool = True, require_auth: str = REQUIRED_AUTH
+) -> dict[str, Any]:
+    """Refuse unless the production TLS and authentication arguments are present and unweakened.
+
+    Every authenticated connection must require SCRAM-SHA-256. Only the password-free negative
+    probes pass ``require_auth=NEGATIVE_REQUIRE_AUTH`` ("none").
+    """
+    if require_auth not in (REQUIRED_AUTH, NEGATIVE_REQUIRE_AUTH):
+        raise InspectionError("Refusing: unexpected authentication requirement")
+    if kwargs.get("require_auth") != require_auth:
+        raise InspectionError("Refusing: the authentication requirement is not the expected one")
     if kwargs.get("sslmode") != TLS_MODE:
         raise InspectionError("Refusing: sslmode is not verify-full")
     if kwargs.get("ssl_min_protocol_version") != MIN_TLS_VERSION:
@@ -485,8 +501,10 @@ def inspect_tls(
 ) -> list[Finding]:
     """DBT-T5 / B2: control succeeds; wrong hostname and wrong CA are refused.
 
-    Also records (never enforces) channel-binding support (V10 / DBT-T6) and SCRAM-only
-    authentication support (review finding L-3), each over its own verify-full connection.
+    Every authenticated probe requires SCRAM-SHA-256 (L-3 Phase 2, from ``connect_args``), so if the
+    pooler offers no SCRAM the control connection fails closed. Also records (never enforces)
+    channel-binding support (V10 / DBT-T6) and, explicitly, SCRAM-only authentication support,
+    each over its own verify-full connection.
     """
     admin = build_admin_url(settings)
     try:
@@ -541,7 +559,8 @@ def inspect_tls(
                     mode=probe_mode,
                     backend_dir=backend_dir,
                     missing_passfile=missing_passfile,
-                )
+                ),
+                require_auth=NEGATIVE_REQUIRE_AUTH,
             )
             findings.append(_negative_probe(connect, kwargs, probe_mode))
     return findings

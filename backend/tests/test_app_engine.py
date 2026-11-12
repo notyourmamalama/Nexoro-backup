@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from sqlalchemy.engine import Engine
 
+import app.db.engine as engine_module
 from app.db.bootstrap_config import AppRoleSettings, app_role_settings_from_mapping
 from app.db.engine import FORBIDDEN_LIBPQ_ENV, create_app_engine
 from app.db.errors import DatabaseConfigError
@@ -93,6 +94,26 @@ def test_app_engine_uses_app_credentials_and_unweakened_tls(backend_dir: Path) -
     assert kwargs["ssl_min_protocol_version"] == "TLSv1.2"
     assert kwargs["gssencmode"] == "disable"
     assert kwargs["sslrootcert"] == str(backend_dir / "certs" / "supabase-ca.crt")
+    assert kwargs.get("require_auth") == "scram-sha-256"  # L-3 Phase 2
+    assert "channel_binding" not in kwargs
+
+
+def test_app_engine_refuses_an_altered_scram_requirement(backend_dir: Path) -> None:
+    settings, app = _settings()
+    real = engine_module.connect_args
+
+    def omitting(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        built = real(*args, **kwargs)
+        built.pop("require_auth", None)  # models a construction path that omits the requirement
+        return built
+
+    with patch.object(engine_module, "connect_args", omitting):
+        engine = create_app_engine(settings, app, backend_dir)
+    with patch("psycopg.connect", side_effect=AssertionError("driver reached")) as connect:
+        with pytest.raises(DatabaseConfigError, match="'require_auth' was altered"):
+            engine.connect()
+        engine.dispose()
+    connect.assert_not_called()
 
 
 def test_app_engine_requires_the_ca_certificate(tmp_path: Path) -> None:
@@ -101,7 +122,9 @@ def test_app_engine_requires_the_ca_certificate(tmp_path: Path) -> None:
         create_app_engine(settings, app, tmp_path)
 
 
-@pytest.mark.parametrize("name", ["PGSSLMODE", "PGHOSTADDR", "PGOPTIONS", "PGSERVICE"])
+@pytest.mark.parametrize(
+    "name", ["PGSSLMODE", "PGHOSTADDR", "PGOPTIONS", "PGSERVICE", "PGREQUIREAUTH"]
+)
 def test_libpq_environment_is_refused_at_build_and_before_connect(
     backend_dir: Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:

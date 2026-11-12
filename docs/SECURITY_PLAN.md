@@ -66,7 +66,7 @@ conflict stated. It is never implemented quietly.
 | 10 | API security, rate limiting, abuse | Two controls **Tested**; idempotency approved; rest Designed (outline) | Yes (RG1) |
 | 11 | Audit logs and incident response | Audit Designed; runbook mandatory, **not designed** | Yes (RG1) |
 | 12 | Backup and recovery | **Not designed** — mandatory (RPO/RTO, key escrow) | Yes (RG1) |
-| 13 | Database connection transport security (TLS, libpq environment) | Engine protections implemented and tested offline (Stage 1.1, committed `13b9a3b`; CA certificate `3529a97`). Stage 1.2b TLS probes and channel-binding / SCRAM-only capability checks implemented and tested offline. **Not verified live** (DBT-T5–T7 pending a separately authorized live run) | Yes (RG1) |
+| 13 | Database connection transport security (TLS, libpq environment, client authentication) | Engine protections implemented and tested offline (Stage 1.1, committed `13b9a3b`; CA certificate `3529a97`). Stage 1.2b TLS probes and channel-binding / SCRAM-only capability checks implemented and tested offline. **DBT-T5–T7 passed live before SCRAM enforcement** (A2, 2026-11-12, `nexoro-test`). **DBT-C7 (SCRAM-SHA-256 enforcement, L-3 Phase 2): implemented and tested offline only**; the post-enforcement live re-check of DBT-T5–T7 is **pending** (separate authorization). Channel binding not supported (V10); **RR-4 open** | Yes (RG1) |
 
 ---
 
@@ -610,7 +610,9 @@ None of PIB-1–7 is implemented, tested or verified. They are designed boundari
   TLS version.
 - A non-TLS encrypted channel (GSSAPI) replacing TLS.
 - Process environment variables or service files silently changing how libpq connects: TLS options,
-  routing, injected server options.
+  authentication, routing, injected server options.
+- A server, pooler or impersonator requesting a weaker authentication method (cleartext password, MD5,
+  or none) so that the password is disclosed or authentication is skipped.
 
 **Required protections** (code: `backend/app/db/engine.py`, `backend/app/db/url.py`; Stage 1.2b
 inspection tool: `backend/app/db/inspection.py`, `backend/app/db/tls_probe.py`)
@@ -621,12 +623,14 @@ inspection tool: `backend/app/db/inspection.py`, `backend/app/db/tls_probe.py`)
 | DBT-C3 | `ssl_min_protocol_version=TLSv1.2`, set explicitly whatever libpq's default is | Implemented; offline-tested |
 | DBT-C4 | `gssencmode=disable`, so GSSAPI encryption can never replace TLS | Implemented; offline-tested |
 | DBT-C5 | The connection URL may not carry TLS options or any query parameter; only `*.pooler.supabase.com` hosts are accepted | Implemented; offline-tested |
-| DBT-C6 | The 15 libpq environment variables below are **refused** when the engine is built **and** again immediately before every connection. The same pre-connection hook re-checks that the enforced TLS arguments are unchanged and that `sslrootcert` is set | Implemented; offline-tested |
+| DBT-C6 | The 16 libpq environment variables below are **refused** when the engine is built **and** again immediately before every connection. The same pre-connection hook re-checks that the enforced TLS and authentication arguments are unchanged and that `sslrootcert` is set | Implemented; offline-tested (`PGREQUIREAUTH` added: implemented offline (L-3 Phase 2, 2026-11-12; uncommitted, pending review)) |
+| DBT-C7 | `require_auth=scram-sha-256` on **every authenticated connection** (review finding L-3 Phase 2): libpq aborts before sending a password or proof if the server requests cleartext or MD5, or completes without authentication. Set once in `engine.connect_args()`, which every authenticated path uses; the explicit argument takes precedence over `PGREQUIREAUTH`. `channel_binding` is left unset (libpq default `prefer`; see V10 and RR-4) | Implemented offline (implemented offline (L-3 Phase 2, 2026-11-12; uncommitted, pending review)); offline-tested (DBT-T8). **Live re-check not done** |
 
-**The 15 refused libpq environment variables.** libpq reads these from the process environment.
+**The 16 refused libpq environment variables.** libpq reads these from the process environment.
 - **Group A (explicitly enforced):** Nexoro sets the equivalent connection parameter itself, and an
-  explicit parameter takes precedence over the environment, so the variable cannot weaken TLS. It is
-  refused anyway, because its presence signals a misconfigured or hostile environment.
+  explicit parameter takes precedence over the environment, so the variable cannot weaken TLS or
+  authentication. It is refused anyway, because its presence signals a misconfigured or hostile
+  environment.
 - **Group B (would otherwise take effect):** Nexoro does **not** set the equivalent parameter, so an
   environment value **would** change libpq's behaviour. Refusing it is the only control.
 
@@ -637,6 +641,7 @@ inspection tool: `backend/app/db/inspection.py`, `backend/app/db/tls_probe.py`)
 | `PGSSLROOTCERT` | A (`sslrootcert`) | Could point certificate verification at a different (attacker-controlled) CA |
 | `PGSSLMINPROTOCOLVERSION` | A (`ssl_min_protocol_version=TLSv1.2`) | Could lower the minimum TLS version |
 | `PGGSSENCMODE` | A (`gssencmode=disable`) | Could enable GSSAPI encryption, which libpq uses *instead of* TLS |
+| `PGREQUIREAUTH` | A (`require_auth=scram-sha-256`) | Could allow `password`, `md5` or `none`. The explicit argument wins (proved offline against the installed libpq); refused as defence in depth since L-3 Phase 2, consistently with the inspection tool |
 | `PGSSLCRL` | B | Sets a certificate revocation list, changing which certificates verification accepts or rejects |
 | `PGSSLCRLDIR` | B | Same, by directory |
 | `PGSSLSNI` | B | `0` stops sending the server name; the shared pooler may then present a different certificate or route differently |
@@ -648,21 +653,24 @@ inspection tool: `backend/app/db/inspection.py`, `backend/app/db/tls_probe.py`)
 | `PGSERVICEFILE` | B | Points libpq at an alternative service file |
 | `PGSYSCONFDIR` | B | Points libpq at an alternative directory for the system-wide `pg_service.conf` |
 
-**Deliberately not refused by the engines** (`app/db/engine.py`, unchanged), because Nexoro passes the
+**Deliberately not refused by the engines** (`app/db/engine.py`), because Nexoro passes the
 value explicitly (explicit wins) or the variable cannot weaken server verification: `PGHOST`,
 `PGPORT`, `PGUSER`, `PGDATABASE`, `PGPASSWORD`, `PGPASSFILE`, `PGCONNECT_TIMEOUT`, `PGAPPNAME`,
-`PGSSLCERT`, `PGSSLKEY` (client certificates). libpq 18's `sslkeylogfile` option has no environment
+`PGSSLCERT`, `PGSSLKEY` (client certificates), and `PGCHANNELBINDING` (see below). libpq 18's `sslkeylogfile` option has no environment
 variable, so the environment cannot enable TLS key logging.
 
 **Inspection tool restrictions (Stage 1.2b, `app/db/inspection.py`; stricter than the engines).**
-The read-only inspection command (`python -m app.db.inspection … --env test`) refuses the 15 variables
-above **and** `PGPASSWORD`, `PGPASSFILE`, `PGREQUIREAUTH` and `PGCHANNELBINDING`. The four extra
-variables are checked before any configuration is read and again before every connection; their values
-are never printed. This applies only to the inspection tool; the engines' rules above are unchanged.
+The read-only inspection command (`python -m app.db.inspection … --env test`) refuses the 16 variables
+above **and** `PGPASSWORD`, `PGPASSFILE` and `PGCHANNELBINDING` (its own list also still names
+`PGREQUIREAUTH`, which the engines now refuse too). These variables are checked before any
+configuration is read and again before every connection; their values are never printed. The three
+extra variables apply only to the inspection tool.
 
 **Negative TLS probes are password-free by enforcement (review finding M1; `app/db/tls_probe.py`).**
 The wrong-hostname and wrong-CA probes carry no `password` keyword, set `require_auth=none` (libpq
-aborts if the server asks for any authentication) and an explicit `passfile` path that does not exist
+aborts if the server asks for any authentication; this replaces the inherited `scram-sha-256` and is
+the **only** exception to DBT-C7: the inspection TLS check accepts `none` only where the caller
+declares a negative probe) and an explicit `passfile` path that does not exist
 (inside a temporary directory); these settings are re-verified immediately before connecting, and the
 probes are refused if the installed libpq lacks `require_auth`. A test against a fake server on the
 loopback interface proves the installed libpq sends no password message with these settings, and that
@@ -671,7 +679,8 @@ without them it would send a pgpass password (`test_probe_auth_runtime.py`). Its
 `NEXORO_REQUIRE_TLS_TESTS=1` (for example `NEXORO_REQUIRE_TLS_TESTS=1 python -m pytest`), which makes a
 missing `openssl` a failure. No CI configuration exists yet; this is the required invocation.
 
-**`PGCHANNELBINDING` (engines: not refused yet; inspection tool: refused; V10 result pending).**
+**`PGCHANNELBINDING` (engines: not refused; inspection tool: refused; V10: not supported on the
+current client-to-pooler path, A2, 2026-11-12).**
 - **What it does:** channel binding (`channel_binding`: `disable` / `prefer` / `require`; libpq default
   `prefer`) ties SCRAM authentication to the TLS session, adding protection against a man in the
   middle. It **does not affect** certificate or hostname verification, which `verify-full` already
@@ -681,41 +690,53 @@ missing `openssl` a failure. No CI configuration exists yet; this is the require
   **unknown**. Refusing the variable or setting `channel_binding=require` without that knowledge
   could break connections, and the director's rule is not to change connection behaviour without a
   demonstrated need.
-- **Stage 1.2 (V10):** test against `nexoro-test` whether `channel_binding=require` succeeds through
-  the pooler. **Implemented offline, result pending:** `inspection tls` records (never enforces)
-  whether a read-only `channel_binding=require` connection succeeds. Offline tests prove libpq refuses
-  before sending any authentication proof when binding is unavailable, including over real TLS to a
-  server offering SCRAM-SHA-256 but not SCRAM-SHA-256-PLUS. **Support is not confirmed.**
-- **SCRAM-only authentication (review finding L-3, Phase 1):** `inspection tls` likewise records
-  whether a `require_auth=scram-sha-256` connection succeeds; offline tests prove libpq sends no
-  password when a server requests cleartext or MD5 instead. **Support is not confirmed.** Phase 2
-  (pinning `require_auth` and/or `channel_binding` in the engines) needs the live result and separate
-  director approval.
+- **Stage 1.2 (V10):** `inspection tls` records (never enforces) whether a read-only
+  `channel_binding=require` connection succeeds. Offline tests prove libpq refuses before sending any
+  authentication proof when binding is unavailable, including over real TLS to a server offering
+  SCRAM-SHA-256 but not SCRAM-SHA-256-PLUS. **Live result (A2, 2026-11-12, `nexoro-test`, `postgres`
+  user, client-to-pooler only): not supported.** Recorded as **unsupported on the current
+  client-to-pooler path** (director, L-3 Phase 2). `channel_binding` stays unset: libpq's default
+  `prefer` uses binding only if the server offers it, which this path does not. `PGCHANNELBINDING` is
+  not refused by the engines: `require` would only make connections fail (closed), and `disable`
+  removes nothing that is available. Formal residual risk: **RR-4**.
+- **SCRAM-only authentication (review finding L-3):**
+  - **Phase 1 (capability):** `inspection tls` records whether a `require_auth=scram-sha-256`
+    connection succeeds. **A2 observed it supported**, for the `postgres` user on `nexoro-test`
+    only, before any enforcement.
+  - **Phase 2 (enforcement; director, 2026-11-12, A3 Option A; implemented offline (L-3 Phase 2, 2026-11-12; uncommitted, pending review)):**
+    `require_auth=scram-sha-256` is set on every authenticated connection (DBT-C7): the pooled admin
+    and migration engines (Alembic; bootstrap apply, teardown and verify), the app engine, the
+    inspection session and the authenticated TLS probes. `PGREQUIREAUTH` is refused (DBT-C6).
+  - **Consequence:** if a future pooler (or a pooler configuration change) stops offering
+    SCRAM-SHA-256, **every Nexoro connection fails**, by design; there is no fallback.
+  - **Not verified:** `nexoro_app` (the role does not exist yet), `nexoro-dev`, future pooler
+    configurations, and the pooler-to-database hop. **The live re-check under enforcement (DBT-T5 to
+    DBT-T7) has not been run**; it needs separate authorization.
 - **Scope of both capability checks:** they concern only the **client-to-pooler** connection (Nexoro
   to Supavisor), where the client authenticates. The **pooler-to-database** connection (Supavisor to
   PostgreSQL) is a separate connection that Nexoro does not control; a positive result says nothing
   about channel binding or the authentication method on that hop. `inspection roles` reports what
   `pg_stat_ssl` shows for it (TLS on or off and the version), as information only.
-  - If it does: set it explicitly and add `PGCHANNELBINDING` to the refused list (group A).
-  - If it does not: keep libpq's default, refuse `PGCHANNELBINDING` only if a demonstrated need
-    appears, and record the result.
 
 **Tests**
 | ID | Test | Phase |
 |---|---|---|
-| DBT-T1 | Enforced TLS arguments reach the driver, for both the pooled and the migration engine (`test_tls_settings_reach_the_driver`, `test_migration_engine_reuses_the_factory_with_identical_tls`) | 1.1 (offline, passing) |
+| DBT-T1 | Enforced TLS arguments (and, since L-3 Phase 2, `require_auth`) reach the driver, for both the pooled and the migration engine (`test_tls_settings_reach_the_driver`, `test_migration_engine_reuses_the_factory_with_identical_tls`) | 1.1 (offline, passing) |
 | DBT-T2 | Missing, unparseable, header-only, empty and non-CA certificate files, and directories, are rejected (`test_db_engine.py` certificate tests) | 1.1 (offline, passing) |
-| DBT-T3 | Each of the 15 variables is refused at build time; variables set after the build are refused before the driver is reached | 1.1 (offline, passing) |
+| DBT-T3 | Each of the 16 variables is refused at build time; variables set after the build are refused before the driver is reached | 1.1 (offline, passing; `PGREQUIREAUTH` added in L-3 Phase 2) |
 | DBT-T4 | TLS options, any query parameter and non-pooler hosts in the URL are rejected (`test_db_url.py`) | 1.1 (offline, passing) |
 | DBT-T5 | **Live:** `verify-full` succeeds against the shared pooler with the downloaded root CA (read-only control connection); a wrong CA (`backend/certs/unrelated-test-ca.pem`) and a wrong hostname both fail by certificate verification; the negative probes are password-free. Offline half passing (`test_tls_probe.py`, `test_inspection.py`, `test_probe_auth_runtime.py`) | 1.2 (offline passing; **live passed** (A2, 2026-11-12, `nexoro-test`)) |
 | DBT-T6 | **Live:** channel-binding capability (V10) and SCRAM-only capability (L-3 Phase 1) recorded by `inspection tls`; inconclusive results fail. Offline refusal behaviour passing | 1.2 (offline passing; **live recorded** (A2, 2026-11-12, `nexoro-test`): channel binding not supported; SCRAM-only supported) |
+| DBT-T8 | **L-3 Phase 2 (offline):** every authenticated engine (pooled, migration, app) and every authenticated probe and inspection session carries `require_auth=scram-sha-256`; a construction path that omits or alters it is refused before the driver is reached; `PGREQUIREAUTH` is refused and `PGCHANNELBINDING` is not; against a loopback fake server, the production arguments send no password for cleartext, MD5 or no-authentication requests, also with `PGREQUIREAUTH` set to a weaker value (explicit wins; positive control proves libpq reads the variable); a pooler without SCRAM makes inspection fail closed on its first connection with value-free output; negative probes keep `require_auth=none`; `channel_binding` stays unset (`test_db_engine.py`, `test_app_engine.py`, `test_tls_probe.py`, `test_inspection.py`, `test_probe_auth_runtime.py`) | 1.2 (offline passing; **live re-check not done**) |
 | DBT-T7 | **Live, non-mutating:** `engine.read_only_transaction` yields `transaction_read_only = on` for the migration engine, and for the pooled engine on a fresh and on a re-used (pre-pinged) connection (`tests/test_engine_live.py`) | 1.2 (**live passed** (A2, 2026-11-12, `nexoro-test`)) |
 
 **Unresolved assumptions**
 - The shared pooler's certificate chains to the downloadable Supabase root CA and matches the pooler
   hostname (DBT-T5).
-- Channel-binding support on the shared pooler (V10) and whether the pooler authenticates clients with
-  SCRAM-SHA-256 (L-3): both **unconfirmed** until the live run.
+- SCRAM-SHA-256 on the client-to-pooler path: **observed** (A2) for the `postgres` user on
+  `nexoro-test` only, before enforcement. Unverified for `nexoro_app`, `nexoro-dev` and future pooler
+  configurations; the enforced pin has not been re-checked live.
+- Channel binding (V10): **not supported** on the current client-to-pooler path (A2); RR-4.
 - Supavisor (pooler) logging cannot be inspected from SQL (see RR-2).
 - Each refused variable was checked against libpq's documented environment variables; their effect on
   this specific libpq build (18.0.4, bundled with `psycopg-binary`) has not been tested individually
@@ -733,6 +754,7 @@ the gate they affect opens**. A risk entry never makes a control count as Verifi
 | RR-1 | Prompt injection through untrusted content (webpages, emails, documents, files, tool outputs, other agents' outputs) | Within PIB-1–7, an injected agent may still: (a) produce wrong or misleading output; (b) misuse **non-sensitive, task-scoped** tools it was granted for the current task; (c) include the **limited, task-scoped** data it was allowed to read in output shown to that tenant's own users | Unrestricted access to tenant data; any external side effect without approval; access to secrets; reaching other tenants; continuing after termination | RG1 (if agents process real customer data) and RG2 | **Open**: boundaries designed, nothing implemented or tested |
 | RR-2 | SCRAM verifier logging exposure (SEC-C10) | The setter's internal `ALTER ROLE … PASSWORD '<verifier>'` exists inside the server. It could be recorded by: pgaudit (ROLE class, or FUNCTION/READ with parameter logging); `pg_stat_statements` with `track = all`; statement, duration or sampling logs with parameter logging; `auto_explain` with parameter logging; `debug_print_*`; per-role or per-database overrides; unrecognized extensions or preloaded libraries; Supavisor or platform logging (not inspectable from SQL); and a FATAL error raised during the statement, whose CONTEXT may be logged. `inspection settings` can find exposing configuration but cannot clear this risk | Applying the bootstrap (Stage 1.2c) before evidence; accepting exposure silently | Stage 1.2c (bootstrap apply) | **BLOCKED** until a separately authorized canary provides evidence. A2 inspection (2026-11-12): `auto_explain` logs bound values for calls slower than 10 s; pg_cron, pg_net, pg_tle, pgsodium, plan_filter and plpgsql_check unassessed |
 | RR-3 | Bootstrap DDL hooks (SEC-C12, finding M-3) | Event triggers owned by Supabase can run code during the bootstrap's schema, grant, default-privilege and function DDL and the teardown's `DROP OWNED`, with the bootstrap role's privileges unless SECURITY DEFINER. They never fire for role commands, `SET`, `RESET` or `SELECT`, so they cannot capture the verifier. Inspection proves only that definitions and role authority match reviewed values; it cannot prove behaviour, cover called objects, exclude changes between inspection and apply, prove the reviewer's independence (procedural), or establish supautils behaviour (owners' transfer rights, firing for the bootstrap role, execution role). Roles that can act as a hook owner (its members, superusers) are trusted by necessity (L4) | Applying the bootstrap with unreviewed triggers or functions, no Supabase facts record, any ATTENTION result, or without a transactional re-check | Stage 1.2c (bootstrap apply) | **BLOCKED**: approvals empty and facts record unset by policy; D4 not authorized; T9 re-check not implemented. A2 (2026-11-12) observed `pgrst_ddl_watch` and `pgrst_drop_watch` overlapping the bootstrap/teardown DDL by PostgreSQL core semantics; their Supabase behaviour is unverified (R7) |
+| RR-4 | No channel binding on the client-to-pooler connection (V10; L-3 Phase 2) | SCRAM-SHA-256 authentication is not bound to the TLS session. `verify-full` proves the server certificate chains to the Supabase root CA and matches the pooler hostname, but it does **not** provide equivalent TLS-session binding: a party able to present such a certificate (CA or pooler key compromise, mis-issuance, or a TLS-terminating component on the path) could relay the SCRAM exchange and obtain an authenticated session. SCRAM still never sends the password or a replayable hash, and `require_auth=scram-sha-256` (DBT-C7) blocks downgrades to cleartext, MD5 or no authentication. The pooler-to-database hop is outside Nexoro's control | Setting `channel_binding=require` while unsupported (every connection would fail); treating `verify-full` as equivalent to channel binding; treating V10 as established for other roles, projects or pooler configurations | Stage 1.2 approval | **Open**: recorded 2026-11-12 (A2 evidence; L-3 Phase 2). Re-assess if the pooler starts offering SCRAM-SHA-256-PLUS |
 
 ---
 

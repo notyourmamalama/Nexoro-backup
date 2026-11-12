@@ -7,8 +7,13 @@ Rules (Stage 1.1, director decisions A-D, plus the Stage 1.1 security-review fix
 - ``hide_parameters=True`` and ``echo=False`` always; ``pool_pre_ping=True`` for pooled engines.
 - **TLS verify-full** with the Supabase root CA, minimum TLS 1.2, GSSAPI encryption disabled. There
   is no option to weaken TLS. The CA file must parse as at least one CA certificate.
-- **libpq environment variables that could alter TLS or connection routing are refused**, both when
-  the engine is built and again immediately before every connection attempt.
+- **SCRAM-SHA-256 authentication is required** (``require_auth=scram-sha-256``, review finding L-3
+  Phase 2): libpq aborts before sending any password or proof if the server requests any other
+  method (cleartext, MD5, or none). If a future pooler stops offering SCRAM, connections fail
+  closed. ``channel_binding`` is left unset (libpq default ``prefer``): the pooler does not support
+  it (A2, 2026-11-12); see the residual risk in docs/SECURITY_PLAN.md.
+- **libpq environment variables that could alter TLS, authentication or connection routing are
+  refused**, both when the engine is built and again immediately before every connection attempt.
 - This admin engine connects as the Supabase ``postgres`` role (``BYPASSRLS``). It is for migrations
   and bootstrap only and must never carry application traffic.
 """
@@ -33,10 +38,12 @@ from app.db.url import build_admin_url, build_app_url
 
 TLS_MODE = "verify-full"
 MIN_TLS_VERSION = "TLSv1.2"
+REQUIRED_AUTH = "scram-sha-256"
 
 # libpq reads these from the process environment. Explicit connection parameters take precedence for
-# the TLS ones we set, but any of them being present indicates an environment that could change TLS
-# behaviour or connection routing, so the engine refuses to proceed (fail closed).
+# the TLS and authentication ones we set, but any of them being present indicates an environment
+# that could change TLS behaviour, authentication or connection routing, so the engine refuses to
+# proceed (fail closed).
 # Per-variable rationale (enforced explicitly vs would otherwise apply): docs/SECURITY_PLAN.md 4.13
 FORBIDDEN_LIBPQ_ENV = (
     "PGSSLMODE",
@@ -54,23 +61,27 @@ FORBIDDEN_LIBPQ_ENV = (
     "PGSERVICE",
     "PGSERVICEFILE",
     "PGSYSCONFDIR",
+    "PGREQUIREAUTH",
 )
 
+# Set on every authenticated connection and re-checked by the pre-connect guard. Only the negative
+# TLS probes (tls_probe.py) replace require_auth, with "none", after copying these arguments.
 _ENFORCED_CONNECT_ARGS = {
     "sslmode": TLS_MODE,
     "ssl_min_protocol_version": MIN_TLS_VERSION,
     "gssencmode": "disable",
+    "require_auth": REQUIRED_AUTH,
 }
 
 
 def check_libpq_environment(environ: Mapping[str, str] | None = None) -> None:
-    """Raise if any libpq environment variable that could weaken TLS or reroute is set."""
+    """Raise if any libpq environment variable that could weaken TLS or auth, or reroute, is set."""
     env = os.environ if environ is None else environ
     present = sorted(name for name in FORBIDDEN_LIBPQ_ENV if env.get(name))
     if present:
         raise DatabaseConfigError(
-            "Refusing to connect: libpq environment variables are set that could alter TLS or "
-            f"routing: {', '.join(present)}. Unset them."
+            "Refusing to connect: libpq environment variables are set that could alter TLS, "
+            f"authentication or routing: {', '.join(present)}. Unset them."
         )
 
 
@@ -96,7 +107,7 @@ def _checked_root_cert(settings: DatabaseSettings, backend_dir: Path) -> Path:
 
 
 def connect_args(settings: DatabaseSettings, backend_dir: Path = BACKEND_DIR) -> dict[str, Any]:
-    """libpq connection arguments, with TLS settings that cannot be weakened."""
+    """libpq connection arguments, with TLS and authentication settings that cannot be weakened."""
     root_cert = _checked_root_cert(settings, backend_dir)
     return {
         **_ENFORCED_CONNECT_ARGS,
@@ -121,14 +132,16 @@ def engine_options(settings: DatabaseSettings, backend_dir: Path = BACKEND_DIR) 
 
 
 def _install_connect_guard(engine: Engine) -> None:
-    """Re-check the environment and the TLS arguments immediately before every connection."""
+    """Re-check the environment and the enforced arguments immediately before every connection."""
 
     @event.listens_for(engine, "do_connect")
     def _guard(dialect: Any, conn_rec: Any, cargs: Any, cparams: dict[str, Any]) -> None:
         check_libpq_environment()
         for key, value in _ENFORCED_CONNECT_ARGS.items():
             if cparams.get(key) != value:
-                raise DatabaseConfigError(f"Refusing to connect: TLS argument '{key}' was altered")
+                raise DatabaseConfigError(
+                    f"Refusing to connect: connection argument '{key}' was altered"
+                )
         if not cparams.get("sslrootcert"):
             raise DatabaseConfigError("Refusing to connect: TLS root certificate is not set")
 

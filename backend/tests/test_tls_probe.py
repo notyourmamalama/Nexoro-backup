@@ -11,6 +11,7 @@ from unittest.mock import patch
 import pytest
 
 import app.db.tls_probe as tls_probe
+from app.db.engine import REQUIRED_AUTH
 from app.db.errors import DatabaseConfigError
 from app.db.settings import database_settings_from_mapping
 from app.db.tls_probe import (
@@ -96,10 +97,19 @@ def test_negative_probes_are_password_free_by_enforcement(
     assert not os.path.lexists(str(kwargs.get("passfile")))
 
 
-def test_control_probe_has_no_auth_restrictions(backend_dir: Path) -> None:
+def test_control_probe_requires_scram_and_nothing_else(backend_dir: Path) -> None:
     control = _kwargs(backend_dir, mode="control")
-    assert "require_auth" not in control and "passfile" not in control
+    assert control.get("require_auth") == "scram-sha-256"  # from connect_args (L-3 Phase 2)
+    assert "passfile" not in control
     assert "channel_binding" not in control
+
+
+@pytest.mark.parametrize("mode", ["control", "channel_binding", "require_scram"])
+def test_every_authenticated_probe_requires_scram(backend_dir: Path, mode: ProbeMode) -> None:
+    assert set(tls_probe.AUTHENTICATED_MODES) == {"control", "channel_binding", "require_scram"}
+    kwargs = _kwargs(backend_dir, mode=mode)
+    assert kwargs["password"] == TEST_DB_PASSWORD
+    assert kwargs.get("require_auth") == REQUIRED_AUTH == tls_probe.SCRAM_ONLY == "scram-sha-256"
 
 
 # ---- M-1 / L-3: capability checks (recorded, never enforced) ----
@@ -109,7 +119,7 @@ def test_channel_binding_check_requires_binding_and_authenticates(backend_dir: P
     kwargs = _kwargs(backend_dir, mode="channel_binding")
     assert kwargs["channel_binding"] == "require"
     assert kwargs["password"] == TEST_DB_PASSWORD
-    assert "require_auth" not in kwargs and "passfile" not in kwargs
+    assert kwargs.get("require_auth") == "scram-sha-256" and "passfile" not in kwargs
     assert kwargs["host"] == POOLER_HOST
     assert kwargs["sslrootcert"] == str(backend_dir / "certs" / "supabase-ca.crt")
 

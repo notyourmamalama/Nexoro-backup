@@ -28,6 +28,7 @@ from typing import Any
 import psycopg
 import pytest
 
+from app.db.engine import connect_args
 from app.db.settings import database_settings_from_mapping
 from app.db.tls_probe import (
     ProbeMode,
@@ -204,12 +205,63 @@ IP = "198.51.100.7"
 
 
 def _capability_options(tmp_path: Path, mode: ProbeMode) -> dict[str, Any]:
-    """The channel_binding / require_auth option produced by the real probe code for ``mode``."""
+    """The option the real probe code adds for ``mode`` (channel_binding or require_auth).
+
+    Every authenticated probe also inherits ``require_auth=scram-sha-256`` from ``connect_args``
+    (asserted in test_tls_probe.py); the channel-binding tests isolate the binding option alone.
+    """
     write_probe_cas(tmp_path)
     kwargs = probe_connect_kwargs(
         database_settings_from_mapping(mapping()), IP, mode=mode, backend_dir=tmp_path
     )
-    return {k: kwargs[k] for k in ("channel_binding", "require_auth") if k in kwargs}
+    key = "channel_binding" if mode == "channel_binding" else "require_auth"
+    return {key: kwargs[key]}
+
+
+def _production_auth(tmp_path: Path) -> dict[str, Any]:
+    """The authentication options every authenticated engine and probe passes to libpq."""
+    write_probe_cas(tmp_path)
+    args = connect_args(database_settings_from_mapping(mapping()), tmp_path)
+    return {k: args[k] for k in ("require_auth", "channel_binding") if k in args}
+
+
+AUTH_OK = b"R" + struct.pack("!ii", 8, 0)  # AuthenticationOk without any authentication (trust)
+
+
+@pytest.mark.parametrize(
+    "request_bytes",
+    [CLEARTEXT_REQUEST, MD5_REQUEST, AUTH_OK],
+    ids=["cleartext", "md5", "no-authentication"],
+)
+@pytest.mark.parametrize("env_override", [None, "password", "md5,password,none"])
+def test_production_auth_options_disclose_no_password_unless_scram(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request_bytes: bytes, env_override: str | None
+) -> None:
+    """L-3 Phase 2: the enforced option fails closed, and beats ``PGREQUIREAUTH`` if it is set.
+
+    (The engines also refuse ``PGREQUIREAUTH``; this proves the explicit argument would win anyway.)
+    """
+    options = _production_auth(tmp_path)
+    assert options == {"require_auth": "scram-sha-256"}  # channel_binding left at libpq default
+    if env_override is not None:
+        monkeypatch.setenv("PGREQUIREAUTH", env_override)
+    received, error = _attempt(request_bytes, password=DUMMY_PASSWORD, **options)
+    assert b"p" not in _message_types(received)
+    assert DUMMY_PASSWORD.encode() not in received
+    assert scram_requirement_refused(error)
+
+
+def test_pgrequireauth_is_honoured_without_the_explicit_option(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Positive control: libpq does read PGREQUIREAUTH, so the override test above is meaningful."""
+    monkeypatch.setenv("PGREQUIREAUTH", "scram-sha-256")
+    received, error = _attempt(CLEARTEXT_REQUEST, password=DUMMY_PASSWORD)
+    assert b"p" not in _message_types(received)
+    assert scram_requirement_refused(error)
+    monkeypatch.setenv("PGREQUIREAUTH", "password")
+    received, _ = _attempt(CLEARTEXT_REQUEST, password=DUMMY_PASSWORD)
+    assert DUMMY_PASSWORD.encode() in received  # the harness sees the password when allowed
 
 
 REQUIRE_TLS_TESTS_ENV = "NEXORO_REQUIRE_TLS_TESTS"
