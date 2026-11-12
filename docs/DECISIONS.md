@@ -540,7 +540,10 @@ either Supabase project, and the bootstrap has **not** been applied.
   password-free by enforcement (`require_auth=none`, a nonexistent `passfile`, and `PGPASSWORD`,
   `PGPASSFILE`, `PGREQUIREAUTH` and `PGCHANNELBINDING` refused).
 - **Capability checks:** channel binding (V10) and SCRAM-only authentication (L-3 Phase 1) are
-  **recorded, never enforced**. Support for either is **unconfirmed**.
+  **recorded, never enforced**. Live result (A2, 2026-11-12, `nexoro-test`, client-to-pooler
+  only): channel binding **not supported** (libpq refused before sending any authentication proof);
+  SCRAM-only authentication **supported**. Nothing is enforced; L-3 Phase 2 remains a separate
+  decision.
 - **Removed (M5):** a live `CREATE TEMP TABLE` write attempt. No write attempt replaces it; the live
   read-only check is DBT-T7, which only reads `transaction_read_only`.
 
@@ -647,6 +650,43 @@ uncommitted, pending review; SECURITY_PLAN SEC-C12 / SEC-T10 / RR-3)**
 - **Not implemented here:** the T9 pre-apply re-check (the same checks inside the bootstrap
   transaction, immediately before the first DDL). It needs its own approval.
 
+**A2 live read-only verification (2026-11-12, `nexoro-test`, commit `07ea29b`): observed facts**
+- **Scope and safety:** one run of the 8 live tests (`--run-db`) and one `inspection all` run.
+  PostgreSQL confirmed `transaction_read_only = on` and `transaction_isolation = repeatable read`;
+  every session was rolled back. No repository file or database object was modified. Outputs:
+  `a2_g1_pytest.txt` and `a2_cli_all.txt` in the session scratchpad (not in the repository).
+- **G1:** 8/8 live tests passed (DBT-T5, DBT-T6 capability results, DBT-T7 twice, inspection
+  checks, the M-3 live test and the output leak check). Server PostgreSQL 17 (`170011`).
+- **G1a:** the server's role functions agree with the catalog model: 30 roles, 24 grants, 870
+  role pairs. No untrusted role holds SUPERUSER, can reach a superuser, or controls a hook owner;
+  the Nexoro roles are absent (before the bootstrap).
+- **G1b:** 7 event triggers, no `login` trigger; tags are stored in upper case; every trigger
+  function matches its by-name lookup; no incomplete metadata (psycopg column types accepted).
+  - `ensure_rls` (ddl_command_end; `CREATE TABLE`, `CREATE TABLE AS`, `SELECT INTO`) calls
+    `public.rls_auto_enable`. Its trigger owner is `postgres`, which is **not** a superuser.
+  - `public.rls_auto_enable`: owner `postgres`, plpgsql, returns `event_trigger`, no arguments,
+    SECURITY DEFINER, 1223 bytes, SHA-256
+    `b21d88816c445d14cef5032c3cd4abaebc1db2001fcb3435022ab6b496182ca4`; the body references
+    `pg_event_trigger_ddl_commands()` and ROW LEVEL SECURITY. ATTENTION: its `search_path` is
+    `pg_catalog` only (`pg_temp` not last) and EXECUTE is held by PUBLIC, anon, authenticated and
+    service_role (D1). Not approved.
+  - Six triggers owned by `supabase_admin` (a superuser): `issue_graphql_placeholder`,
+    `issue_pg_cron_access`, `issue_pg_graphql_access`, `issue_pg_net_access` (extension DDL),
+    `pgrst_ddl_watch` and `pgrst_drop_watch` (all tags). Their invoker functions set
+    `search_path = ''`: ATTENTION (`pg_temp` not last). Not approved.
+  - **Overlap with the bootstrap/teardown DDL (PostgreSQL core semantics only):**
+    `pgrst_ddl_watch` (ddl_command_end, all tags) would fire for ALTER DEFAULT PRIVILEGES,
+    CREATE FUNCTION, CREATE SCHEMA, DROP FUNCTION, DROP OWNED, GRANT and REVOKE;
+    `pgrst_drop_watch` (sql_drop, all tags) for DROP FUNCTION and DROP OWNED. Their
+    Supabase-specific behaviour (supautils, firing for each DDL-executing role, execution role)
+    is **unverified** and gated by R7. The bootstrap and teardown have **not** been run against
+    them.
+- **SCRAM verifier logging:** still BLOCKED. `auto_explain` logs bound values for calls slower
+  than 10 s; pg_cron, pg_net, pg_tle, pgsodium, plan_filter and plpgsql_check are unassessed;
+  Supavisor is not inspectable.
+- **Summary:** DDL-hooks BLOCKED (10 attention, 16 unknown). Nothing was approved: M-3 approvals,
+  R7, L-3 Phase 2, M2 option B, T9 and SEC-T8b remain open.
+
 **Hook approval procedure (M3).** No step may be skipped; D4 (human SQL-editor reads) is not yet
 authorized, so no approval can be made today.
 1. Obtain each definition outside Nexoro's tooling: in the Supabase SQL editor, inside
@@ -728,6 +768,7 @@ been approved.
 1. Review and commit of the offline corrections.
 2. A separately authorized live run against `nexoro-test` of the 8 live tests (DBT-T5, DBT-T6
    capability results, DBT-T7, inspection checks, output leak check), with the results recorded.
+   **Done (A2, 2026-11-12):** 8/8 passed; results under "A2 live read-only verification".
 3. The L-3 Phase 2 decision (pin `require_auth` and/or `channel_binding` in the engines) based on
    those results, with separate approval.
 4. The SCRAM verifier logging canary (SEC-T8b, RR-2), separately authorized. Until it passes, the
