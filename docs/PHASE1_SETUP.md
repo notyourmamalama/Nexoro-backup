@@ -157,7 +157,7 @@ send any values.
 
 ## Part B — Stage 1.0: environment verification (by Claude, read-only)
 
-Starts only after A9. The first action is installing **`psycopg`** (approved for Stage 1.0 only).
+Starts only after A9. The first action is installing **`psycopg`** (approved for Stage 1.0; continued use in Stages 1.1–1.2 approved 2026-11-12, see `DECISIONS.md`).
 Nothing is created or changed in either database.
 
 | Check | How | Pass condition |
@@ -233,6 +233,9 @@ measurements and do not answer the production-region question (E2).
   2026-11-10:** OFF in `nexoro-dev` and `nexoro-test`; `nexoro` absent from exposed schemas in both.
   V4 stays NOT VERIFIED until the table probe (Stage 1.3 or later).
 - Read-only examination of `public.rls_auto_enable` before any migration (Stage 1.2).
+  `python -m app.db.inspection event-triggers --env test` (finding M-3) is implemented offline,
+  pending review and **not run live**; its summary stays BLOCKED until approvals are committed
+  (`DECISIONS.md`, SECURITY_PLAN SEC-C12).
 - The two mandatory Stage 1.2 requirements recorded in `DECISIONS.md` (SCRAM verifier; bound
   parameters for tenant-context tokens).
 
@@ -257,7 +260,7 @@ measurements and do not answer the production-region question (E2).
 |---|---|---|---|
 | 1.0 | Environment verification (Part B) — **complete, approved 2026-11-10** | `psycopg` (installed: `psycopg[binary]` 3.3.8) | Director confirms environments — **done** |
 | 1.1 | Engine, session and settings; safety guard (Part C) — **complete, committed `13b9a3b`** (CA certificate `3529a97`) | `sqlalchemy` 2.1.8, `alembic` 1.20.1 (+ `mako` 1.4.3, `markupsafe` 3.0.4) | Guard tests pass; existing checks green |
-| 1.2 | Bootstrap tooling (schemas `nexoro`, `nexoro_migrations`, `nexoro_sec`, `nexoro_admin`; roles `nexoro_owner`, `nexoro_sec_owner`, `nexoro_admin_definer`, `nexoro_app`; grants, revokes, default privileges) and the read-only inspection tool. **Offline work complete**: checkpoint `22c60e6` approved as offline implementation; review corrections implemented offline, **pending review**. **Live verification pending** (not authorized); **bootstrap not applied** | — | V1, V3 verified; app connects as `nexoro_app` (V5); **MIG-T1**: `nexoro_app` has no access to migration state; live checks of the read-only helper (**DBT-T7**) and TLS `verify-full` (**DBT-T5**); channel-binding and SCRAM-only capability results (**DBT-T6**, V10, L-3); SCRAM verifier logging canary (**SEC-T8b**, currently **BLOCKED**) before the bootstrap is applied; `public.rls_auto_enable` examined read-only |
+| 1.2 | Bootstrap tooling (schemas `nexoro`, `nexoro_migrations`, `nexoro_sec`, `nexoro_admin`; roles `nexoro_owner`, `nexoro_sec_owner`, `nexoro_admin_definer`, `nexoro_app`; grants, revokes, default privileges) and the read-only inspection tool. **Offline work complete**: checkpoint `22c60e6` approved as offline implementation; review corrections committed in `44c9afd`; the M-3 event-trigger inspection and its corrective batches (R4–R7, M1–M3, H1, L1–L4, A1 N1–N3) implemented and verified offline as checkpoint A1 (full offline regression 1182 passed / 8 live skipped; Stage 1.2b mutations: 88/88 A1-affected mutations caught on the current tree, the remaining 65 carried as historical evidence from the pre-A1 151/151 run; strict static checks). **Live verification pending** (not authorized); **bootstrap not applied** | — | V1, V3 verified; app connects as `nexoro_app` (V5); **MIG-T1**: `nexoro_app` has no access to migration state; live checks of the read-only helper (**DBT-T7**) and TLS `verify-full` (**DBT-T5**); channel-binding and SCRAM-only capability results (**DBT-T6**, V10, L-3); SCRAM verifier logging canary (**SEC-T8b**, currently **BLOCKED**) before the bootstrap is applied; `public.rls_auto_enable` examined read-only (M-3 `inspection event-triggers`: implemented and verified offline, not run live; stays BLOCKED until reviewed approvals, the Supabase facts record for every DDL-executing role, a pinned bootstrap search_path (M2) and the T9 re-check exist) |
 | 1.3 | Core tables (`tenants`, `users`, `memberships`, `resource_limits`, `audit_logs`) with composite keys; Alembic round-trip | — | Migrations up/down/up clean |
 | 1.4 | Signed tenant context (S3), RLS policies, context-key bootstrap | — | S5 context tests, T9, T9b, T10 pass; V6, V8 measured |
 | 1.5 | Cross-tenant admin functions (S4 checklist) | — | S4 catalog and behaviour tests pass |

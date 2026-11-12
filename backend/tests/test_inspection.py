@@ -19,16 +19,33 @@ import pytest
 
 import app.db.inspection as inspection
 import app.db.tls_probe as tls_probe
+from app.db import ddl_hook_policy
+from app.db.ddl_hook_policy import (
+    SECURITY_ATTRIBUTES,
+    ApprovalRecord,
+    ApprovedFunction,
+    ApprovedRole,
+    RoleAttributes,
+)
 from app.db.engine import FORBIDDEN_LIBPQ_ENV
 from app.db.errors import DatabaseConfigError, TestIsolationError
 from app.db.inspection import SCRAM_STATUS_LINE, InspectionError, main, read_only_session, run
 from app.db.inspection_checks import Unavailable
 from app.db.inspection_sql import (
     INSPECTION_QUERIES,
+    Q_DATABASE_OWNER,
+    Q_EVENT_TRIGGERS,
     Q_EXISTING_ROLES,
     Q_EXISTING_SCHEMAS,
+    Q_FUNCTION_DEPENDENCIES,
+    Q_FUNCTION_DETAILS,
+    Q_FUNCTION_EFFECTIVE_EXECUTE,
+    Q_MEMBERSHIP_EDGES,
     Q_MEMBERSHIPS,
     Q_ROLE_ATTRIBUTES,
+    Q_ROLE_CAPABILITIES,
+    Q_ROLE_SNAPSHOT,
+    Q_SCHEMA_CREATE_PRIVILEGES,
     Q_SESSION,
     Q_SETTINGS,
     Q_SHDEPEND_BASELINE,
@@ -37,6 +54,7 @@ from app.db.inspection_sql import (
     SAVEPOINT_SQL,
     SAVEPOINT_STATEMENTS,
 )
+from app.db.role_graph import build_graph, model_capabilities
 from app.db.tls_probe import MISMATCH_HOSTNAME, PROBE_FORBIDDEN_ENV, WRONG_CA_FIXTURE
 from tests.synthetic import (
     DEV_DB_PASSWORD_ENC,
@@ -58,6 +76,7 @@ SESSION_ROW = {
     "session_name": "postgres",
     "database_name": "postgres",
     "read_only": "on",
+    "isolation": "repeatable read",
     "server_version_num": "170011",
 }
 
@@ -99,7 +118,7 @@ class FakeConn:
         self.pgconn = types.SimpleNamespace(ssl_in_use=ssl)
 
     def __setattr__(self, name: str, value: Any) -> None:
-        if name in ("autocommit", "read_only"):
+        if name in ("autocommit", "read_only", "isolation_level"):
             self.events.append((name, value))
         object.__setattr__(self, name, value)
 
@@ -207,6 +226,19 @@ def test_psycopg_starts_read_only_connections_with_begin_read_only() -> None:
     assert psycopg.BaseConnection._get_tx_start_command(stub) == b"BEGIN READ ONLY"  # type: ignore[arg-type]
 
 
+def test_psycopg_starts_inspection_sessions_with_repeatable_read_read_only() -> None:
+    stub = types.SimpleNamespace(
+        _begin_statement=b"",
+        isolation_level=psycopg.IsolationLevel.REPEATABLE_READ,
+        read_only=True,
+        deferrable=None,
+    )
+    assert (
+        psycopg.BaseConnection._get_tx_start_command(stub)  # type: ignore[arg-type]
+        == b"BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"
+    )
+
+
 def test_psycopg_exposes_ssl_in_use() -> None:
     assert hasattr(psycopg.pq.PGconn, "ssl_in_use")
 
@@ -216,13 +248,26 @@ def test_session_sets_read_only_before_any_sql_and_always_rolls_back() -> None:
     with read_only_session(lambda **_: conn, {}) as session:
         assert session.info["user_name"] == "postgres"
         session.query(Q_ROLE_ATTRIBUTES)
-    assert conn.events[:3] == [
+    assert conn.events[:4] == [
         ("autocommit", False),
         ("read_only", True),
-        ("execute", Q_SESSION),  # first SQL statement after psycopg's BEGIN READ ONLY
+        ("isolation_level", psycopg.IsolationLevel.REPEATABLE_READ),
+        ("execute", Q_SESSION),  # first SQL after BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY
     ]
     assert conn.events[-2:] == [("rollback", None), ("close", None)]
     assert _executed(conn)[1:] == [SAVEPOINT_SQL, Q_ROLE_ATTRIBUTES, RELEASE_SQL]
+
+
+@pytest.mark.parametrize("isolation", ["read committed", "serializable", None])
+def test_session_refuses_when_not_repeatable_read_and_still_cleans_up(isolation: Any) -> None:
+    conn = FakeConn({Q_SESSION: [{**SESSION_ROW, "isolation": isolation}]})
+    with (
+        pytest.raises(InspectionError, match="not REPEATABLE READ"),
+        read_only_session(lambda **_: conn, {}),
+    ):
+        pytest.fail("body must not run")  # pragma: no cover
+    assert _executed(conn) == [Q_SESSION]
+    assert conn.events[-2:] == [("rollback", None), ("close", None)]
 
 
 def test_session_refuses_when_not_read_only_and_still_cleans_up() -> None:
@@ -305,12 +350,14 @@ def test_run_all_uses_only_read_only_sessions_and_allowed_statements(backend_dir
     findings = run("all", backend_dir=backend_dir, connect=connector, resolve=_resolve)
     sections = {f.section for f in findings}
     assert {"session", "settings", "scram-logging", "role", "dependencies", "tls"} <= sections
+    assert {"event-triggers", "rls_auto_enable", "ddl-hooks"} <= sections
     # inspections + TLS control + channel-binding check + SCRAM-only check; negatives never connect
     assert len(connector.conns) == 4
     for conn in connector.conns:
-        assert conn.events[:3] == [
+        assert conn.events[:4] == [
             ("autocommit", False),
             ("read_only", True),
+            ("isolation_level", psycopg.IsolationLevel.REPEATABLE_READ),
             ("execute", Q_SESSION),
         ]
         assert conn.events[-2:] == [("rollback", None), ("close", None)]
@@ -821,7 +868,11 @@ def test_capabilities_supported_are_recorded_and_sessions_are_read_only(backend_
     assert found[SCRAM_ONLY].status == "INFO" and found[SCRAM_ONLY].detail.startswith("yes")
     for conn in connector.conns[1:3]:  # the two capability connections
         assert _executed(conn) == [Q_SESSION]
-        assert conn.events[:2] == [("autocommit", False), ("read_only", True)]
+        assert conn.events[:3] == [
+            ("autocommit", False),
+            ("read_only", True),
+            ("isolation_level", psycopg.IsolationLevel.REPEATABLE_READ),
+        ]
         assert conn.events[-2:] == [("rollback", None), ("close", None)]
 
 
@@ -896,3 +947,258 @@ def test_sensitive_patterns_detect_each_leak_shape(leak: str) -> None:
 def test_sensitive_patterns_ignore_normal_inspection_text() -> None:
     normal = "server_version_num=170011 TLSv1.2+ version 1.6.4 time 12:30:45 nexoro_app USAGE"
     assert count_sensitive_patterns(normal) == 0
+
+
+# ---------------------------------------------------------------- event triggers (finding M-3)
+
+_SHA = "c" * 64
+_DEFINER_PATH = ["search_path=extensions, public, pg_catalog, pg_temp"]
+_NO_ATTRS = dict.fromkeys(SECURITY_ATTRIBUTES, False)
+_ROLE_ROWS: list[dict[str, Any]] = [
+    {"role_name": "postgres", **_NO_ATTRS, "createrole": True, "canlogin": True, "inherit": True},
+    {"role_name": "pg_database_owner", **_NO_ATTRS, "inherit": True},
+    {"role_name": "supabase_admin", **_NO_ATTRS, "superuser": True, "canlogin": True,
+     "inherit": True},
+    *({"role_name": r, **_NO_ATTRS, "inherit": True} for r in ("anon", "authenticated",
+                                                              "service_role")),
+]  # fmt: skip
+_OWNER_ROWS = [{"owner_name": "postgres"}]
+_TARGETS = ["postgres", "supabase_admin"]
+
+
+def _capability_rows(edges: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    g = build_graph(_ROLE_ROWS, edges, _OWNER_ROWS)
+    return [
+        {"from_role": a, "to_role": b, **vars(model_capabilities(g, a, b))}
+        for a in sorted(g.attributes)
+        for b in sorted(g.attributes)
+        if a != b
+    ]
+
+
+def _executor_rows() -> list[dict[str, Any]]:
+    return [
+        {
+            "identity_arguments": "",
+            "role_name": r["role_name"],
+            "inherited_execute": r["role_name"] in ("postgres", "supabase_admin"),
+            "set_to_grantee": r["role_name"] in ("postgres", "supabase_admin"),
+        }
+        for r in _ROLE_ROWS
+    ]
+
+
+def _hook_answers(**extra: Any) -> dict[str, Any]:
+    trigger = {
+        "trigger_name": "ensure_rls",
+        "event": "ddl_command_end",
+        "enabled": "O",
+        "trigger_owner": "supabase_admin",
+        "tags": None,
+        "function_schema": "public",
+        "function_name": "rls_auto_enable",
+        "function_owner": "postgres",
+        "security_definer": True,
+        "function_language": "plpgsql",
+        "function_config": _DEFINER_PATH,
+        "definition_sha256": _SHA,
+    }
+    function = {
+        "schema_name": "public",
+        "function_name": "rls_auto_enable",
+        "kind": "f",
+        "owner": "postgres",
+        "security_definer": True,
+        "language": "plpgsql",
+        "return_type": "event_trigger",
+        "identity_arguments": "",
+        "function_config": _DEFINER_PATH,
+        "definition_bytes": 900,
+        "definition_sha256": _SHA,
+        "mentions_rls": True,
+        "reads_ddl_commands": True,
+        "mentions_grant": False,
+        "execute_grantees": ["postgres"],
+        "execute_grantable": [],
+        "acl_is_default": False,
+    }
+    return {
+        Q_EVENT_TRIGGERS: [trigger],
+        Q_FUNCTION_DETAILS: [function],
+        Q_FUNCTION_DEPENDENCIES: [{"referenced_object": "schema public", "deptype": "n"}],
+        Q_FUNCTION_EFFECTIVE_EXECUTE: _executor_rows(),
+        Q_ROLE_SNAPSHOT: _ROLE_ROWS,
+        Q_MEMBERSHIP_EDGES: [],
+        Q_DATABASE_OWNER: _OWNER_ROWS,
+        Q_ROLE_CAPABILITIES: _capability_rows([]),
+        Q_SCHEMA_CREATE_PRIVILEGES: [
+            {"schema_name": "extensions", "owner": "postgres", "create_grantees": ["postgres"]},
+            {
+                "schema_name": "public",
+                "owner": "pg_database_owner",
+                "create_grantees": ["pg_database_owner"],
+            },
+        ],  # fmt: skip
+        **extra,
+    }
+
+
+_HOOK_QUERY_ORDER = [
+    Q_SESSION,
+    Q_EVENT_TRIGGERS,
+    Q_FUNCTION_DETAILS,
+    Q_FUNCTION_DEPENDENCIES,
+    Q_FUNCTION_EFFECTIVE_EXECUTE,
+    Q_ROLE_SNAPSHOT,
+    Q_MEMBERSHIP_EDGES,
+    Q_DATABASE_OWNER,
+    Q_ROLE_CAPABILITIES,
+    Q_SCHEMA_CREATE_PRIVILEGES,
+]
+
+
+def test_event_triggers_command_is_read_only_and_blocked_by_default(backend_dir: Path) -> None:
+    connector = Connector(_hook_answers())
+    findings = run("event-triggers", backend_dir=backend_dir, connect=connector, resolve=_resolve)
+    assert len(connector.conns) == 1 and "hostaddr" not in connector.calls[0]
+    conn = connector.conns[0]
+    assert conn.events[:4] == [
+        ("autocommit", False),
+        ("read_only", True),
+        ("isolation_level", psycopg.IsolationLevel.REPEATABLE_READ),
+        ("execute", Q_SESSION),
+    ]
+    assert conn.events[-2:] == [("rollback", None), ("close", None)]
+    executed = [sql for sql in _executed(conn) if sql not in SAVEPOINT_STATEMENTS]
+    assert executed == _HOOK_QUERY_ORDER
+    sections = {f.section for f in findings}
+    assert sections == {
+        "session",
+        "event-triggers",
+        "rls_auto_enable",
+        "hook-roles",
+        "approval-records",
+        "ddl-hooks",
+    }
+    snapshot = next(f for f in findings if f.section == "hook-roles" and f.name == "role snapshot")
+    assert snapshot.status == "OK"
+    summary = [f for f in findings if f.section == "ddl-hooks"]
+    assert len(summary) == 1 and summary[0].detail.startswith("BLOCKED")
+    assert summary[0].status == "ATTENTION"  # public is not owned by postgres
+    assert not any(f.status == "OK" and f.name.endswith("approval") for f in findings)
+
+
+def test_hook_queries_use_bound_parameters(backend_dir: Path) -> None:
+    connector = Connector(_hook_answers())
+    run("event-triggers", backend_dir=backend_dir, connect=connector, resolve=_resolve)
+    conn = connector.conns[0]
+    params = dict(zip(_executed(conn), conn.params, strict=True))
+    assert params[Q_EVENT_TRIGGERS] is None
+    assert params[Q_FUNCTION_DETAILS] == ("public", "rls_auto_enable")
+    assert params[Q_FUNCTION_DEPENDENCIES] == ("public", "rls_auto_enable")
+    assert params[Q_FUNCTION_EFFECTIVE_EXECUTE] == ("public", "rls_auto_enable")
+    for sql in (Q_ROLE_SNAPSHOT, Q_MEMBERSHIP_EDGES, Q_DATABASE_OWNER):
+        assert params[sql] is None
+    # Targets: the trigger owner and the function owner, sorted, both arrays bound.
+    assert params[Q_ROLE_CAPABILITIES] is None  # the full matrix: no parameters
+    # Only schemas named in SECURITY DEFINER search paths, sorted, without pg_catalog / pg_temp.
+    assert params[Q_SCHEMA_CREATE_PRIVILEGES] == (["extensions", "public"],)
+
+
+def test_schema_privileges_are_not_read_when_no_definer_search_path_names_one(
+    backend_dir: Path,
+) -> None:
+    answers = _hook_answers()
+    answers[Q_FUNCTION_DETAILS] = [
+        {**answers[Q_FUNCTION_DETAILS][0], "function_config": ["search_path=pg_catalog, pg_temp"]}
+    ]
+    connector = Connector(answers)
+    findings = run("event-triggers", backend_dir=backend_dir, connect=connector, resolve=_resolve)
+    assert Q_SCHEMA_CREATE_PRIVILEGES not in _executed(connector.conns[0])
+    search_path = [f for f in findings if f.name.endswith("SECURITY DEFINER search_path")]
+    assert search_path and all(f.status == "OK" for f in search_path)
+
+
+def test_refused_hook_queries_are_unknown_never_ok(backend_dir: Path) -> None:
+    refused = psycopg.errors.InsufficientPrivilege("permission denied")
+    answers = {
+        Q_EVENT_TRIGGERS: refused,
+        Q_FUNCTION_DETAILS: refused,
+        Q_FUNCTION_DEPENDENCIES: refused,
+        Q_FUNCTION_EFFECTIVE_EXECUTE: refused,
+        Q_ROLE_SNAPSHOT: refused,
+        Q_MEMBERSHIP_EDGES: refused,
+        Q_DATABASE_OWNER: refused,
+        Q_ROLE_CAPABILITIES: refused,
+    }
+    connector = Connector(answers)
+    findings = run("event-triggers", backend_dir=backend_dir, connect=connector, resolve=_resolve)
+    hooks = [
+        f for f in findings if f.section in ("event-triggers", "rls_auto_enable", "hook-roles")
+    ]
+    assert [f.name for f in hooks if f.status == "OK"] == ["server version"]
+    assert "UNKNOWN" in {f.status for f in hooks}
+    summary = next(f for f in findings if f.section == "ddl-hooks")
+    assert summary.status == "UNKNOWN"
+    assert Q_SCHEMA_CREATE_PRIVILEGES not in _executed(connector.conns[0])
+
+
+def test_server_model_disagreement_reaches_the_report_as_unknown(backend_dir: Path) -> None:
+    drifted = _capability_rows([{"role_name": "postgres", "member_name": "anon",
+                                 "grantor_name": "supabase_admin", "inherit_option": False,
+                                 "set_option": True, "admin_option": False}])  # fmt: skip
+    connector = Connector(_hook_answers(**{Q_ROLE_CAPABILITIES: drifted}))
+    findings = run("event-triggers", backend_dir=backend_dir, connect=connector, resolve=_resolve)
+    roles = [f for f in findings if f.section == "hook-roles"]
+    assert [(f.name, f.status) for f in roles] == [("role snapshot", "UNKNOWN")]
+    owner = [f for f in findings if f.name.endswith("owner authority")]
+    assert owner and all(f.status == "UNKNOWN" for f in owner)
+    assert next(f for f in findings if f.section == "ddl-hooks").status != "OK"
+
+
+@pytest.mark.parametrize("version", ["", "garbage", "160004"])
+def test_role_queries_are_skipped_for_unreviewed_versions(backend_dir: Path, version: str) -> None:
+    connector = Connector(
+        {**_hook_answers(), Q_SESSION: [{**SESSION_ROW, "server_version_num": version}]}
+    )
+    findings = run("event-triggers", backend_dir=backend_dir, connect=connector, resolve=_resolve)
+    executed = _executed(connector.conns[0])
+    for sql in (Q_FUNCTION_EFFECTIVE_EXECUTE, Q_ROLE_SNAPSHOT, Q_MEMBERSHIP_EDGES,
+                Q_DATABASE_OWNER, Q_ROLE_CAPABILITIES):  # fmt: skip
+        assert sql not in executed
+    for section in ("event-triggers", "rls_auto_enable", "hook-roles"):
+        first = next(f for f in findings if f.section == section)
+        assert first.status == "UNKNOWN"
+    assert next(f for f in findings if f.section == "ddl-hooks").status != "OK"
+
+
+def test_runner_ignores_policy_approvals_without_a_valid_record(
+    backend_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M3: the decision path validates records itself; an unbacked approval never counts."""
+    approved = ApprovedFunction(
+        schema="public", name="rls_auto_enable", identity_arguments="", kind="f",
+        return_type="event_trigger", language="plpgsql", security_definer=True,
+        owner=ApprovedRole("postgres", RoleAttributes(**_NO_ATTRS), True, (), (), (), (), (), ()),
+        acl_is_default=False, execute_acl=(("postgres", False),), effective_executors=(),
+        definition_sha256=_SHA, record=ApprovalRecord("a", "b", "2026-11-11", "x"),
+    )  # fmt: skip
+    monkeypatch.setattr(ddl_hook_policy, "APPROVED_RLS_AUTO_ENABLE", approved)
+    connector = Connector(_hook_answers())
+    findings = run("event-triggers", backend_dir=backend_dir, connect=connector, resolve=_resolve)
+    records = [f for f in findings if f.section == "approval-records"]
+    assert records and {f.status for f in records} == {"UNKNOWN"}
+    approval = next(f for f in findings if f.name == "public.rls_auto_enable: approval")
+    assert approval.status == "UNKNOWN" and "not yet reviewed" in approval.detail
+
+
+def test_cli_event_triggers_output_is_value_free(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], backend_dir: Path
+) -> None:
+    code, output = _cli(monkeypatch, capsys, backend_dir, ["event-triggers", "--env", "test"],
+                        Connector(_hook_answers()))  # fmt: skip
+    assert code == 1
+    assert "[ATTENTION] ddl-hooks: bootstrap DDL hooks - BLOCKED" in output
+    assert "[UNKNOWN] event-triggers: Supabase event-trigger semantics" in output
+    assert "assurance limits" in output
+    _assert_value_free(output)

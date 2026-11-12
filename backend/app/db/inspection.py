@@ -4,6 +4,7 @@
     python -m app.db.inspection roles        --env test
     python -m app.db.inspection dependencies --env test
     python -m app.db.inspection tls          --env test
+    python -m app.db.inspection event-triggers --env test
     python -m app.db.inspection all          --env test
 
 Target: ``--env`` is required and its only accepted value is ``test``; argparse rejects anything
@@ -23,7 +24,9 @@ closed. TLS settings are the production ones (verify-full, Supabase root CA, TLS
 the libpq-environment guard runs before every connection.
 
 Output contains only allow-listed setting values, role/catalog names, counts and statuses: never
-hosts, IP addresses, project refs, credentials or raw driver error text.
+hosts, IP addresses, project refs, credentials or raw driver error text. ``event-triggers``
+(finding M-3) reports function definitions only as SHA-256 fingerprints, sizes and keyword flags,
+never as text, and its summary stays BLOCKED until approvals are added by a reviewed commit.
 """
 
 import argparse
@@ -41,30 +44,53 @@ import psycopg
 from psycopg.rows import dict_row
 
 from app.core.env_files import BACKEND_DIR, EnvFileMissingError
+from app.db.approval_records import validated_policy
+from app.db.ddl_hook_policy import (
+    BOOTSTRAP_PINNED_SEARCH_PATH,
+    RLS_AUTO_ENABLE,
+    ROLE_SEMANTICS_REVIEWED_MAJORS,
+)
 from app.db.engine import MIN_TLS_VERSION, TLS_MODE, check_libpq_environment, connect_args
 from app.db.errors import DatabaseConfigError, TestIsolationError
 from app.db.guard import require_test_database
 from app.db.inspection_checks import (
     Finding,
     QueryResult,
+    RoleEvidence,
     Unavailable,
+    ddl_hooks_summary,
+    evaluate_approval_records,
     evaluate_dependencies,
+    evaluate_event_triggers,
+    evaluate_hook_roles,
+    evaluate_rls_auto_enable,
     evaluate_roles,
     evaluate_session,
     evaluate_settings,
     exit_status,
+    search_path_schemas,
+    server_major,
 )
 from app.db.inspection_sql import (
     INSPECTION_QUERIES,
     Q_CONNECTIONS,
+    Q_DATABASE_OWNER,
     Q_DATABASE_PRIVILEGES,
+    Q_EVENT_TRIGGERS,
     Q_EXISTING_ROLES,
     Q_EXISTING_SCHEMAS,
     Q_EXTENSIONS,
+    Q_FUNCTION_DEPENDENCIES,
+    Q_FUNCTION_DETAILS,
+    Q_FUNCTION_EFFECTIVE_EXECUTE,
+    Q_MEMBERSHIP_EDGES,
     Q_MEMBERSHIPS,
     Q_OVERRIDES,
     Q_POOLER_HOP_TLS,
     Q_ROLE_ATTRIBUTES,
+    Q_ROLE_CAPABILITIES,
+    Q_ROLE_SNAPSHOT,
+    Q_SCHEMA_CREATE_PRIVILEGES,
     Q_SESSION,
     Q_SETTINGS,
     Q_SETTINGS_VISIBILITY,
@@ -93,8 +119,15 @@ SCRAM_STATUS_LINE: Final = (
     "SCRAM verifier logging: BLOCKED. This inspection cannot clear it; a separately authorized "
     "live canary is still required."
 )
-Command = Literal["settings", "roles", "dependencies", "tls", "all"]
-COMMANDS: Final[tuple[Command, ...]] = ("settings", "roles", "dependencies", "tls", "all")
+Command = Literal["settings", "roles", "dependencies", "tls", "event-triggers", "all"]
+COMMANDS: Final[tuple[Command, ...]] = (
+    "settings",
+    "roles",
+    "dependencies",
+    "tls",
+    "event-triggers",
+    "all",
+)
 
 Connect = Callable[..., Any]  # psycopg.connect-compatible
 Resolve = Callable[[str, int], list[str]]
@@ -176,6 +209,8 @@ class ReadOnlySession:
             raise InspectionError(f"Session check failed (sqlstate={failure})")
         if not rows or rows[0].get("read_only") != "on":
             raise InspectionError("Refusing: the transaction is not read-only")
+        if rows[0].get("isolation") != "repeatable read":
+            raise InspectionError("Refusing: the transaction is not REPEATABLE READ")
         self.info = dict(rows[0])
 
     def query(self, sql: str, params: Sequence[Any] | None = None) -> QueryResult:
@@ -219,6 +254,11 @@ def _read_only_on(conn: Any) -> Iterator[ReadOnlySession]:
     try:
         conn.autocommit = False
         conn.read_only = True  # psycopg begins every transaction with BEGIN READ ONLY
+        # One MVCC snapshot for every catalog SELECT of the session (M-3, R6). This does NOT make
+        # server role-checking functions (pg_has_role, has_function_privilege) see the same state:
+        # they read the system caches, so concurrent role changes surface as model disagreements
+        # (UNKNOWN), never as agreement.
+        conn.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
         session = ReadOnlySession(conn)
         session._confirm_read_only()
         yield session
@@ -264,6 +304,86 @@ def inspect_roles(session: ReadOnlySession) -> list[Finding]:
 def inspect_dependencies(session: ReadOnlySession) -> list[Finding]:
     rows = session.query(Q_SHDEPEND_BASELINE, (list(ALL_NEXORO_ROLES),))
     return evaluate_dependencies(rows, str(session.info.get("user_name")))
+
+
+def _role_name(value: object) -> str | None:
+    if isinstance(value, str) and value and not value.startswith("unknown (OID="):
+        return value
+    return None
+
+
+def inspect_event_triggers(session: ReadOnlySession) -> list[Finding]:
+    """Event triggers, their functions, ``public.rls_auto_enable`` and the owners' role authority
+    (finding M-3), then the BLOCKED/OK summary.
+
+    Role-authority queries run only for a server version whose membership semantics were reviewed;
+    otherwise the dependent results are UNKNOWN. Schema privileges are read only for schemas named
+    in a SECURITY DEFINER search_path. Every query is a fixed SELECT with bound parameters.
+    """
+    version = session.info.get("server_version_num")
+    roles_reviewed = server_major(version) in ROLE_SEMANTICS_REVIEWED_MAJORS
+    triggers = session.query(Q_EVENT_TRIGGERS)
+    trigger_rows = [] if isinstance(triggers, Unavailable) else list(triggers)
+    functions = {RLS_AUTO_ENABLE}
+    owners: set[str] = set()
+    for row in trigger_rows:
+        schema, name = _role_name(row.get("function_schema")), _role_name(row.get("function_name"))
+        if schema and name:
+            functions.add((schema, name))
+        owners |= {o for o in (_role_name(row.get("trigger_owner")),) if o}
+    details = {f: session.query(Q_FUNCTION_DETAILS, f) for f in sorted(functions)}
+    dependencies = session.query(Q_FUNCTION_DEPENDENCIES, RLS_AUTO_ENABLE)
+    executors = (
+        {f: session.query(Q_FUNCTION_EFFECTIVE_EXECUTE, f) for f in sorted(functions)}
+        if roles_reviewed
+        else {}
+    )
+    detail_rows = [
+        row for result in details.values() if not isinstance(result, Unavailable) for row in result
+    ]
+    owners |= {o for o in (_role_name(row.get("owner")) for row in detail_rows) if o}
+    targets = sorted(owners)
+    evidence = (
+        RoleEvidence(
+            roles=session.query(Q_ROLE_SNAPSHOT),
+            edges=session.query(Q_MEMBERSHIP_EDGES),
+            database_owner=session.query(Q_DATABASE_OWNER),
+            capabilities=session.query(Q_ROLE_CAPABILITIES),
+        )
+        if roles_reviewed
+        else None
+    )
+    # Every hook function's own search_path (definer and invoker) and the pinned bootstrap path.
+    configs = [row.get("function_config") for row in detail_rows]
+    if BOOTSTRAP_PINNED_SEARCH_PATH is not None:
+        configs.append([f"search_path={BOOTSTRAP_PINNED_SEARCH_PATH}"])
+    schemas = sorted({name for config in configs for name in search_path_schemas(config)})
+    privileges = session.query(Q_SCHEMA_CREATE_PRIVILEGES, (schemas,)) if schemas else None
+    role_findings, roles = evaluate_hook_roles(evidence, version, targets)
+    validated = validated_policy()  # M3: only approvals backed by valid DECISIONS.md records
+    findings = evaluate_event_triggers(
+        triggers,
+        version,
+        privileges,
+        details,
+        executors,
+        roles,
+        validated=validated,
+    )
+    findings += evaluate_rls_auto_enable(
+        details[RLS_AUTO_ENABLE],
+        dependencies,
+        triggers,
+        privileges,
+        server_version_num=version,
+        executors=executors.get(RLS_AUTO_ENABLE),
+        roles=roles,
+        validated=validated,
+    )
+    findings += role_findings
+    findings += evaluate_approval_records(validated)
+    findings.append(ddl_hooks_summary(findings))
+    return findings
 
 
 def resolve_addresses(host: str, port: int) -> list[str]:
@@ -462,6 +582,8 @@ def run(
                         findings += inspect_roles(session)
                     if command in ("dependencies", "all"):
                         findings += inspect_dependencies(session)
+                    if command in ("event-triggers", "all"):
+                        findings += inspect_event_triggers(session)
             if command in ("tls", "all"):
                 findings += inspect_tls(settings, bdir, connect_fn, resolve or resolve_addresses)
     except psycopg.Error as exc:

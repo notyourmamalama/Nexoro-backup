@@ -10,7 +10,9 @@ SELECTs inside ``BEGIN READ ONLY``, always rolled back):
 - DBT-T5 / B2: the control connection succeeds; wrong hostname and wrong CA are refused, and the
   negative probes are password-free (``require_auth=none``, nonexistent ``passfile``);
 - V10 / DBT-T6 and L-3: channel-binding and SCRAM-only support are recorded (never enforced);
-- the full CLI output contains no credential, project ref, host or IP address.
+- the full CLI output contains no credential, project ref, host or IP address;
+- M-3: the event-trigger / ``public.rls_auto_enable`` inspection completes and stays BLOCKED
+  (approvals are empty by policy; definitions are reported only as SHA-256 fingerprints).
 
 Removed (Stage 1.2b security review, finding M5): an earlier version attempted ``CREATE TEMP TABLE``
 inside the read-only transaction to prove the server rejects writes. It was removed and is not
@@ -121,6 +123,18 @@ def test_live_tls_control_succeeds_and_wrong_host_and_ca_are_refused(
         "SCRAM-only authentication supported (require_auth=scram-sha-256)",
     ):
         assert statuses[name] == "INFO", name
+
+
+def test_live_event_trigger_inspection_completes_and_stays_blocked(
+    test_database_settings: DatabaseSettings,
+) -> None:
+    findings = run("event-triggers")
+    assert _status(findings, "transaction is read-only") == "OK"
+    assert _status(findings, "server version") == "OK"
+    assert "event triggers" in {f.name for f in findings}
+    summary = next(f for f in findings if f.section == "ddl-hooks")
+    assert summary.status != "OK"
+    assert summary.detail.startswith("BLOCKED")
 
 
 def test_live_cli_output_contains_no_secrets(test_database_settings: DatabaseSettings) -> None:

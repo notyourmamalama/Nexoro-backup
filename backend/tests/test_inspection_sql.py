@@ -4,6 +4,8 @@ The checker (``app.db.inspection_sql.query_violations``, also run at import time
 against known side-effecting SQL and the bypasses found in review (M2), so a pass is meaningful.
 """
 
+import re
+
 import pytest
 from psycopg._queries import PostgresQuery  # psycopg's own query conversion (internal API)
 from psycopg.adapt import Transformer
@@ -11,8 +13,13 @@ from psycopg.adapt import Transformer
 from app.db.inspection_sql import (
     FUNCTION_ALLOWLIST,
     INSPECTION_QUERIES,
+    Q_EVENT_TRIGGERS,
     Q_EXISTING_ROLES,
     Q_EXISTING_SCHEMAS,
+    Q_FUNCTION_DEPENDENCIES,
+    Q_FUNCTION_DETAILS,
+    Q_FUNCTION_EFFECTIVE_EXECUTE,
+    Q_SCHEMA_CREATE_PRIVILEGES,
     Q_SETTINGS,
     Q_SHDEPEND_BASELINE,
     SAVEPOINT_STATEMENTS,
@@ -86,6 +93,19 @@ def test_allow_listed_functions_are_qualified_and_side_effect_free() -> None:
         "pg_catalog.has_database_privilege",
         "pg_catalog.pg_has_role",
         "pg_catalog.pg_backend_pid",
+        "pg_catalog.pg_get_userbyid",
+        "pg_catalog.pg_get_functiondef",
+        "pg_catalog.pg_get_function_identity_arguments",
+        "pg_catalog.pg_describe_object",
+        "pg_catalog.aclexplode",
+        "pg_catalog.acldefault",
+        "pg_catalog.encode",
+        "pg_catalog.sha256",
+        "pg_catalog.convert_to",
+        "pg_catalog.octet_length",
+        "pg_catalog.strpos",
+        "pg_catalog.lower",
+        "pg_catalog.has_function_privilege",
     }
 
 
@@ -104,6 +124,10 @@ def test_psycopg_accepts_each_query_with_the_parameters_the_runner_uses(sql: str
         Q_EXISTING_ROLES: (["nexoro_app"],),
         Q_EXISTING_SCHEMAS: (["nexoro"],),
         Q_SHDEPEND_BASELINE: (["nexoro_app"],),
+        Q_FUNCTION_DETAILS: ("public", "rls_auto_enable"),
+        Q_FUNCTION_DEPENDENCIES: ("public", "rls_auto_enable"),
+        Q_SCHEMA_CREATE_PRIVILEGES: (["public", "extensions"],),
+        Q_FUNCTION_EFFECTIVE_EXECUTE: ("public", "rls_auto_enable"),
     }.get(sql)
     query = PostgresQuery(Transformer())
     query.convert(sql, params)
@@ -241,3 +265,56 @@ def test_importing_the_module_with_an_escape_string_bypass_fails_closed() -> Non
     namespace: dict[str, object] = {"__name__": "inspection_sql_escape_copy"}
     with pytest.raises(RuntimeError, match="violates the read-only safety rules"):
         exec(compile(unsafe, "inspection_sql_escape_copy", "exec"), namespace)  # noqa: S102
+
+
+def test_event_trigger_query_keeps_triggers_whose_function_is_not_visible() -> None:
+    """M-3 completeness: a trigger with a missing/invisible function must still appear (NULLs)."""
+    assert "FROM pg_catalog.pg_event_trigger e LEFT JOIN pg_catalog.pg_proc p" in Q_EVENT_TRIGGERS
+    assert "LEFT JOIN pg_catalog.pg_namespace n" in Q_EVENT_TRIGGERS
+    assert "LEFT JOIN pg_catalog.pg_language l" in Q_EVENT_TRIGGERS
+
+
+_DEFINITION_WRAPPERS = (
+    "pg_catalog.convert_to(",
+    "pg_catalog.octet_length(",
+    "pg_catalog.lower(",
+)
+
+
+def _unwrapped_definition_calls(sql: str) -> list[str]:
+    """Every pg_get_functiondef call not passed straight into a hash, size or keyword wrapper."""
+    found = []
+    for match in re.finditer(r"pg_catalog\.pg_get_functiondef\(", sql):
+        before = sql[: match.start()]
+        if not before.endswith(_DEFINITION_WRAPPERS):
+            found.append(sql[max(0, match.start() - 40) : match.end() + 20])
+    return found
+
+
+@pytest.mark.parametrize("sql", INSPECTION_QUERIES)
+def test_no_query_can_return_function_definition_text(sql: str) -> None:
+    """L2: definitions are only hashed, measured or keyword-flagged, never selected as text."""
+    assert _unwrapped_definition_calls(sql) == []
+    for column in ("prosrc", "probin", "pg_get_function_result", "pg_get_triggerdef"):
+        assert column not in sql
+    if "pg_get_functiondef" in sql:
+        assert "AS definition_sha256" in sql
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT pg_catalog.pg_get_functiondef(p.oid) AS body FROM pg_catalog.pg_proc p",
+        "SELECT pg_catalog.upper(pg_catalog.pg_get_functiondef(p.oid)) FROM pg_catalog.pg_proc p",
+        "SELECT pg_catalog.sha256(pg_catalog.pg_get_functiondef(p.oid)) FROM pg_catalog.pg_proc p",
+    ],
+)
+def test_the_definition_exposure_check_detects_direct_selection(sql: str) -> None:
+    assert _unwrapped_definition_calls(sql)
+
+
+def test_grammar_constructs_are_the_only_unqualified_calls_added_for_m3() -> None:
+    assert query_violations("SELECT ARRAY(SELECT 1)") == []
+    assert query_violations("SELECT COALESCE(NULL, 1)") == []
+    assert query_violations("SELECT array_agg(1)")  # a real function: must be qualified
+    assert query_violations("SELECT coalesce_x(1)")

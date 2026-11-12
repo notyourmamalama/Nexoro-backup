@@ -115,8 +115,42 @@ def test_specifications_are_well_formed_and_still_apply(stage: str) -> None:
             assert (BACKEND / target.split("::")[0]).is_file(), f"{label}: {target}"
 
 
+def _mutated_sources(mutation: tuple[str, list[tuple[str, str, str]], str]) -> dict[str, str]:
+    sources: dict[str, str] = {}
+    for rel, old, new in mutation[1]:
+        text = sources.get(rel, (BACKEND / rel).read_text(encoding="utf-8"))
+        assert old in text, f"{mutation[0]}: pattern missing in {rel}"
+        sources[rel] = text.replace(old, new, 1)  # same first-occurrence rule as run.apply_edits
+    return sources
+
+
+@pytest.mark.parametrize("stage", ["1.1", "1.2a", "1.2b"])
+def test_mutated_python_sources_still_compile(stage: str) -> None:
+    """A mutation that breaks syntax would be judged by an import error, not by a test."""
+    for mutation in run.load_stage(stage):
+        for rel, text in _mutated_sources(mutation).items():
+            if rel.endswith(".py"):
+                compile(text, rel, "exec")
+
+
+def test_unreviewed_version_mutation_reaches_an_observable_ok_without_crashing() -> None:
+    """The version-gate mutation must yield an OK verdict (caught by assertion), not a KeyError."""
+    (mutation,) = [
+        m for m in run.load_stage("1.2b") if m[0] == "M-3 unreviewed major version accepted"
+    ]
+    source = _mutated_sources(mutation)["app/db/inspection_checks.py"]
+    namespace: dict[str, object] = {"__name__": "mutated_inspection_checks"}
+    exec(compile(source, "app/db/inspection_checks.py", "exec"), namespace)  # noqa: S102
+    evaluate = namespace["evaluate_event_triggers"]
+    assert callable(evaluate)
+    for version in ("150010", "160004", "180000"):
+        findings = evaluate([], version, None)
+        version_line = next(f for f in findings if f.name == "server version")
+        assert version_line.status == "OK", version  # the regression the suite must detect
+
+
 def test_expected_mutation_counts() -> None:
-    assert [len(run.load_stage(s)) for s in ("1.1", "1.2a", "1.2b")] == [13, 42, 71]
+    assert [len(run.load_stage(s)) for s in ("1.1", "1.2a", "1.2b")] == [13, 42, 153]
 
 
 # ---- M-2: baseline on the unmodified source ----

@@ -288,11 +288,19 @@ GOOD_SESSION = {
     "database_name": "postgres",
     "read_only": "on",
     "server_version_num": "170011",
+    "isolation": "repeatable read",
 }
 
 
 def test_good_session_passes() -> None:
     assert all(f.status in ("OK", "INFO") for f in evaluate_session(GOOD_SESSION, True))
+
+
+@pytest.mark.parametrize("isolation", ["read committed", None])
+def test_session_isolation_other_than_repeatable_read_needs_attention(isolation: object) -> None:
+    findings = evaluate_session({**GOOD_SESSION, "isolation": isolation}, True)
+    finding = next(f for f in findings if f.name == "transaction is repeatable read")
+    assert finding.status == "ATTENTION"
 
 
 @pytest.mark.parametrize(

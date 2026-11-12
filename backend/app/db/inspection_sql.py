@@ -30,6 +30,21 @@ FUNCTION_ALLOWLIST: Final = frozenset(
         "pg_catalog.has_database_privilege",
         "pg_catalog.pg_has_role",
         "pg_catalog.pg_backend_pid",
+        # Event-trigger / function inspection (M-3): pure catalog reads and string/hash helpers.
+        "pg_catalog.pg_get_userbyid",
+        "pg_catalog.pg_get_functiondef",
+        "pg_catalog.pg_get_function_identity_arguments",
+        "pg_catalog.pg_describe_object",
+        "pg_catalog.aclexplode",
+        "pg_catalog.acldefault",
+        "pg_catalog.encode",
+        "pg_catalog.sha256",
+        "pg_catalog.convert_to",
+        "pg_catalog.octet_length",
+        "pg_catalog.strpos",
+        "pg_catalog.lower",
+        # Role-authority snapshot (M-3, R5/R6): effective EXECUTE per role.
+        "pg_catalog.has_function_privilege",
     }
 )
 
@@ -109,7 +124,8 @@ Q_SESSION: Final = (
     "SELECT CURRENT_USER AS user_name, SESSION_USER AS session_name, "
     "pg_catalog.current_database() AS database_name, "
     "pg_catalog.current_setting('transaction_read_only') AS read_only, "
-    "pg_catalog.current_setting('server_version_num') AS server_version_num"
+    "pg_catalog.current_setting('server_version_num') AS server_version_num, "
+    "pg_catalog.current_setting('transaction_isolation') AS isolation"
 )
 
 # ---- settings ----
@@ -187,6 +203,132 @@ Q_SHDEPEND_BASELINE: Final = (
     "GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4"
 )
 
+# ---- event triggers and public.rls_auto_enable (Stage 1.2 finding M-3) ----
+
+# pg_get_functiondef raises for aggregates; passing NULL instead keeps the query from failing.
+_FUNCTION_DEFINITION = (
+    "pg_catalog.pg_get_functiondef(CASE WHEN p.prokind = 'a' THEN NULL ELSE p.oid END)"
+)
+# SHA-256 of the full CREATE FUNCTION text (signature, language, attributes, SET clauses, body).
+_DEFINITION_SHA256 = (
+    "pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to("
+    f"{_FUNCTION_DEFINITION}, 'UTF8')), 'hex')"
+)
+
+# Every event trigger with its function. LEFT JOINs keep a trigger whose function is missing or not
+# visible, so incomplete metadata surfaces as NULLs (UNKNOWN) instead of silently dropping a row.
+Q_EVENT_TRIGGERS: Final = (
+    "SELECT "  # noqa: S608 - constant fragments only; validated at import
+    "e.evtname AS trigger_name, e.evtevent AS event, e.evtenabled AS enabled, "
+    "pg_catalog.pg_get_userbyid(e.evtowner) AS trigger_owner, e.evttags AS tags, "
+    "n.nspname AS function_schema, p.proname AS function_name, "
+    "pg_catalog.pg_get_userbyid(p.proowner) AS function_owner, "
+    "p.prosecdef AS security_definer, l.lanname AS function_language, "
+    "p.proconfig AS function_config, "
+    f"{_DEFINITION_SHA256} AS definition_sha256 "
+    "FROM pg_catalog.pg_event_trigger e "
+    "LEFT JOIN pg_catalog.pg_proc p ON p.oid = e.evtfoid "
+    "LEFT JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
+    "LEFT JOIN pg_catalog.pg_language l ON l.oid = p.prolang "
+    "ORDER BY e.evtname"
+)
+# One function by schema and name (bound parameters). The definition text itself is never
+# returned: only its SHA-256, its size and three keyword flags.
+Q_FUNCTION_DETAILS: Final = (
+    "SELECT "  # noqa: S608 - constant fragments only; validated at import
+    "n.nspname AS schema_name, p.proname AS function_name, p.prokind AS kind, "
+    "pg_catalog.pg_get_userbyid(p.proowner) AS owner, p.prosecdef AS security_definer, "
+    "l.lanname AS language, p.prorettype::pg_catalog.regtype::pg_catalog.text AS return_type, "
+    "pg_catalog.pg_get_function_identity_arguments(p.oid) AS identity_arguments, "
+    "p.proconfig AS function_config, "
+    f"pg_catalog.octet_length({_FUNCTION_DEFINITION}) AS definition_bytes, "
+    f"{_DEFINITION_SHA256} AS definition_sha256, "
+    f"pg_catalog.strpos(pg_catalog.lower({_FUNCTION_DEFINITION}), 'row level security') > 0 "
+    "AS mentions_rls, "
+    f"pg_catalog.strpos(pg_catalog.lower({_FUNCTION_DEFINITION}), "
+    "'pg_event_trigger_ddl_commands') > 0 AS reads_ddl_commands, "
+    f"pg_catalog.strpos(pg_catalog.lower({_FUNCTION_DEFINITION}), 'grant') > 0 AS mentions_grant, "
+    "ARRAY(SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' "
+    "ELSE pg_catalog.pg_get_userbyid(a.grantee) END "
+    "FROM pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) a "
+    "WHERE a.privilege_type = 'EXECUTE' ORDER BY 1) AS execute_grantees, "
+    "ARRAY(SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' "
+    "ELSE pg_catalog.pg_get_userbyid(a.grantee) END "
+    "FROM pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) a "
+    "WHERE a.privilege_type = 'EXECUTE' AND a.is_grantable ORDER BY 1) AS execute_grantable, "
+    "p.proacl IS NULL AS acl_is_default "
+    "FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
+    "JOIN pg_catalog.pg_language l ON l.oid = p.prolang "
+    "WHERE n.nspname = %s AND p.proname = %s ORDER BY 1"
+)
+# Dependencies PostgreSQL records for that function. For PL/pgSQL these are only structural
+# (schema, language, types): objects called or referenced inside the body are NOT recorded.
+Q_FUNCTION_DEPENDENCIES: Final = (
+    "SELECT pg_catalog.pg_describe_object(d.refclassid, d.refobjid, d.refobjsubid) "
+    "AS referenced_object, d.deptype FROM pg_catalog.pg_depend d "
+    "JOIN pg_catalog.pg_proc p ON p.oid = d.objid "
+    "JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
+    "WHERE d.classid = 'pg_catalog.pg_proc'::pg_catalog.regclass "
+    "AND n.nspname = %s AND p.proname = %s ORDER BY 1"
+)
+# Owner and CREATE grantees of schemas named in SECURITY DEFINER search paths.
+Q_SCHEMA_CREATE_PRIVILEGES: Final = (
+    "SELECT n.nspname AS schema_name, pg_catalog.pg_get_userbyid(n.nspowner) AS owner, "
+    "ARRAY(SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' "
+    "ELSE pg_catalog.pg_get_userbyid(a.grantee) END "
+    "FROM pg_catalog.aclexplode(COALESCE(n.nspacl, pg_catalog.acldefault('n', n.nspowner))) a "
+    "WHERE a.privilege_type = 'CREATE' ORDER BY 1) AS create_grantees "
+    "FROM pg_catalog.pg_namespace n WHERE n.nspname = ANY(%s) ORDER BY 1"
+)
+
+# ---- role-authority snapshot (M-3, R4-R6; PostgreSQL 16+ membership columns) ----
+# The catalog rows (roles, membership grants, database owner) feed a Python model that must agree
+# with the server's own role functions (capabilities, executors); any disagreement is UNKNOWN.
+
+# S1: every role with the six security attributes and the membership-related INHERIT default.
+Q_ROLE_SNAPSHOT: Final = (
+    "SELECT r.rolname AS role_name, r.rolsuper AS superuser, r.rolcreaterole AS createrole, "
+    "r.rolcreatedb AS createdb, r.rolreplication AS replication, r.rolbypassrls AS bypassrls, "
+    "r.rolcanlogin AS canlogin, r.rolinherit AS inherit "
+    "FROM pg_catalog.pg_roles r ORDER BY 1"
+)
+# S2: every membership grant with its PostgreSQL 16+ options (one row per role, member, grantor).
+Q_MEMBERSHIP_EDGES: Final = (
+    "SELECT pg_catalog.pg_get_userbyid(m.roleid) AS role_name, "
+    "pg_catalog.pg_get_userbyid(m.member) AS member_name, "
+    "pg_catalog.pg_get_userbyid(m.grantor) AS grantor_name, "
+    "m.inherit_option, m.set_option, m.admin_option "
+    "FROM pg_catalog.pg_auth_members m ORDER BY 1, 2, 3"
+)
+# S6: the current database owner (implicit member of pg_database_owner).
+Q_DATABASE_OWNER: Final = (
+    "SELECT pg_catalog.pg_get_userbyid(d.datdba) AS owner_name "
+    "FROM pg_catalog.pg_database d WHERE d.datname = pg_catalog.current_database()"
+)
+# S3: the server's answer for EVERY ordered pair of distinct roles (the full matrix), so mixed
+# paths through intermediate roles are verified too.
+Q_ROLE_CAPABILITIES: Final = (
+    "SELECT a.rolname AS from_role, b.rolname AS to_role, "
+    "pg_catalog.pg_has_role(a.oid, b.oid, 'MEMBER') AS is_member, "
+    "pg_catalog.pg_has_role(a.oid, b.oid, 'USAGE') AS can_inherit, "
+    "pg_catalog.pg_has_role(a.oid, b.oid, 'SET') AS can_set, "
+    "pg_catalog.pg_has_role(a.oid, b.oid, 'MEMBER WITH ADMIN OPTION') AS can_admin "
+    "FROM pg_catalog.pg_roles a CROSS JOIN pg_catalog.pg_roles b "
+    "WHERE a.oid <> b.oid ORDER BY 1, 2"
+)
+# S4: for one function (schema, name), every role's effective EXECUTE and SET path to a grantee.
+Q_FUNCTION_EFFECTIVE_EXECUTE: Final = (
+    "SELECT pg_catalog.pg_get_function_identity_arguments(p.oid) AS identity_arguments, "
+    "r.rolname AS role_name, "
+    "pg_catalog.has_function_privilege(r.oid, p.oid, 'EXECUTE') AS inherited_execute, "
+    "EXISTS (SELECT 1 FROM pg_catalog.aclexplode(COALESCE(p.proacl, "
+    "pg_catalog.acldefault('f', p.proowner))) a WHERE a.privilege_type = 'EXECUTE' "
+    "AND a.grantee <> 0 AND pg_catalog.pg_has_role(r.oid, a.grantee, 'SET')) AS set_to_grantee "
+    "FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
+    "CROSS JOIN pg_catalog.pg_roles r "
+    "WHERE n.nspname = %s AND p.proname = %s AND p.prokind = 'f' ORDER BY 1, 2"
+)
+
 INSPECTION_QUERIES: Final = (
     Q_SESSION,
     Q_SETTINGS,
@@ -201,6 +343,15 @@ INSPECTION_QUERIES: Final = (
     Q_CONNECTIONS,
     Q_POOLER_HOP_TLS,
     Q_SHDEPEND_BASELINE,
+    Q_EVENT_TRIGGERS,
+    Q_FUNCTION_DETAILS,
+    Q_FUNCTION_DEPENDENCIES,
+    Q_SCHEMA_CREATE_PRIVILEGES,
+    Q_ROLE_SNAPSHOT,
+    Q_MEMBERSHIP_EDGES,
+    Q_DATABASE_OWNER,
+    Q_ROLE_CAPABILITIES,
+    Q_FUNCTION_EFFECTIVE_EXECUTE,
 )
 
 
@@ -209,7 +360,9 @@ INSPECTION_QUERIES: Final = (
 # SQL words that may precede "(" without being a function call.
 _KEYWORDS_BEFORE_PAREN: Final = frozenset(
     {"and", "or", "where", "filter", "in", "any", "on", "as", "not", "exists", "then", "else",
-     "when", "from", "join", "select", "by"}
+     "when", "from", "join", "select", "by",
+     # SQL grammar constructs, not callable functions (cannot be shadowed by search_path):
+     "array", "coalesce"}
 )  # fmt: skip
 _FORBIDDEN_WORDS: Final = frozenset(
     {"insert", "update", "delete", "merge", "create", "alter", "drop", "grant", "revoke",

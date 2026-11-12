@@ -519,8 +519,8 @@ either Supabase project, and the bootstrap has **not** been applied.
   (at least 40 characters, at least 16 distinct, no character over 25 %) reject obviously weak values
   but **do not measure entropy**.
 
-**Read-only inspection (Stage 1.2b; `python -m app.db.inspection {settings,roles,dependencies,tls,all}
---env test`)**
+**Read-only inspection (Stage 1.2b; `python -m app.db.inspection
+{settings,roles,dependencies,tls,event-triggers,all} --env test`)**
 - **Target:** `--env` accepts only `test`; settings come only from the Part C guard. There is no
   library parameter selecting another target.
 - **Read-only execution:**
@@ -543,6 +543,165 @@ either Supabase project, and the bootstrap has **not** been applied.
   **recorded, never enforced**. Support for either is **unconfirmed**.
 - **Removed (M5):** a live `CREATE TEMP TABLE` write attempt. No write attempt replaces it; the live
   read-only check is DBT-T7, which only reads `transaction_read_only`.
+
+**Event triggers and `public.rls_auto_enable` (finding M-3, event-trigger investigation; offline,
+uncommitted, pending review; SECURITY_PLAN SEC-C12 / SEC-T10 / RR-3)**
+- **Command:** `python -m app.db.inspection event-triggers --env test` (also part of `all`). Same
+  read-only session and query rules as the other inspections; nine new fixed queries and thirteen
+  new allow-listed pure `pg_catalog` functions. `ARRAY(…)` and `COALESCE(…)` are SQL grammar, not
+  functions, and are the only unqualified calls added.
+- **Version-aware (correction 1):** event types and the bootstrap/teardown command tags are recorded
+  per PostgreSQL major version (`ddl_hook_policy.py`; reviewed: 17, which adds `login`). A missing,
+  unparseable or unreviewed `server_version_num` makes the whole section UNKNOWN.
+- **Firing scope:** schema, object grant/revoke, default-privilege and function DDL, and `DROP OWNED`
+  in the teardown, fire event triggers; role commands, `SET`, `RESET` and `SELECT` do not. A test
+  maps every rendered bootstrap and teardown statement to these tags, so the policy cannot drift
+  from the SQL.
+- **SECURITY DEFINER search_path (correction 2):** a set value is not enough. Rejected: no
+  `search_path`, `$user`, a specific `pg_temp_N`, `pg_temp` not explicit and last (the temporary
+  schema is otherwise searched first for relations), and any other schema except `pg_catalog`
+  that does not exist, is owned by another role, or grants CREATE to anyone else (PUBLIC
+  included). Unparseable values and unread schema privileges are UNKNOWN.
+- **Fingerprint limits (correction 3):** SHA-256 of `pg_get_functiondef` (signature, language,
+  attributes, `SET` clauses and body; stronger than `prosrc` alone), meaningful only for `plpgsql`
+  and `sql`. It does **not** cover transitive dependencies or prove runtime behaviour. For
+  `rls_auto_enable` the report lists what `pg_depend` records (structural only) and, by keyword
+  scan of the definition, unrecorded references such as `pg_event_trigger_ddl_commands()`. Every
+  run prints these limits; a matching fingerprint is reported as text equality only.
+- **Catalog completeness (correction 4):** refused queries, NULL required fields, unresolvable
+  owners (`unknown (OID=…)`), unexpected types or values, duplicate rows, overloads and empty tag
+  filters are UNKNOWN or ATTENTION, never OK.
+- **Approvals (correction 5):** `APPROVED_EVENT_TRIGGERS` is empty; `APPROVED_RLS_AUTO_ENABLE` and
+  `SUPABASE_EVENT_TRIGGER_FACTS` are unset. Approvals are added only by a reviewed commit that
+  follows the hook approval procedure below; they are never generated from live data or fixtures.
+  Until then the `ddl-hooks` summary is **BLOCKED**.
+- **Role authority (M1, M2, R1-R6):** approvals bind the function owner and the event-trigger owner
+  as roles, not names: the **six security attributes** each holds directly (SUPERUSER, CREATEROLE,
+  CREATEDB, REPLICATION, BYPASSRLS, LOGIN; never inherited, so a SECURITY DEFINER body has exactly
+  the owner's own), the separate membership-related **INHERIT** attribute, the roles it inherits
+  privileges from, the roles it can only `SET ROLE` to, and the complete set of **controllers**
+  (superusers and every role with an inherit, SET or ADMIN path into it, CREATEROLE noted). A
+  function approval also binds identity, kind, return type, language, SECURITY DEFINER, the exact
+  EXECUTE ACL with grant options, whether the ACL is the default, and (for SECURITY DEFINER) every
+  effective executor. A matching hash alone never gives OK.
+- **Untrusted roles (D2), from `app/db/names.py`:** the Supabase API roles (`anon`,
+  `authenticated`, `service_role`; missing is UNKNOWN) and the Nexoro roles (`nexoro_app` and the
+  three owners; absent before bootstrap is INFO). Unconditional ATTENTION, whatever any approval
+  says: an untrusted role that holds SUPERUSER directly; that can SET ROLE to a hook owner, hold
+  its privileges (directly or after SET ROLE) or administer membership in it; that has any path
+  to any superuser (H1); or that can execute a SECURITY DEFINER hook (directly, through PUBLIC, by
+  inheritance, by `SET ROLE` to a grantee, or after `SET ROLE` to a role that can; D1).
+  `postgres` is excluded from the unconditional rule; its paths are bound in the controller sets.
+- **Escalation to superusers (H1):** every path from an untrusted role to a superuser is ATTENTION
+  and says what it gives: `SET ROLE` obtains SUPERUSER; inheritance (including SET-then-inherit)
+  gives the superuser role's granted object privileges and ownership rights, never the SUPERUSER
+  attribute; ADMIN usable through inheritance is membership administration; ADMIN held only
+  through plain membership is reported conservatively. A SET path to a superuser also counts as
+  control of every hook owner. CREATEROLE with usable ADMIN is labelled "takeover".
+- **Administered roles (M1):** `administered_roles` is the membership a role can grant without
+  `SET ROLE` (ADMIN held by it or by roles it inherits from; the SECURITY DEFINER context);
+  `session_administered_roles` is the same after any `SET ROLE` it may perform, and is every role
+  when it can `SET ROLE` to a superuser (`session_admin_via_superuser`). Inheriting from a
+  superuser never confers this. Grant-derived sets must be within the server's
+  `MEMBER WITH ADMIN OPTION` answers; the superuser case must be justified by a verified SET
+  answer and `rolsuper`. Both are bound for function owners and trigger owners.
+- **Role snapshot (R5, R6):** catalog rows (`pg_roles`, `pg_auth_members` with its PostgreSQL 16+
+  options, the database owner) are modelled in Python and must agree exactly with the server's
+  `pg_has_role` (MEMBER, USAGE, SET, MEMBER WITH ADMIN OPTION) answers for **every ordered pair
+  of distinct roles** (the full matrix, so mixed paths through intermediate roles are verified)
+  and with `has_function_privilege` for every role's EXECUTE. A superuser source has all four
+  capabilities over every other role (verified against REL_17_STABLE `acl.c` by the director).
+  MEMBER is never taken as proof of SET, INHERIT or ADMIN. Any disagreement, incomplete graph,
+  missing or unresolvable role, NULL, duplicate or ambiguous row is UNKNOWN and is never resolved
+  by weakening the check. Results are canonical (sorted) and independent of row order. Role
+  semantics are reviewed for PostgreSQL 17 only; other versions skip these queries and are
+  UNKNOWN.
+- **Invoker hooks (M2):** a function-level `SET search_path` applies while the function runs
+  (invoker or definer) and is checked with the definer rule, the bootstrap role being the trusted
+  owner. Without one, an invoker hook would resolve names through the bootstrap session's
+  search_path, which is ATTENTION until the bootstrap pins it (`BOOTSTRAP_PINNED_SEARCH_PATH`,
+  None; a test ties it to the rendered SQL). Recommended fix (option B, not implemented, needs
+  approval with T9): `SET LOCAL search_path = pg_catalog, pg_temp` before the first DDL statement
+  of the bootstrap and teardown transactions.
+- **Trigger function identity (L2):** the trigger's function (by OID) must equal the by-name
+  lookup in owner, SECURITY DEFINER, language and definition hash, with no arguments and return
+  type `event_trigger`; any difference is UNKNOWN.
+- **Session isolation:** inspection sessions are now `BEGIN ISOLATION LEVEL REPEATABLE READ READ
+  ONLY`, confirmed on the server (`transaction_isolation`) before any inspection query. This gives
+  every catalog SELECT one snapshot; it does **not** make the server's role-checking functions see
+  the same state (they read the system caches), so a concurrent role change appears as a model
+  disagreement (UNKNOWN), never as agreement.
+- **Supabase facts gate (R7):** until a reviewed `SUPABASE_EVENT_TRIGGER_FACTS` record exists, an
+  UNKNOWN finding keeps the summary BLOCKED and firing-scope lines are labelled "PostgreSQL core
+  semantics; Supabase unverified". Read-only inspection can show trigger owners and their role
+  authority; it cannot show who may transfer, disable or drop triggers under supautils, whether
+  triggers fire, or which role the function runs as. Those need the deployed supautils version's
+  documentation/source or a separately authorized write canary. The bootstrap and teardown execute
+  DDL as `postgres` and, after `SET LOCAL ROLE`, as each Nexoro owner role
+  (`DDL_EXECUTING_ROLES`, tied to the rendered SQL by a test), so the facts record must state
+  firing and execution role for every one of them (`fires_for`, `function_execution_roles`);
+  a record that does not cover exactly these roles leaves the gate unset (A1, N3).
+- **Evaluator inputs (A1, N2):** `evaluate_event_triggers` and `evaluate_rls_auto_enable` take
+  approvals and facts only as a `ValidatedPolicy` (default: nothing configured) and never read the
+  raw policy constants; only `app.db.approval_records` does, and a test enforces this.
+- **Not implemented here:** the T9 pre-apply re-check (the same checks inside the bootstrap
+  transaction, immediately before the first DDL). It needs its own approval.
+
+**Hook approval procedure (M3).** No step may be skipped; D4 (human SQL-editor reads) is not yet
+authorized, so no approval can be made today.
+1. Obtain each definition outside Nexoro's tooling: in the Supabase SQL editor, inside
+   `BEGIN READ ONLY; … ROLLBACK;`, read `pg_get_functiondef(…)` and
+   `encode(sha256(convert_to(pg_get_functiondef(…), 'UTF8')), 'hex')`, plus the raw `pg_proc`,
+   `pg_event_trigger`, `pg_roles` and `pg_auth_members` rows for every bound property.
+2. Review the definition text in full (what it does, which objects it calls, whether it touches
+   Nexoro schemas).
+3. Save the exact text and hash it locally with `backend/tools/approval/fingerprint.py` (exact
+   bytes; carriage returns and invalid UTF-8 are refused; byte length and final newline shown).
+4. Compare the local hash, the SQL-editor hash and the inspection report: all three must match.
+5. Verify every other bound property separately from the raw catalog rows: function owner and its
+   six security attributes, INHERIT, inherited, SET-reachable and administered roles (with and
+   without SET ROLE), controllers, EXECUTE ACL and grant options, default-ACL flag, effective
+   executors, trigger owner and its authority, event, enabled state, tags, and the Supabase facts
+   (R7).
+6. Only then add the approval to `ddl_hook_policy.py` together with a record below, in a reviewed
+   commit approved by someone other than the reviewer.
+
+**Enforcement (M3, L1).** The inspection itself validates every record before an approval or the
+facts record counts (`app/db/approval_records.validated_policy`, called by
+`inspect_event_triggers`), so nothing depends on running a test. The file read is
+`<repository>/docs/DECISIONS.md`, derived from the module's location (never the working directory
+or the environment); it must resolve inside the repository and has no fallback. A missing,
+unreadable, outside-the-repository or non-UTF-8 file drops every approval; an invalid, incomplete,
+self-approved or mismatched record drops that approval (a trigger also when its function's record
+is invalid) or leaves the facts gate unset; duplicate anchors drop everything. The
+`approval-records` section is required by the summary. Records are exact `key: value` lines (CRLF
+is accepted as a line ending; values are compared exactly, never as substrings); unknown, duplicate
+and free-form lines are refused, so a copied fingerprint alone can never pass. The code cannot
+prove the reviewer's independence: that remains procedural (SECURITY_PLAN RR-3).
+
+Record format (one per approval; entries for a trigger and its function may share one record; the
+template below is not a record). Every bound value is rendered by `app.db.approval_records`
+(`function_values`, `trigger_values`, `facts_values`) and must be repeated exactly:
+
+```text
+#### Hook approval: <anchor>
+reviewed-by: <name>
+approved-by: <a different name>
+reviewed-on: <YYYY-MM-DD>
+evidence-source: <how and where the definition and catalog rows were read>
+evidence-review: <summary of behaviour and called objects>
+properties-verified: <which bound properties were checked against raw catalog rows>
+hash-comparison: match
+function: <schema>.<name>(<identity arguments>)
+function-definition-sha256: <hex>
+function-owner: <role>
+function-owner-administered: <roles, none, or all>
+function-owner-controllers: <role(flags), ...>
+<... every other key listed by app.db.approval_records ...>
+```
+
+**Hook approval records:** none. No event trigger, hook function or Supabase facts record has
+been approved.
 
 **Review findings and dispositions**
 - **First Stage 1.2b review:** H1 (live leak test), M1 (negative-probe passwords), M2 (query
@@ -567,19 +726,28 @@ either Supabase project, and the bootstrap has **not** been applied.
 
 **Conditions before Stage 1.2 can be approved**
 1. Review and commit of the offline corrections.
-2. A separately authorized live run against `nexoro-test` of the 7 live tests (DBT-T5, DBT-T6
+2. A separately authorized live run against `nexoro-test` of the 8 live tests (DBT-T5, DBT-T6
    capability results, DBT-T7, inspection checks, output leak check), with the results recorded.
 3. The L-3 Phase 2 decision (pin `require_auth` and/or `channel_binding` in the engines) based on
    those results, with separate approval.
 4. The SCRAM verifier logging canary (SEC-T8b, RR-2), separately authorized. Until it passes, the
    bootstrap is not applied (Stage 1.2c).
 5. Still outstanding from Stage 1.0: `public.rls_auto_enable` examined read-only before any
-   migration. The inspection tool does not cover it yet.
+   migration. `inspection event-triggers` now covers it offline (pending review, not run live).
+   Bootstrap apply additionally needs: reviewed approvals (hook approval procedure) for every
+   event trigger, its function and `rls_auto_enable`, the Supabase facts record (R7), no ATTENTION
+   results, and an approved T9 pre-apply re-check.
+   Stage 1.3 additionally needs `rls_auto_enable`'s effect on `CREATE TABLE` in Nexoro schemas
+   understood and tested.
 
 ## Dependency staging (director, 2026-11-09)
 - `psycopg`: approved for **Stage 1.0 only** (read-only environment checks). Installed in Stage 1.0 as
   `psycopg[binary]` 3.3.8 (the `binary` extra bundles libpq, which Windows lacks), together with its
   dependencies `psycopg-binary` 3.3.8 and `tzdata` 2026.6.
+- **Clarification (director, 2026-11-12):** continued use of the existing `psycopg[binary]` 3.3.8
+  dependency is approved for Stage 1.0 (previously approved), Stage 1.1 and Stage 1.2, including
+  Stage 1.2b. This does not authorize upgrades, additional dependencies, database operations or
+  Stage 1.3.
 - `SQLAlchemy` and `Alembic`: approved when **Stage 1.1** begins.
 - No later-stage dependency is installed early.
 

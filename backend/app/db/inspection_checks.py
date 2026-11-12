@@ -14,12 +14,48 @@ Detail strings contain only allow-listed setting values, role names, catalog nam
 enumerated words. They never contain hosts, project refs, credentials or withheld setting values.
 """
 
+import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from app.db.approval_records import NOT_CONFIGURED, ValidatedPolicy
+from app.db.ddl_hook_policy import (
+    BOOTSTRAP_PINNED_SEARCH_PATH,
+    BOOTSTRAP_TAGS_BY_MAJOR,
+    DDL_EVENTS,
+    DROP_EVENT,
+    DROP_TAGS,
+    ENABLED_STATES,
+    EVENT_TYPES_BY_MAJOR,
+    EXPECTED_RLS_AUTO_ENABLE_RETURN_TYPES,
+    FINGERPRINT_LANGUAGES,
+    PUBLIC_GRANTEE,
+    RLS_AUTO_ENABLE,
+    ROLE_SEMANTICS_REVIEWED_MAJORS,
+    SECURITY_ATTRIBUTES,
+    TEARDOWN_TAGS_BY_MAJOR,
+    UNTRUSTED_OPTIONAL_ROLES,
+    UNTRUSTED_REQUIRED_ROLES,
+    ApprovedFunction,
+    ApprovedRole,
+    ApprovedTrigger,
+)
 from app.db.inspection_sql import VALUE_ALLOWLIST
 from app.db.names import ALL_NEXORO_ROLES, ALL_NEXORO_SCHEMAS, BOOTSTRAP_ROLE, SUPABASE_API_ROLES
+from app.db.role_graph import (
+    Authority,
+    Capabilities,
+    RoleGraph,
+    RoleGraphError,
+    authorities,
+    build_graph,
+    effective_executors,
+    graph_digest,
+    observed_role,
+    verified_capabilities,
+    verified_executors,
+)
 
 Status = Literal["OK", "ATTENTION", "UNKNOWN", "INFO"]
 Row = Mapping[str, Any]
@@ -113,6 +149,12 @@ def evaluate_session(session: Row, ssl_in_use: bool) -> list[Finding]:
             "transaction is read-only",
             "OK" if session.get("read_only") == "on" else "ATTENTION",
             f"transaction_read_only={session.get('read_only')}",
+        ),
+        Finding(
+            s,
+            "transaction is repeatable read",
+            "OK" if session.get("isolation") == "repeatable read" else "ATTENTION",
+            f"transaction_isolation={session.get('isolation')}",
         ),
         Finding(
             s,
@@ -674,6 +716,1117 @@ def evaluate_dependencies(rows: QueryResult, current_user: str) -> list[Finding]
             )
         )
     return findings
+
+
+# ---------------------------------------------------------------- event triggers / rls_auto_enable
+# Stage 1.2 finding M-3. Fail closed: an unknown server version, a refused query, a NULL required
+# field, an unexpected value or type, or an unreviewed definition is UNKNOWN or ATTENTION, never OK.
+
+EVENT_TRIGGER_SECTION = "event-triggers"
+RLS_AUTO_ENABLE_SECTION = "rls_auto_enable"
+DDL_HOOKS_SECTION = "ddl-hooks"
+HOOK_ROLES_SECTION = "hook-roles"
+APPROVAL_RECORDS_SECTION = "approval-records"
+
+_SERVER_VERSION_NUM = re.compile(r"[1-9][0-9]{5}")
+_SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+_UNKNOWN_ROLE_PREFIX = "unknown (OID="  # what pg_get_userbyid returns for a dropped/invisible role
+_IDENTIFIER_WHITESPACE = " \t\n\r\f"
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+_TRUSTED_SYSTEM_SCHEMAS = frozenset({"pg_catalog"})
+_PG_DEPEND_TYPES = {
+    "n": "normal",
+    "a": "auto",
+    "i": "internal",
+    "e": "extension",
+    "x": "auto-extension",
+    "P": "partition (primary)",
+    "S": "partition (secondary)",
+}
+FINGERPRINT_LIMITS = (
+    "the SHA-256 covers only the pg_get_functiondef text of the function itself (signature, "
+    "language, attributes, SET clauses, body). It does not cover the functions, tables or "
+    "catalogs the body calls (a PL/pgSQL body records no pg_depend entries for them), objects "
+    "resolved through search_path at run time, the event-trigger definition, or the server; it "
+    "does not prove what the function does when it runs"
+)
+
+_TRIGGER_TEXT_FIELDS = (
+    "trigger_name",
+    "event",
+    "enabled",
+    "trigger_owner",
+    "function_schema",
+    "function_name",
+    "function_owner",
+    "function_language",
+    "definition_sha256",
+)
+_FUNCTION_TEXT_FIELDS = (
+    "schema_name",
+    "function_name",
+    "kind",
+    "owner",
+    "language",
+    "return_type",
+    "identity_arguments",
+    "definition_sha256",
+)
+_FUNCTION_FLAG_FIELDS = ("security_definer", "mentions_rls", "reads_ddl_commands", "mentions_grant")
+_FUNCTION_KEYWORDS = (
+    ("reads_ddl_commands", "pg_event_trigger_ddl_commands()"),
+    ("mentions_rls", "ROW LEVEL SECURITY"),
+    ("mentions_grant", "GRANT"),
+)
+
+
+def server_major(version_num: object) -> int | None:
+    """Major version from ``server_version_num`` (``'170011'`` -> 17); None when not plausible."""
+    if isinstance(version_num, bool) or not isinstance(version_num, str | int):
+        return None
+    text = str(version_num)
+    if not _SERVER_VERSION_NUM.fullmatch(text):
+        return None
+    return int(text) // 10000
+
+
+def split_identifier_list(raw: str) -> list[str]:
+    """Split a GUC identifier list the way PostgreSQL's ``SplitIdentifierString`` does.
+
+    Unquoted names are folded to lower case (ASCII only); double-quoted names keep their case and
+    a doubled quote stands for one quote. Raises ``ValueError`` on anything PostgreSQL would not
+    accept.
+    """
+    names: list[str] = []
+    i, n = 0, len(raw)
+    while True:
+        while i < n and raw[i] in _IDENTIFIER_WHITESPACE:
+            i += 1
+        if i < n and raw[i] == '"':
+            parts: list[str] = []
+            j = i + 1
+            while True:
+                k = raw.find('"', j)
+                if k == -1:
+                    raise ValueError("unterminated quoted identifier")
+                if k + 1 < n and raw[k + 1] == '"':
+                    parts.append(raw[j : k + 1])
+                    j = k + 2
+                    continue
+                parts.append(raw[j:k])
+                i = k + 1
+                break
+            name = "".join(parts)
+        else:
+            start = i
+            while i < n and raw[i] != "," and raw[i] not in _IDENTIFIER_WHITESPACE:
+                i += 1
+            if i == start:
+                raise ValueError("empty name in list")
+            name = raw[start:i].translate(_ASCII_LOWER)
+        while i < n and raw[i] in _IDENTIFIER_WHITESPACE:
+            i += 1
+        names.append(name)
+        if i == n:
+            return names
+        if raw[i] != ",":
+            raise ValueError("unexpected character in list")
+        i += 1
+
+
+def parse_search_path(config: object) -> list[str] | None:
+    """Schemas named by a function's ``SET search_path`` (``proconfig``); None when it sets none.
+
+    Raises ``ValueError`` for unexpected metadata: a non-list, non-text entries, an entry without
+    ``=``, ``search_path`` set more than once, or a value PostgreSQL could not have stored.
+    """
+    if config is None:
+        return None
+    if not isinstance(config, list | tuple) or not all(isinstance(e, str) for e in config):
+        raise ValueError("unexpected proconfig metadata")
+    values: list[str] = []
+    for entry in config:
+        key, sep, value = entry.partition("=")
+        if not sep:
+            raise ValueError("proconfig entry without '='")
+        if key.strip().lower() == "search_path":
+            values.append(value)
+    if not values:
+        return None
+    if len(values) > 1:
+        raise ValueError("search_path set more than once")
+    # A quoted empty name (SET search_path = '') matches no schema and cannot be created.
+    return [name for name in split_identifier_list(values[0]) if name]
+
+
+def _unknown_role(value: object) -> bool:
+    return isinstance(value, str) and value.startswith(_UNKNOWN_ROLE_PREFIX)
+
+
+def _needs_schema_check(name: str) -> bool:
+    return not (
+        name in _TRUSTED_SYSTEM_SCHEMAS
+        or name in ("pg_temp", "$user")
+        or name.startswith("pg_temp_")
+    )
+
+
+def search_path_schemas(config: object) -> list[str]:
+    """Schemas whose ownership and CREATE grants must be read to validate ``config``."""
+    try:
+        path = parse_search_path(config) or []
+    except ValueError:
+        return []
+    return [p for p in path if _needs_schema_check(p)]
+
+
+def _schema_privileges(result: QueryResult | None) -> dict[str, Row] | Unavailable | None:
+    if result is None or isinstance(result, Unavailable):
+        return result
+    return {str(r.get("schema_name")): r for r in result}
+
+
+def evaluate_definer_search_path(
+    section: str,
+    subject: str,
+    function_owner: str,
+    config: object,
+    schema_privileges: QueryResult | None,
+) -> Finding:
+    """A SECURITY DEFINER function's search_path must not let another role shadow its objects.
+
+    Required: a search_path is set; it names no ``$user`` and no specific ``pg_temp_N``; ``pg_temp``
+    is listed explicitly and last (otherwise the temporary schema is searched first for relations);
+    every other schema except ``pg_catalog`` exists, is owned by the function owner and grants
+    CREATE to nobody else (PUBLIC included).
+    """
+    name = f"{subject}: SECURITY DEFINER search_path"
+    try:
+        path = parse_search_path(config)
+    except ValueError as exc:
+        return Finding(section, name, "UNKNOWN", f"search_path not evaluable: {exc}")
+    if path is None:
+        return Finding(
+            section,
+            name,
+            "ATTENTION",
+            "no search_path set: names resolve through the caller's search_path",
+        )
+    problems: list[str] = []
+    unknown: list[str] = []
+    if "$user" in path:
+        problems.append("$user resolves to a schema named after the calling role")
+    if any(p.startswith("pg_temp_") for p in path):
+        problems.append("names a specific temporary schema")
+    if path.count("pg_temp") != 1 or path[-1] != "pg_temp":
+        problems.append(
+            "pg_temp is not listed exactly once and last, so the session's temporary schema is "
+            "searched first for tables, views and types"
+        )
+    schemas = _schema_privileges(schema_privileges)
+    for schema in dict.fromkeys(p for p in path if _needs_schema_check(p)):
+        if schemas is None or isinstance(schemas, Unavailable):
+            unknown.append(f"privileges of schema {schema} not read")
+            continue
+        row = schemas.get(schema)
+        if row is None:
+            problems.append(f"schema {schema} does not exist (a role able to create it could)")
+            continue
+        owner, grantees = row.get("owner"), row.get("create_grantees")
+        if (
+            not isinstance(owner, str)
+            or _unknown_role(owner)
+            or not isinstance(grantees, list)
+            or not all(isinstance(g, str) and not _unknown_role(g) for g in grantees)
+        ):
+            unknown.append(f"schema {schema} metadata incomplete or unexpected")
+            continue
+        if owner != function_owner:
+            problems.append(f"schema {schema} is owned by {owner}, not by {function_owner}")
+        writers = sorted(set(grantees) - {function_owner})
+        if writers:
+            problems.append(f"schema {schema} grants CREATE to {', '.join(writers)}")
+    shown = ", ".join(path) if path else "(empty)"
+    if problems:
+        return Finding(section, name, "ATTENTION", f"search_path={shown}: " + "; ".join(problems))
+    if unknown:
+        return Finding(section, name, "UNKNOWN", f"search_path={shown}: " + "; ".join(unknown))
+    return Finding(
+        section,
+        name,
+        "OK",
+        f"search_path={shown}: pg_temp last; no other schema writable by a role other than "
+        f"{function_owner}",
+    )
+
+
+def _trigger_metadata_problem(row: Row) -> str | None:
+    missing = [f for f in (*_TRIGGER_TEXT_FIELDS, "security_definer") if row.get(f) is None]
+    if missing:
+        return "NULL " + ", ".join(missing) + " (function missing or not visible)"
+    if not all(isinstance(row.get(f), str) for f in _TRIGGER_TEXT_FIELDS):
+        return "unexpected field types"
+    if not isinstance(row.get("security_definer"), bool):
+        return "unexpected security_definer type"
+    tags, config = row.get("tags"), row.get("function_config")
+    if tags is not None and (
+        not isinstance(tags, list) or not tags or not all(isinstance(t, str) and t for t in tags)
+    ):
+        return "empty or unexpected tag filter"
+    if config is not None and not isinstance(config, list):
+        return "unexpected function_config type"
+    if _unknown_role(row["trigger_owner"]) or _unknown_role(row["function_owner"]):
+        return "owner role not resolvable"
+    if not _SHA256_HEX.fullmatch(str(row["definition_sha256"])):
+        return "unexpected definition fingerprint format"
+    return None
+
+
+@dataclass(frozen=True)
+class RoleEvidence:
+    """Role snapshot rows: S1 roles, S2 membership grants, S6 db owner, S3 capabilities."""
+
+    roles: QueryResult
+    edges: QueryResult
+    database_owner: QueryResult
+    capabilities: QueryResult
+
+
+@dataclass(frozen=True)
+class RoleContext:
+    """A verified role graph, or the reason there is none (dependent results are then UNKNOWN)."""
+
+    graph: RoleGraph | None
+    capabilities: Mapping[tuple[str, str], Capabilities]
+    problem: str | None
+    authorities: Mapping[str, Authority] = field(default_factory=dict)
+
+    def observed(self, name: str) -> tuple[ApprovedRole | None, str]:
+        if self.graph is None or self.problem is not None:
+            return None, self.problem or "role authority not evaluated"
+        try:
+            return observed_role(self.graph, self.capabilities, name), ""
+        except RoleGraphError as exc:
+            return None, str(exc)
+
+
+NO_ROLE_CONTEXT = RoleContext(None, {}, "role authority not evaluated")
+_UNTRUSTED_ROLES = (*UNTRUSTED_REQUIRED_ROLES, *UNTRUSTED_OPTIONAL_ROLES)
+
+
+def evaluate_hook_roles(
+    evidence: RoleEvidence | None, server_version_num: object, targets: Sequence[str]
+) -> tuple[list[Finding], RoleContext]:
+    """Verify the role snapshot against the server; flag untrusted control of hook owners (R1-R6).
+
+    ``targets`` are the function owners and event-trigger owners. Any role-snapshot problem makes
+    the context unusable, so every owner-authority, EXECUTE and approval result becomes UNKNOWN.
+    """
+    s = HOOK_ROLES_SECTION
+    major = server_major(server_version_num)
+    if major is None or major not in ROLE_SEMANTICS_REVIEWED_MAJORS:
+        reason = (
+            "server_version_num unavailable or unparseable"
+            if major is None
+            else f"role-membership semantics of PostgreSQL {major} not reviewed"
+        )
+        return [Finding(s, "role semantics", "UNKNOWN", reason)], RoleContext(None, {}, reason)
+    if evidence is None:
+        return [Finding(s, "role snapshot", "UNKNOWN", "not read")], NO_ROLE_CONTEXT
+    roles, edges = evidence.roles, evidence.edges
+    owner_rows, capability_rows = evidence.database_owner, evidence.capabilities
+    if (
+        isinstance(roles, Unavailable)
+        or isinstance(edges, Unavailable)
+        or isinstance(owner_rows, Unavailable)
+        or isinstance(capability_rows, Unavailable)
+    ):
+        refused = [
+            _unavailable(s, name, result)
+            for name, result in (
+                ("pg_roles", roles),
+                ("pg_auth_members", edges),
+                ("database owner", owner_rows),
+                ("role capabilities", capability_rows),
+            )
+            if isinstance(result, Unavailable)
+        ]
+        return refused, RoleContext(None, {}, "role snapshot not readable")
+    try:
+        graph = build_graph(roles, edges, owner_rows)
+        capabilities = verified_capabilities(graph, capability_rows, targets)
+        everyone = authorities(graph, capabilities)
+    except RoleGraphError as exc:
+        return (
+            [Finding(s, "role snapshot", "UNKNOWN", f"not trustworthy: {exc}")],
+            RoleContext(None, {}, str(exc)),
+        )
+    findings = [
+        Finding(
+            s,
+            "role snapshot",
+            "OK",
+            f"server role functions agree with the catalog model: {len(graph.attributes)} roles, "
+            f"{graph.grant_count} grants, {len(capabilities)} role pairs; "
+            f"digest {graph_digest(graph)[:16]}",
+        )
+    ]
+    for name in UNTRUSTED_REQUIRED_ROLES:
+        if name not in graph.attributes:
+            findings.append(Finding(s, f"untrusted role {name}", "UNKNOWN", "not visible"))
+    for name in UNTRUSTED_OPTIONAL_ROLES:
+        if name not in graph.attributes:
+            findings.append(
+                Finding(s, f"untrusted role {name}", "INFO", "absent (expected before bootstrap)")
+            )
+    present = [r for r in _UNTRUSTED_ROLES if r in graph.attributes]
+    supers = [r for r in present if graph.attributes[r].superuser]
+    findings.append(
+        Finding(
+            s,
+            "no untrusted role holds SUPERUSER directly",
+            "ATTENTION" if supers else "OK",
+            ", ".join(supers),
+        )
+    )
+    escalations = [
+        line
+        for r in present
+        if not graph.attributes[r].superuser
+        for line in _superuser_paths(r, everyone[r], graph)
+    ]
+    findings.append(
+        Finding(
+            s,
+            "untrusted escalation to superusers",
+            "ATTENTION" if escalations else "OK",
+            "; ".join(escalations) if escalations else "no untrusted role can reach a superuser",
+        )
+    )
+    for target in sorted(set(targets)):
+        if target in _UNTRUSTED_ROLES:
+            findings.append(Finding(s, f"{target}: hook owner", "ATTENTION", "an untrusted role"))
+        paths = [
+            f"{r} ({kinds})"
+            for r in present
+            if r != target
+            for kinds in (_control_kinds(everyone[r], target),)
+            if kinds
+        ]
+        findings.append(
+            Finding(
+                s,
+                f"{target}: untrusted control",
+                "ATTENTION" if paths else "OK",
+                ", ".join(paths)
+                if paths
+                else "no untrusted role can SET ROLE to it, hold its privileges or administer it",
+            )
+        )
+    return findings, RoleContext(graph, capabilities, None, everyone)
+
+
+def _superuser_paths(role: str, a: Authority, graph: RoleGraph) -> list[str]:
+    """H1: what each path from an untrusted role to a superuser actually gives (all ATTENTION)."""
+    lines = []
+    for superuser in sorted(r for r, attrs in graph.attributes.items() if attrs.superuser):
+        if superuser == role:
+            continue
+        if superuser in a.set_reachable:
+            lines.append(f"{role} can SET ROLE to superuser {superuser} (obtains SUPERUSER)")
+        elif superuser in a.privileges:
+            lines.append(
+                f"{role} has the privileges of superuser role {superuser} (its granted object "
+                "privileges and ownership rights; the SUPERUSER attribute is never inherited)"
+            )
+        elif a.session_administered is None or superuser in a.session_administered:
+            lines.append(
+                f"{role} can grant membership in superuser role {superuser} "
+                "(membership administration)"
+            )
+        elif superuser in a.admin_membership:
+            lines.append(
+                f"{role} holds ADMIN on superuser role {superuser} only through plain membership "
+                "(not directly usable; reported conservatively)"
+            )
+    return lines
+
+
+def _control_kinds(a: Authority, target: str) -> str:
+    """How a role can act as, use or administer ``target`` ('' when it cannot)."""
+    if a.superuser:  # session_administered None here means "every role", not "none"
+        return "SUPERUSER: every capability, including administration of every role"
+    kinds = []
+    if a.via_superuser:
+        kinds.append(f"via superuser {', '.join(a.via_superuser)}")
+    if target in a.set_reachable:
+        kinds.append("SET")
+    if target in a.privileges:
+        kinds.append("privileges")
+    if a.session_administered is not None and target in a.session_administered:
+        kinds.append("ADMIN+CREATEROLE (takeover)" if a.createrole else "ADMIN")
+    elif target in a.admin_membership:
+        kinds.append("ADMIN via membership only")
+    return "/".join(kinds)
+
+
+def _owner_findings(
+    section: str, subject: str, ctx: RoleContext, owner_name: str
+) -> tuple[list[Finding], ApprovedRole | None]:
+    """Direct security attributes (the only ones a SECURITY DEFINER body has) versus inherited."""
+    name = f"{subject}: owner authority"
+    observed, problem = ctx.observed(owner_name)
+    if observed is None or ctx.graph is None:
+        return [Finding(section, name, "UNKNOWN", problem)], None
+    held = [a for a in SECURITY_ATTRIBUTES if getattr(observed.attributes, a)]
+    reach = (
+        "all roles (superuser)"
+        if observed.inherited_roles is None
+        else f"{len(observed.inherited_roles)} inherited role(s)"
+    )
+    findings = [
+        Finding(
+            section,
+            name,
+            "INFO",
+            f"{owner_name}: direct attributes {', '.join(held) or 'none'}; {reach}; "
+            f"{len(observed.controllers)} controller(s)",
+        )
+    ]
+    specials = []
+    for granted in observed.inherited_roles or ():
+        attrs = [a for a in SECURITY_ATTRIBUTES if getattr(ctx.graph.attributes[granted], a)]
+        if attrs:
+            specials.append(f"{granted}: {', '.join(attrs)}")
+    if specials:
+        findings.append(
+            Finding(
+                section,
+                f"{subject}: inherited special attributes",
+                "INFO",
+                "held by inherited roles, not conferred on the owner: " + "; ".join(specials),
+            )
+        )
+    return findings, observed
+
+
+def _function_metadata_problem(row: Row) -> str | None:
+    required = (*_FUNCTION_TEXT_FIELDS, *_FUNCTION_FLAG_FIELDS, "definition_bytes")
+    missing = [
+        f
+        for f in (*required, "execute_grantees", "execute_grantable", "acl_is_default")
+        if row.get(f) is None
+    ]
+    if missing:
+        return "NULL " + ", ".join(missing)
+    if not all(isinstance(row.get(f), str) for f in _FUNCTION_TEXT_FIELDS):
+        return "unexpected field types"
+    if not all(isinstance(row.get(f), bool) for f in (*_FUNCTION_FLAG_FIELDS, "acl_is_default")):
+        return "unexpected flag types"
+    size = row.get("definition_bytes")
+    if isinstance(size, bool) or not isinstance(size, int) or size <= 0:
+        return "unexpected definition size"
+    grantees, grantable = row.get("execute_grantees"), row.get("execute_grantable")
+    if (
+        not isinstance(grantees, list)
+        or not all(isinstance(g, str) for g in grantees)
+        or len(set(grantees)) != len(grantees)
+        or not isinstance(grantable, list)
+        or not set(grantable) <= set(grantees)
+    ):
+        return "unexpected EXECUTE grantees"
+    if _unknown_role(row["owner"]) or any(_unknown_role(g) for g in grantees):
+        return "role not resolvable"
+    config = row.get("function_config")
+    if config is not None and not isinstance(config, list):
+        return "unexpected function_config type"
+    if not _SHA256_HEX.fullmatch(str(row["definition_sha256"])):
+        return "unexpected definition fingerprint format"
+    return None
+
+
+def _execute_acl(row: Row) -> tuple[tuple[str, bool], ...]:
+    grantable = set(row["execute_grantable"])
+    return tuple(sorted((g, g in grantable) for g in row["execute_grantees"]))
+
+
+def _executor_finding(
+    section: str,
+    subject: str,
+    row: Row,
+    executors: QueryResult | None,
+    ctx: RoleContext,
+) -> tuple[Finding, tuple[str, ...] | None]:
+    """Effective EXECUTE: direct, PUBLIC, inherited, and SET ROLE to a grantee (R3, D1)."""
+    name = f"{subject}: EXECUTE"
+    definer = bool(row["security_definer"])
+    public = PUBLIC_GRANTEE in row["execute_grantees"]
+    problem: str | None = None
+    found: tuple[str, ...] = ()
+    if executors is None:
+        problem = "effective EXECUTE not read"
+    elif isinstance(executors, Unavailable):
+        problem = f"query not permitted (sqlstate={executors.sqlstate})"
+    elif ctx.graph is None or ctx.problem is not None:
+        problem = ctx.problem or "role authority not evaluated"
+    else:
+        try:
+            facts = verified_executors(
+                ctx.graph, executors, list(row["execute_grantees"]), str(row["identity_arguments"])
+            )
+            found = effective_executors(facts, ctx.authorities)
+        except (RoleGraphError, KeyError) as exc:
+            problem = str(exc) if isinstance(exc, RoleGraphError) else "role authority incomplete"
+    untrusted = (["PUBLIC"] if public else []) + sorted(set(found) & set(_UNTRUSTED_ROLES))
+    if definer and untrusted:  # D1: unconditional, whatever the approval says
+        return Finding(
+            section, name, "ATTENTION", f"SECURITY DEFINER executable by {', '.join(untrusted)}"
+        ), (None if problem else found)
+    if problem is not None:
+        return Finding(section, name, "UNKNOWN", problem), None
+    if definer:
+        return Finding(section, name, "OK", "no untrusted role can execute it"), found
+    return Finding(section, name, "INFO", f"{len(found)} role(s) can execute it"), found
+
+
+def _function_approval_finding(
+    section: str,
+    subject: str,
+    row: Row,
+    owner: ApprovedRole | None,
+    executors: tuple[str, ...] | None,
+    approved: ApprovedFunction | None,
+) -> Finding:
+    name = f"{subject}: approval"
+    if approved is None:
+        return Finding(
+            section,
+            name,
+            "UNKNOWN",
+            f"not yet reviewed: no approval; observed sha256={row['definition_sha256']} must be "
+            "compared with the definition read by a human (procedure in DECISIONS.md)",
+        )
+    if owner is None or executors is None:
+        return Finding(
+            section, name, "UNKNOWN", "not evaluable: owner authority or EXECUTE unknown"
+        )
+    definer = bool(row["security_definer"])
+    observed: dict[str, object] = {
+        "schema": row["schema_name"],
+        "name": row["function_name"],
+        "identity_arguments": row["identity_arguments"],
+        "kind": row["kind"],
+        "return_type": row["return_type"],
+        "language": row["language"],
+        "security_definer": definer,
+        "owner": owner,
+        "acl_is_default": row["acl_is_default"],
+        "execute_acl": _execute_acl(row),
+        "effective_executors": executors if definer else None,
+        "definition_sha256": row["definition_sha256"],
+    }
+    differing = [f for f, value in observed.items() if value != getattr(approved, f)]
+    if differing:
+        return Finding(section, name, "ATTENTION", "differs from approval: " + ", ".join(differing))
+    return Finding(
+        section,
+        name,
+        "OK",
+        "matches the reviewed approval (definition text, owner authority, EXECUTE; behaviour and "
+        "callees not proven)",
+    )
+
+
+def _invoker_search_path_finding(
+    section: str,
+    subject: str,
+    config: object,
+    schema_privileges: QueryResult | None,
+    pinned_search_path: str | None,
+) -> Finding:
+    """M2: an invoker hook runs as the bootstrap role with whatever search_path applies.
+
+    A function-level ``SET search_path`` overrides the session value while the function runs (for
+    invoker and definer functions alike) and is checked with the definer rule, the trusted owner
+    being the bootstrap role. Without one, names resolve through the bootstrap session's
+    search_path, which is safe only when the bootstrap pins it; otherwise ATTENTION.
+    """
+    name = f"{subject}: invoker search_path"
+    try:
+        path = parse_search_path(config)
+    except ValueError as exc:
+        return Finding(section, name, "UNKNOWN", f"search_path not evaluable: {exc}")
+    if path is not None:
+        checked = evaluate_definer_search_path(
+            section, subject, BOOTSTRAP_ROLE, config, schema_privileges
+        )
+        return Finding(section, name, checked.status, f"function SET clause: {checked.detail}")
+    if pinned_search_path is None:
+        return Finding(
+            section,
+            name,
+            "ATTENTION",
+            "no function-level search_path: it would run with the bootstrap session's "
+            "search_path, which is not pinned (M2)",
+        )
+    checked = evaluate_definer_search_path(
+        section, subject, BOOTSTRAP_ROLE, [f"search_path={pinned_search_path}"], schema_privileges
+    )
+    return Finding(section, name, checked.status, f"bootstrap-pinned search_path: {checked.detail}")
+
+
+def _function_identity_finding(label: str, row: Row, details: QueryResult | None) -> Finding | None:
+    """L2: the trigger's function (by OID) must be the function found by name."""
+    if details is None or isinstance(details, Unavailable) or len(details) != 1:
+        return None
+    found = details[0]
+    if _function_metadata_problem(found) is not None:
+        return None
+    pairs = {
+        "owner": (row["function_owner"], found["owner"]),
+        "security_definer": (row["security_definer"], found["security_definer"]),
+        "language": (row["function_language"], found["language"]),
+        "definition_sha256": (row["definition_sha256"], found["definition_sha256"]),
+        "identity_arguments": ("", found["identity_arguments"]),
+        "return_type": ("event_trigger", found["return_type"]),
+    }
+    differing = [field for field, (expected, seen) in pairs.items() if expected != seen]
+    if differing:
+        return Finding(
+            EVENT_TRIGGER_SECTION,
+            f"{label}: function identity",
+            "UNKNOWN",
+            "trigger function differs from the by-name lookup: " + ", ".join(differing),
+        )
+    return Finding(
+        EVENT_TRIGGER_SECTION,
+        f"{label}: function identity",
+        "OK",
+        "trigger function matches the by-name lookup",
+    )
+
+
+def _function_findings(
+    section: str,
+    subject: str,
+    details: QueryResult | None,
+    executors: QueryResult | None,
+    ctx: RoleContext,
+    schema_privileges: QueryResult | None,
+    approved: ApprovedFunction | None,
+    pinned_search_path: str | None = BOOTSTRAP_PINNED_SEARCH_PATH,
+) -> list[Finding]:
+    """Identity, fingerprint, search_path, owner authority, EXECUTE and approval."""
+    if details is None:
+        return [Finding(section, subject, "UNKNOWN", "function details not read")]
+    if isinstance(details, Unavailable):
+        return [_unavailable(section, subject, details)]
+    if not details:
+        return [Finding(section, subject, "ATTENTION", "not found")]
+    if len(details) > 1:
+        return [
+            Finding(section, subject, "UNKNOWN", f"{len(details)} overloads; the hook is ambiguous")
+        ]
+    row = details[0]
+    problem = _function_metadata_problem(row)
+    if problem is not None:
+        return [Finding(section, subject, "UNKNOWN", f"incomplete catalog metadata: {problem}")]
+    if row["kind"] != "f":
+        return [
+            Finding(section, subject, "UNKNOWN", f"not a plain function (prokind {row['kind']})")
+        ]
+    definer = bool(row["security_definer"])
+    owner, language = str(row["owner"]), str(row["language"])
+    findings = [
+        Finding(
+            section,
+            subject,
+            "INFO",
+            f"owner {owner}, {language}, returns {row['return_type']}, arguments "
+            f"({row['identity_arguments']}), "
+            f"{'SECURITY DEFINER' if definer else 'SECURITY INVOKER'}, "
+            f"definition {row['definition_bytes']} bytes",
+        )
+    ]
+    if language not in FINGERPRINT_LANGUAGES:
+        findings.append(
+            Finding(
+                section,
+                f"{subject}: fingerprint",
+                "UNKNOWN",
+                f"not meaningful for language {language}: it names compiled code",
+            )
+        )
+    if definer:
+        findings.append(
+            evaluate_definer_search_path(
+                section, subject, owner, row.get("function_config"), schema_privileges
+            )
+        )
+    else:
+        findings.append(
+            Finding(
+                section,
+                f"{subject}: privileges",
+                "INFO",
+                "SECURITY INVOKER: runs with the privileges of the role executing the DDL",
+            )
+        )
+        findings.append(
+            _invoker_search_path_finding(
+                section, subject, row.get("function_config"), schema_privileges, pinned_search_path
+            )
+        )
+    owner_findings, observed_owner = _owner_findings(section, subject, ctx, owner)
+    findings += owner_findings
+    executor_finding, found = _executor_finding(section, subject, row, executors, ctx)
+    findings.append(executor_finding)
+    findings.append(
+        _function_approval_finding(section, subject, row, observed_owner, found, approved)
+    )
+    return findings
+
+
+def _trigger_approval_finding(
+    label: str,
+    row: Row,
+    tags: tuple[str, ...] | None,
+    owner: ApprovedRole | None,
+    approved: Sequence[ApprovedTrigger],
+) -> tuple[Finding, ApprovedTrigger | None]:
+    s, name = EVENT_TRIGGER_SECTION, f"{label}: approval"
+    if not approved:
+        return Finding(
+            s,
+            name,
+            "UNKNOWN",
+            "not yet reviewed: no event trigger is approved; definition sha256="
+            f"{row['definition_sha256']} must be compared with the definition read by a human",
+        ), None
+    match = next((a for a in approved if a.name == row["trigger_name"]), None)
+    if match is None:
+        return Finding(s, name, "ATTENTION", "not in the approved list"), None
+    if owner is None:
+        return Finding(s, name, "UNKNOWN", "not evaluable: trigger owner authority unknown"), match
+    observed: dict[str, object] = {
+        "event": row["event"],
+        "enabled": row["enabled"],
+        "tags": tags,
+        "owner": owner,
+        "function": (row["function_schema"], row["function_name"]),
+    }
+    expected: dict[str, object] = {
+        "event": match.event,
+        "enabled": match.enabled,
+        "tags": tuple(sorted(match.tags)) if match.tags is not None else None,
+        "owner": match.owner,
+        "function": (match.function.schema, match.function.name),
+    }
+    differing = [f for f in observed if observed[f] != expected[f]]
+    if differing:
+        return Finding(
+            s, name, "ATTENTION", "differs from approval: " + ", ".join(differing)
+        ), match
+    return Finding(
+        s, name, "OK", "matches the reviewed approval (its function is assessed separately)"
+    ), match
+
+
+def _trigger_findings(
+    row: Row,
+    major: int,
+    schema_privileges: QueryResult | None,
+    function_details: Mapping[tuple[str, str], QueryResult],
+    executors: Mapping[tuple[str, str], QueryResult],
+    ctx: RoleContext,
+    approved: Sequence[ApprovedTrigger],
+    facts_established: bool,
+    pinned_search_path: str | None = BOOTSTRAP_PINNED_SEARCH_PATH,
+) -> list[Finding]:
+    s = EVENT_TRIGGER_SECTION
+    raw_name = row.get("trigger_name")
+    label = f"trigger {raw_name}" if isinstance(raw_name, str) and raw_name else "trigger ?"
+    problem = _trigger_metadata_problem(row)
+    if problem is not None:
+        return [Finding(s, label, "UNKNOWN", f"incomplete catalog metadata: {problem}")]
+    event, enabled = str(row["event"]), str(row["enabled"])
+    raw_tags = row.get("tags")
+    tags = tuple(sorted(raw_tags)) if isinstance(raw_tags, list) else None
+    findings: list[Finding] = []
+    if event not in EVENT_TYPES_BY_MAJOR[major]:
+        findings.append(
+            Finding(s, f"{label}: event", "ATTENTION", f"event not known for PostgreSQL {major}")
+        )
+    if enabled not in ENABLED_STATES:
+        findings.append(Finding(s, f"{label}: enabled", "ATTENTION", "unexpected enabled state"))
+    if findings:
+        return findings
+    firing = enabled != "D"
+    caveat = "" if facts_established else " (PostgreSQL core semantics; Supabase unverified)"
+    findings.append(
+        Finding(
+            s,
+            label,
+            "INFO",
+            f"{event}, {ENABLED_STATES[enabled]}, tags={', '.join(tags) if tags else 'all'}; "
+            f"function {row['function_schema']}.{row['function_name']}; "
+            f"trigger owner {row['trigger_owner']}",
+        )
+    )
+    if event == "login":
+        findings.append(
+            Finding(
+                s,
+                f"{label}: login trigger",
+                "ATTENTION" if firing else "INFO",
+                "runs on every new connection, including bootstrap and inspection sessions"
+                + ("" if firing else " (currently disabled)"),
+            )
+        )
+    elif event in DDL_EVENTS:
+        ours = BOOTSTRAP_TAGS_BY_MAJOR[major] | TEARDOWN_TAGS_BY_MAJOR[major]
+        candidates = ours & DROP_TAGS if event == DROP_EVENT else ours
+        hits = sorted(candidates if tags is None else candidates & set(tags))
+        findings.append(
+            Finding(
+                s,
+                f"{label}: bootstrap/teardown DDL",
+                "INFO",
+                (f"fires for {', '.join(hits)}" if hits else "fires for none of them")
+                + ("" if firing else " (currently disabled)")
+                + caveat,
+            )
+        )
+    else:
+        findings.append(
+            Finding(
+                s, f"{label}: bootstrap/teardown DDL", "INFO", f"{event}: not fired by them{caveat}"
+            )
+        )
+    owner_findings, observed_owner = _owner_findings(s, label, ctx, str(row["trigger_owner"]))
+    findings += owner_findings
+    approval, match = _trigger_approval_finding(label, row, tags, observed_owner, approved)
+    findings.append(approval)
+    key = (str(row["function_schema"]), str(row["function_name"]))
+    identity = _function_identity_finding(label, row, function_details.get(key))
+    if identity is not None:
+        findings.append(identity)
+    findings += _function_findings(
+        s,
+        f"{label} function {key[0]}.{key[1]}",
+        function_details.get(key),
+        executors.get(key),
+        ctx,
+        schema_privileges,
+        match.function if match is not None else None,
+        pinned_search_path,
+    )
+    return findings
+
+
+def evaluate_event_triggers(
+    rows: QueryResult,
+    server_version_num: object,
+    schema_privileges: QueryResult | None,
+    function_details: Mapping[tuple[str, str], QueryResult] | None = None,
+    executors: Mapping[tuple[str, str], QueryResult] | None = None,
+    roles: RoleContext = NO_ROLE_CONTEXT,
+    validated: ValidatedPolicy = NOT_CONFIGURED,
+    pinned_search_path: str | None = BOOTSTRAP_PINNED_SEARCH_PATH,
+) -> list[Finding]:
+    """Every event trigger: completeness, firing scope, owner authority, function, approval.
+
+    Approvals and the R7 facts come only from ``validated`` (``approval_records.validated_policy``);
+    the default is "nothing configured", so omitting it can never grant approval (N2).
+    """
+    s = EVENT_TRIGGER_SECTION
+    approved, facts = validated.triggers, validated.facts
+    major = server_major(server_version_num)
+    if major is None:
+        return [
+            Finding(
+                s,
+                "server version",
+                "UNKNOWN",
+                "server_version_num unavailable or unparseable; event triggers not evaluated",
+            )
+        ]
+    if major not in EVENT_TYPES_BY_MAJOR or major not in BOOTSTRAP_TAGS_BY_MAJOR:
+        return [
+            Finding(
+                s,
+                "server version",
+                "UNKNOWN",
+                f"event-trigger semantics of PostgreSQL {major} not reviewed",
+            )
+        ]
+    findings = [Finding(s, "server version", "OK", f"PostgreSQL {major} semantics reviewed")]
+    findings.append(
+        Finding(
+            s,
+            "Supabase event-trigger semantics",
+            "UNKNOWN" if facts is None else "INFO",
+            "not established (R7): owners, transfer rights, firing for the bootstrap role and "
+            "execution role under supautils need evidence beyond read-only inspection"
+            if facts is None
+            else f"established in DECISIONS.md ({facts.record.decisions_anchor})",
+        )
+    )
+    if isinstance(rows, Unavailable):
+        return [*findings, _unavailable(s, "pg_event_trigger", rows)]
+    names = [r.get("trigger_name") for r in rows]
+    if len(set(names)) != len(names):
+        findings.append(Finding(s, "catalog", "UNKNOWN", "duplicate trigger names returned"))
+    findings.append(Finding(s, "event triggers", "INFO", f"{len(rows)} found"))
+    for row in rows:
+        findings += _trigger_findings(
+            row,
+            major,
+            schema_privileges,
+            function_details or {},
+            executors or {},
+            roles,
+            approved,
+            facts is not None,
+            pinned_search_path,
+        )
+    for missing in sorted({a.name for a in approved} - {str(n) for n in names}):
+        findings.append(Finding(s, f"trigger {missing}", "ATTENTION", "approved but not found"))
+    return findings
+
+
+def _attachment_finding(trigger_rows: QueryResult) -> Finding:
+    s, name = RLS_AUTO_ENABLE_SECTION, "public.rls_auto_enable: event triggers using it"
+    if isinstance(trigger_rows, Unavailable):
+        return _unavailable(s, name, trigger_rows)
+    if any(
+        r.get("function_schema") is None or r.get("function_name") is None for r in trigger_rows
+    ):
+        return Finding(s, name, "UNKNOWN", "some trigger functions are not visible")
+    users = sorted(
+        str(r.get("trigger_name"))
+        for r in trigger_rows
+        if (r.get("function_schema"), r.get("function_name")) == RLS_AUTO_ENABLE
+    )
+    return Finding(s, name, "INFO", ", ".join(users) if users else "none")
+
+
+def _dependency_findings(dependencies: QueryResult) -> list[Finding]:
+    s, name = RLS_AUTO_ENABLE_SECTION, "public.rls_auto_enable: pg_depend"
+    if isinstance(dependencies, Unavailable):
+        return [_unavailable(s, name, dependencies)]
+    if not dependencies:
+        return [Finding(s, name, "INFO", "no dependencies recorded")]
+    findings: list[Finding] = []
+    for r in dependencies:
+        ref, deptype = r.get("referenced_object"), r.get("deptype")
+        if not isinstance(ref, str) or not isinstance(deptype, str):
+            findings.append(Finding(s, name, "UNKNOWN", "dependency not describable"))
+            continue
+        label = _PG_DEPEND_TYPES.get(deptype, f"deptype {deptype}")
+        findings.append(Finding(s, name, "INFO", f"{ref} ({label})"))
+    return findings
+
+
+def _rls_specific_findings(details: QueryResult | None) -> list[Finding]:
+    s, subject = RLS_AUTO_ENABLE_SECTION, "public.rls_auto_enable"
+    if details is None or isinstance(details, Unavailable) or len(details) != 1:
+        return []
+    row = details[0]
+    if _function_metadata_problem(row) is not None or row["kind"] != "f":
+        return []
+    findings = []
+    if row["return_type"] not in EXPECTED_RLS_AUTO_ENABLE_RETURN_TYPES:
+        findings.append(Finding(s, f"{subject}: return type", "UNKNOWN", "unexpected return type"))
+    mentioned = [label for flag, label in _FUNCTION_KEYWORDS if row[flag]]
+    findings.append(
+        Finding(
+            s,
+            f"{subject}: body references (keyword scan; not recorded in pg_depend)",
+            "INFO",
+            ", ".join(mentioned) if mentioned else "none of the scanned keywords",
+        )
+    )
+    return findings
+
+
+def evaluate_rls_auto_enable(
+    details: QueryResult | None,
+    dependencies: QueryResult,
+    trigger_rows: QueryResult,
+    schema_privileges: QueryResult | None,
+    *,
+    server_version_num: object,
+    executors: QueryResult | None = None,
+    roles: RoleContext = NO_ROLE_CONTEXT,
+    validated: ValidatedPolicy = NOT_CONFIGURED,
+    pinned_search_path: str | None = BOOTSTRAP_PINNED_SEARCH_PATH,
+) -> list[Finding]:
+    """``public.rls_auto_enable``: identity, fingerprint, owner, EXECUTE, approval, deps."""
+    s, subject = RLS_AUTO_ENABLE_SECTION, "public.rls_auto_enable"
+    limits = Finding(s, "assurance limits", "INFO", FINGERPRINT_LIMITS)
+    major = server_major(server_version_num)
+    if major is None or major not in ROLE_SEMANTICS_REVIEWED_MAJORS:
+        reason = (
+            "server_version_num unavailable or unparseable"
+            if major is None
+            else f"PostgreSQL {major} not reviewed"
+        )
+        return [Finding(s, "server version", "UNKNOWN", reason), limits]
+    findings = _function_findings(
+        s,
+        subject,
+        details,
+        executors,
+        roles,
+        schema_privileges,
+        validated.function,
+        pinned_search_path,
+    )
+    findings += _rls_specific_findings(details)
+    findings.append(_attachment_finding(trigger_rows))
+    findings += _dependency_findings(dependencies)
+    findings.append(limits)
+    return findings
+
+
+def evaluate_approval_records(validated: ValidatedPolicy) -> list[Finding]:
+    """M3: approvals and the R7 facts record count only when backed by valid records."""
+    s = APPROVAL_RECORDS_SECTION
+    if not validated.configured:
+        return [Finding(s, "records", "INFO", "no approval or Supabase facts record configured")]
+    if validated.problems:
+        return [Finding(s, "records", "UNKNOWN", problem) for problem in validated.problems]
+    return [Finding(s, "records", "OK", "every configured approval has a valid record")]
+
+
+def ddl_hooks_summary(findings: Sequence[Finding]) -> Finding:
+    """BLOCKED unless all three sections are present and every result in them is OK or INFO."""
+    sections = (
+        EVENT_TRIGGER_SECTION,
+        RLS_AUTO_ENABLE_SECTION,
+        HOOK_ROLES_SECTION,
+        APPROVAL_RECORDS_SECTION,
+    )
+    relevant = [f for f in findings if f.section in sections]
+    attention = sum(1 for f in relevant if f.status == "ATTENTION")
+    unknown = sum(1 for f in relevant if f.status == "UNKNOWN")
+    complete = {f.section for f in relevant} == set(sections)
+    if attention or unknown or not complete:
+        return Finding(
+            DDL_HOOKS_SECTION,
+            "bootstrap DDL hooks",
+            "ATTENTION" if attention else "UNKNOWN",
+            f"BLOCKED: {attention} attention and {unknown} unknown item(s); bootstrap apply needs "
+            "reviewed approvals and a clean re-check",
+        )
+    return Finding(
+        DDL_HOOKS_SECTION,
+        "bootstrap DDL hooks",
+        "OK",
+        "every event trigger, hook function and owner role matches reviewed approvals "
+        "(definition text and role authority only; see assurance limits)",
+    )
 
 
 def exit_status(findings: Sequence[Finding]) -> int:
