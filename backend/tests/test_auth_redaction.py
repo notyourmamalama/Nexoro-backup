@@ -248,6 +248,11 @@ def test_install_is_idempotent_and_filters_existing_handlers_once() -> None:
 
 
 def test_uninstall_restores_the_original_factory() -> None:
+    # Integration: ``create_app()`` now installs redaction globally (it is idempotent), so another
+    # test module may have left the redacting factory in place. Remember that state to restore it,
+    # then start from the plain factory; the assertions are unchanged.
+    before = logging.getLogRecordFactory()
+    uninstall_redaction(("auth_test.install",))
     original = logging.getLogRecordFactory()
     try:
         install_redaction(("auth_test.install",))
@@ -255,7 +260,7 @@ def test_uninstall_restores_the_original_factory() -> None:
         uninstall_redaction(("auth_test.install",))
         assert logging.getLogRecordFactory() is original
     finally:
-        logging.setLogRecordFactory(original)
+        logging.setLogRecordFactory(before)
 
 
 def test_default_loggers_include_the_root_and_uvicorn() -> None:

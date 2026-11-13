@@ -9,7 +9,6 @@ The provider functions below fail closed: an app with no configured directories 
 Tests (and, at integration, the real wiring) replace them through ``app.dependency_overrides``.
 """
 
-import re
 from collections.abc import Mapping
 from typing import Annotated
 from uuid import UUID
@@ -17,6 +16,7 @@ from uuid import UUID
 from fastapi import Depends, Request, Response
 from fastapi import Path as PathParam
 
+from app.core.security.authentication import authenticate, bearer_token_from_header
 from app.core.security.contracts import (
     AdminPrincipal,
     AuditEvent,
@@ -39,10 +39,6 @@ from app.core.security.contracts import (
 from app.policy import ROLE_PERMISSIONS, is_permitted
 
 # ---------------------------------------------------------------- fail-closed default providers
-
-_MAX_TOKEN_LENGTH = 8192
-# RFC 6750 b64token: letters, digits and - . _ ~ + / with optional trailing "=".
-_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9\-._~+/]+=*")
 
 
 class _UnconfiguredTokenVerifier:
@@ -109,15 +105,9 @@ def bearer_token(request: Request) -> str:
     values = request.headers.getlist("authorization")
     if not values or not "".join(values).strip():
         raise AuthenticationError(AuthFailure.MISSING)
-    if len(values) != 1:
+    if len(values) != 1:  # several Authorization headers are never accepted, even identical ones
         raise AuthenticationError(AuthFailure.MALFORMED)
-    parts = values[0].split()
-    if len(parts) != 2 or parts[0].lower() != "bearer":
-        raise AuthenticationError(AuthFailure.MALFORMED)
-    token = parts[1]
-    if len(token) > _MAX_TOKEN_LENGTH or _TOKEN_PATTERN.fullmatch(token) is None:
-        raise AuthenticationError(AuthFailure.MALFORMED)
-    return token
+    return bearer_token_from_header(values[0])  # the one canonical header parser
 
 
 def current_user(
@@ -125,12 +115,12 @@ def current_user(
     verifier: Annotated[TokenVerifier, Depends(get_token_verifier)],
     users: Annotated[UserDirectory, Depends(get_user_directory)],
 ) -> AuthenticatedUser:
-    """An authenticated, active user. Admin status comes from the stored user record only."""
-    verified = verifier.verify(token)
-    record = users.get_active(verified.subject)
-    if record is None or not record.is_active or record.user_id != verified.subject:
-        raise AuthenticationError(AuthFailure.USER_INVALID)
-    return AuthenticatedUser(user_id=record.user_id, is_platform_admin=record.is_platform_admin)
+    """An authenticated, active user. Admin status comes from the stored user record only.
+
+    Delegates to the one canonical authentication step (``authenticate``): the token is verified,
+    then the user is asked of the directory on every request. Nothing is duplicated here.
+    """
+    return authenticate(token, verifier, users)
 
 
 # ---------------------------------------------------------------- authorization

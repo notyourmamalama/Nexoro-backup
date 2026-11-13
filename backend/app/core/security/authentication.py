@@ -8,6 +8,9 @@ memberships or platform-admin status: those come from the ``UserRecord`` only.
 All functions are synchronous.
 """
 
+import re
+
+from app.core.security.claims import MAX_TOKEN_LENGTH
 from app.core.security.contracts import (
     AuthenticatedUser,
     AuthenticationError,
@@ -17,13 +20,19 @@ from app.core.security.contracts import (
 )
 
 _SCHEME = "bearer"
+# RFC 6750 b64token: letters, digits and - . _ ~ + / with optional trailing "=". (Integration:
+# this rule and the length limit come from the RBAC branch's parser, so there is one canonical
+# header parser.)
+_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9\-._~+/]+=*")
 
 
 def bearer_token_from_header(authorization: str | None) -> str:
     """Return the token of an ``Authorization: Bearer <token>`` header value.
 
-    Absent, blank or scheme-only headers are ``MISSING``. A different scheme, extra parts or odd
-    whitespace are ``MALFORMED``. The token itself is never checked here.
+    Absent, blank or scheme-only headers are ``MISSING``. A different scheme, extra parts, odd
+    whitespace, a token longer than ``MAX_TOKEN_LENGTH`` or one with characters outside the RFC 6750
+    token set are ``MALFORMED``. The token's content is never inspected beyond that. Several
+    ``Authorization`` headers are the HTTP layer's concern (it receives one string here).
     """
     if authorization is None or not authorization.strip():
         raise AuthenticationError(AuthFailure.MISSING)
@@ -34,6 +43,8 @@ def bearer_token_from_header(authorization: str | None) -> str:
         raise AuthenticationError(AuthFailure.MALFORMED)
     token = parts[1]
     if any(ch.isspace() for ch in token):  # tabs, newlines, other whitespace
+        raise AuthenticationError(AuthFailure.MALFORMED)
+    if len(token) > MAX_TOKEN_LENGTH or _TOKEN_PATTERN.fullmatch(token) is None:
         raise AuthenticationError(AuthFailure.MALFORMED)
     return token
 

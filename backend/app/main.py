@@ -11,6 +11,7 @@ from app.api.admin import router as admin_router
 from app.api.auth_errors import register_auth_error_handlers
 from app.api.client import router as client_router
 from app.core.config import Settings, get_settings
+from app.core.security.redaction import install_redaction
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -36,8 +37,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["Authorization", "Content-Type"],
     )
 
-    # Worker A's install_redaction() call goes here at integration (log redaction). Not on this
-    # branch: the function does not exist yet.
+    # Log redaction (SEC-C4): after the handlers exist (``basicConfig`` above), so tokens, cookies
+    # and Authorization values never reach a log line. Idempotent.
+    install_redaction()
     register_auth_error_handlers(app)
 
     app.include_router(health.router)

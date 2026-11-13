@@ -94,13 +94,17 @@ def test_unusual_authorization_values_are_not_echoed(world: World) -> None:
         assert marker not in str(dict(response.headers))
 
 
-def test_tab_separated_bearer_scheme_is_accepted_once(world: World) -> None:
-    """Documented behaviour: any whitespace run separates scheme and token; still one token only."""
+def test_tab_separated_bearer_scheme_is_rejected(world: World) -> None:
+    """Integration resolution (was: "accepted once"). Worker B's own parser tolerated a whitespace
+    run between scheme and token. The canonical parser (Worker A's, now the only one) accepts
+    exactly one space, so a tab-separated header is a 401 before the verifier is asked. This is
+    stricter and still the frozen 401; no authorization decision depends on it."""
     token = world.tokens["owner_a"]
-    ok = world.client.get(ME, headers={"Authorization": f"Bearer\t{token}"})
-    assert ok.status_code == 200
-    two = world.client.get(ME, headers={"Authorization": f"Bearer\t{token}\t{token}"})
-    assert two.status_code == 401
+    for header in (f"Bearer\t{token}", f"Bearer\t{token}\t{token}"):
+        response = world.client.get(ME, headers={"Authorization": header})
+        assert response.status_code == 401
+        assert response.json() == {"detail": "Not authenticated"}
+    assert world.verifier.calls == 0
 
 
 def test_token_in_query_or_cookie_is_not_accepted(world: World) -> None:
