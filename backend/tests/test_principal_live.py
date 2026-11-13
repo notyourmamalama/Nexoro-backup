@@ -110,45 +110,67 @@ def _run(conn: psycopg.Connection[Any], statements: list[Any]) -> None:
         conn.execute(statement.sql, params)
 
 
-@pytest.fixture(scope="module")
-def cluster() -> Iterator[None]:
-    _require_loopback()
+def _drop_everything() -> None:
     with psycopg.connect(_url(), autocommit=True) as admin:
-        assert admin.execute("SELECT current_setting('is_superuser')").fetchone() == ("on",)
         admin.execute(
             psql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(psql.Identifier(DB))
         )
         for role in (*ALL_NEXORO_ROLES, *EXTRA_ROLES):
             admin.execute(psql.SQL("DROP ROLE IF EXISTS {}").format(psql.Identifier(role)))
+
+
+def _provision(
+    *, extensions: str = "grant-option", event_sql: str = "", upgrade: bool = True
+) -> psycopg.Error | None:
+    """Rebuild the throwaway database: roles, pgcrypto, optional event triggers, the amended
+    bootstrap, then the DS-1 upgrade. Returns the database error the upgrade raised, if any.
+
+    ``extensions`` models who may use pgcrypto (DECISIONS V11; Supabase's ACLs are undocumented):
+    ``grant-option``: nobody but ``postgres``, which may pass it on;
+    ``public``: the schema and function are open to PUBLIC, ``postgres`` has no grant option;
+    ``none``: only ``postgres`` holds it, WITHOUT grant option (a GRANT by it only warns).
+    """
+    _require_loopback()
+    _drop_everything()
+    with psycopg.connect(_url(), autocommit=True) as admin:
+        assert admin.execute("SELECT current_setting('is_superuser')").fetchone() == ("on",)
         for role in ("anon", "authenticated", "service_role", "nobody_role"):
             admin.execute(psql.SQL("CREATE ROLE {} NOLOGIN").format(psql.Identifier(role)))
         # Supabase's ``postgres``: not a superuser, may create roles and databases, bypasses RLS.
         admin.execute("CREATE ROLE postgres LOGIN CREATEROLE CREATEDB BYPASSRLS NOSUPERUSER")
         admin.execute(psql.SQL("CREATE DATABASE {} OWNER postgres").format(psql.Identifier(DB)))
     with psycopg.connect(_url(database=DB), autocommit=True) as boot:
-        # pgcrypto in ``extensions``, executable by nobody but ``postgres`` (the strict case), and
-        # ``postgres`` may pass that on. This is the ASSUMPTION behind V11, modelled here.
         boot.execute("CREATE SCHEMA extensions")
         boot.execute("CREATE EXTENSION pgcrypto SCHEMA extensions")
-        boot.execute("REVOKE EXECUTE ON FUNCTION extensions.hmac(bytea, bytea, text) FROM PUBLIC")
-        boot.execute("GRANT USAGE ON SCHEMA extensions TO postgres WITH GRANT OPTION")
-        boot.execute(
-            "GRANT EXECUTE ON FUNCTION extensions.hmac(bytea, bytea, text) TO postgres "
-            "WITH GRANT OPTION"
-        )
+        hmac = "FUNCTION extensions.hmac(bytea, bytea, text)"
+        if extensions == "public":
+            boot.execute("GRANT USAGE ON SCHEMA extensions TO PUBLIC")
+        else:
+            boot.execute(f"REVOKE EXECUTE ON {hmac} FROM PUBLIC")
+            option = " WITH GRANT OPTION" if extensions == "grant-option" else ""
+            boot.execute(f"GRANT USAGE ON SCHEMA extensions TO postgres{option}")
+            boot.execute(f"GRANT EXECUTE ON {hmac} TO postgres{option}")
+        if event_sql:
+            boot.execute(event_sql)
     with psycopg.connect(_url("postgres", DB)) as migrator:  # one transaction: bootstrap
         config = bootstrap_config_from_mapping({"NEXORO_APP_CONNECTION_LIMIT": "7"})
         _run(migrator, render_bootstrap(config, RENDER_PLACEHOLDER_VERIFIER))
-    with psycopg.connect(_url("postgres", DB)) as migrator:  # one transaction: DS-1 upgrade
-        _run(migrator, upgrade_statements())
+    if not upgrade:
+        return None
+    try:
+        with psycopg.connect(_url("postgres", DB)) as migrator:  # one transaction: DS-1 upgrade
+            _run(migrator, upgrade_statements())
+    except psycopg.Error as error:
+        return error
+    return None
+
+
+@pytest.fixture(scope="module")
+def cluster() -> Iterator[None]:
+    assert _provision() is None
     seed()
     yield
-    with psycopg.connect(_url(), autocommit=True) as admin:
-        admin.execute(
-            psql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(psql.Identifier(DB))
-        )
-        for role in (*ALL_NEXORO_ROLES, *EXTRA_ROLES):
-            admin.execute(psql.SQL("DROP ROLE IF EXISTS {}").format(psql.Identifier(role)))
+    _drop_everything()
 
 
 def seed() -> None:
@@ -757,3 +779,116 @@ def test_zz_rollback_refuses_while_data_exists_then_reverses_and_reapplies(clust
         assert PostgresUserDirectory(engine, signer()).get_active(A) is not None
     finally:
         engine.dispose()
+
+
+# ------------------------------------------------------------------------------ Supabase scenarios
+# Everything below REBUILDS the database (so it runs after the tests above) and MODELS what Supabase
+# may look like. A pass here is evidence about the migration's behavior under that model, not
+# evidence about Supabase. The real facts are the UNKNOWN rows of DS1_SUPABASE_COMPATIBILITY.md.
+
+DOCUMENTED_RLS_AUTO_ENABLE = """
+CREATE FUNCTION public.rls_auto_enable() RETURNS event_trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
+DECLARE cmd record;
+BEGIN
+  FOR cmd IN SELECT * FROM pg_event_trigger_ddl_commands()
+    WHERE command_tag IN ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO')
+      AND object_type IN ('table', 'partitioned table')
+  LOOP
+    IF cmd.schema_name IN ('public') THEN
+      EXECUTE format('alter table if exists %s enable row level security', cmd.object_identity);
+    ELSE
+      RAISE LOG 'rls_auto_enable: skip %', cmd.object_identity;
+    END IF;
+  END LOOP;
+END $fn$;
+ALTER FUNCTION public.rls_auto_enable() OWNER TO postgres;
+CREATE EVENT TRIGGER ensure_rls ON ddl_command_end
+  WHEN TAG IN ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO')
+  EXECUTE FUNCTION public.rls_auto_enable();
+"""
+
+EVERY_SCHEMA_RLS_AUTO_ENABLE = DOCUMENTED_RLS_AUTO_ENABLE.replace(
+    "IF cmd.schema_name IN ('public') THEN", "IF cmd.schema_name NOT IN ('pg_catalog') THEN"
+)
+
+WATCH_TRIGGERS = """
+CREATE FUNCTION extensions.watch_ddl() RETURNS event_trigger LANGUAGE plpgsql
+SET search_path = '' AS $fn$
+DECLARE cmd record;
+BEGIN
+  FOR cmd IN SELECT * FROM pg_catalog.pg_event_trigger_ddl_commands() LOOP PERFORM 1; END LOOP;
+END $fn$;
+CREATE FUNCTION extensions.watch_drop() RETURNS event_trigger LANGUAGE plpgsql
+SET search_path = '' AS $fn$
+DECLARE obj record;
+BEGIN
+  FOR obj IN SELECT * FROM pg_catalog.pg_event_trigger_dropped_objects() LOOP PERFORM 1; END LOOP;
+END $fn$;
+CREATE EVENT TRIGGER pgrst_ddl_watch ON ddl_command_end EXECUTE FUNCTION extensions.watch_ddl();
+CREATE EVENT TRIGGER pgrst_drop_watch ON sql_drop EXECUTE FUNCTION extensions.watch_drop();
+"""
+
+
+def _designed(error: psycopg.Error | None) -> None:
+    assert error is None, error
+    with psycopg.connect(_url(database=DB)) as probe:
+        assert _objects(probe) == {"tables": 4, "functions": 4, "policies": 3}
+        for table in ("nexoro.users", "nexoro.tenants", "nexoro.memberships"):
+            assert probe.execute(
+                "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid = %s::regclass",
+                (table,),
+            ).fetchone() == (True, True)
+
+
+def test_zz_pgcrypto_open_to_public_without_grant_option_still_works(cluster: None) -> None:
+    """V11, case 2: the GRANT only warns, yet access exists through PUBLIC, and the check passes."""
+    _designed(_provision(extensions="public"))
+
+
+def test_zz_pgcrypto_without_any_way_to_pass_it_on_fails_closed_and_clearly(cluster: None) -> None:
+    """V11, case 3: ``postgres`` holds hmac but cannot grant it. PostgreSQL only WARNS and carries
+    on; the effective-privilege check turns that into a clear failure and rolls everything back."""
+    error = _provision(extensions="none")
+    assert isinstance(error, psycopg.errors.RaiseException)
+    assert "cannot use pgcrypto hmac" in (error.diag.message_primary or "")
+    with psycopg.connect(_url(database=DB)) as probe:
+        assert _objects(probe) == {"tables": 0, "functions": 0, "policies": 0}
+
+
+def test_zz_the_documented_rls_auto_enable_example_does_not_disturb_the_migration(
+    cluster: None,
+) -> None:
+    """V14 under the DOCUMENTED form of the trigger (public schema only, ENABLE only)."""
+    _designed(_provision(event_sql=DOCUMENTED_RLS_AUTO_ENABLE))
+    with psycopg.connect(_url("postgres", DB)) as postgres:  # the trigger itself is live
+        postgres.execute("CREATE TABLE public.canary (id int)")
+        assert postgres.execute(
+            "SELECT relrowsecurity FROM pg_class WHERE oid = 'public.canary'::regclass"
+        ).fetchone() == (True,)
+
+
+def test_zz_a_trigger_acting_on_every_schema_would_abort_the_migration_but_leave_nothing(
+    cluster: None,
+) -> None:
+    """V14, the risk: if the real ``rls_auto_enable`` also acts on non-public schemas, it runs as
+    ``postgres``, which does not inherit ``nexoro_owner``, so its ALTER TABLE fails and aborts the
+    CREATE TABLE. The migration then fails closed with nothing left behind. This models the risk;
+    the real function body is the open question (compatibility row 8)."""
+    error = _provision(event_sql=EVERY_SCHEMA_RLS_AUTO_ENABLE)
+    assert isinstance(error, psycopg.errors.InsufficientPrivilege)
+    assert "must be owner" in (error.diag.message_primary or "")
+    with psycopg.connect(_url(database=DB)) as probe:
+        assert _objects(probe) == {"tables": 0, "functions": 0, "policies": 0}
+
+
+def test_zz_all_command_watch_triggers_do_not_block_the_upgrade_or_the_rollback(
+    cluster: None,
+) -> None:
+    """V14/V15 model of ``pgrst_ddl_watch`` (every ddl_command_end) and ``pgrst_drop_watch``
+    (every sql_drop) with ``search_path = ''``: the upgrade and the rollback both run."""
+    _designed(_provision(event_sql=WATCH_TRIGGERS))
+    with psycopg.connect(_url("postgres", DB)) as migrator:  # no data, so the rollback may run
+        _run(migrator, downgrade_statements())
+    with psycopg.connect(_url(database=DB)) as probe:
+        assert _objects(probe) == {"tables": 0, "functions": 0, "policies": 0}

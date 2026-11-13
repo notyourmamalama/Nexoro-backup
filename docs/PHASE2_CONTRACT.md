@@ -87,7 +87,7 @@ database errors.
 | ID | Item | Required before |
 |---|---|---|
 | **F-INV** | Invitation and member-management workflows (invite, role change, suspend, remove), with audit events and rate limits | **Real agency onboarding** |
-| **DS-1** | Principal lookup under RLS. **Implemented** (2026-11-13): `DECISIONS.md` S3a, migration `ds1_0001`, `app.db.directories`, amended bootstrap; exercised on a local PostgreSQL 17.12. **Not verified on Supabase**: V11, V14 (event triggers) and the pooler part of V15 remain, and the amended bootstrap needs a refreshed approval before it is applied | Real-database authentication |
+| **DS-1** | Principal lookup under RLS. **Implemented** (2026-11-13): `DECISIONS.md` S3a, migration `ds1_0001`, `app.db.directories`, amended bootstrap; exercised on a local PostgreSQL 17.12; application wiring present but disabled (`create_app(directories=...)`, no approved credential or key source). **Not verified on Supabase** (`docs/DS1_SUPABASE_COMPATIBILITY.md`; approval request `docs/DS1_BOOTSTRAP_APPROVAL.md`): V11, V14 (event triggers) and the pooler part of V15 remain, and the amended bootstrap needs a refreshed approval before it is applied | Real-database authentication |
 | **DS-1b** | `users` active field; membership statuses (active, pending, suspended, revoked) | Stage 1.3 table design |
 | **DS-5** | The Python signed-context signer stays in Stage 1.4 | Stage 1.4 |
 | **DS-7b** | Browser-direct bearer versus server-side attachment of the token | Frontend work |

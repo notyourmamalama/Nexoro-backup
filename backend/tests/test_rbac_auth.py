@@ -2,9 +2,11 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from httpx import Response
 
@@ -203,9 +205,12 @@ def test_unconfigured_default_providers_are_closed() -> None:
 
     with pytest.raises(AuthenticationError):
         deps.get_token_verifier().verify("x")
-    assert deps.get_user_directory().get_active(uuid4()) is None
-    assert deps.get_membership_directory().resolve(uuid4(), uuid4()) is None
-    assert deps.get_membership_directory().list_active(uuid4()) == ()
+    # DS-1: the directory providers read ``request.app.state.directories``. With none installed
+    # (the default) they are the fail-closed ones.
+    request = cast(Request, SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace())))
+    assert deps.get_user_directory(request).get_active(uuid4()) is None
+    assert deps.get_membership_directory(request).resolve(uuid4(), uuid4()) is None
+    assert deps.get_membership_directory(request).list_active(uuid4()) == ()
     event = AuditEvent(
         action="x",
         actor_type="system",

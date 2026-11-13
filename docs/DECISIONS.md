@@ -238,6 +238,23 @@ binding, `txid`, revoked keys, `kind`, expiry, an open policy) each made the liv
 the SQL behaves as designed on PostgreSQL. It does NOT prove it on Supabase: see V11, V14 and the pooler
 part of V15.
 
+**Supabase compatibility, 2026-11-13** (documentation and Phase 1's own recorded facts; nothing was read
+from a project): assessed row by row in `docs/DS1_SUPABASE_COMPATIBILITY.md`. PASS: server version 17,
+`postgres` can create roles, pgcrypto in `extensions`, RLS and `SECURITY DEFINER` semantics, session
+pooler, custom role through the pooler. **FAIL as configured: the transaction pooler (6543)**, because
+psycopg prepares statements server-side (`build_directories` refuses that port). **UNKNOWN:**
+`createrole_self_grant`, supautils restrictions, the ACL of `extensions.hmac` (the migration now verifies
+the effective privilege and fails closed), the body of `public.rls_auto_enable` and the six
+`supabase_admin` event triggers (R7), role-level settings through the pooler. The approval request for the
+bootstrap change is `docs/DS1_BOOTSTRAP_APPROVAL.md`. `txid_current()` is deprecated upstream (still
+supported in 17 and 18); moving to `pg_current_xact_id()` is recommended at the next S3 revision.
+
+**Application wiring.** `create_app(directories=...)` is the only way real directories reach the app; the
+default installs none (every request is refused), production accepts only the PostgreSQL-backed ones, and
+`load_context_key` reads the signing key only from a mapping its caller passes. **Left disabled, by
+decision:** there is no approved production source for the `nexoro_app` credentials (the only loader reads
+the dev or test env file behind the Part C guard) and no key-loading script for `nexoro_sec.context_keys`.
+
 **Residual risks and limits.**
 - Anyone who can run SQL as `nexoro_app` AND holds a valid signed context can look up that one user.
   Without the key they can look up nobody.

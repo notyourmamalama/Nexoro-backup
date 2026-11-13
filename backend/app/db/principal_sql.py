@@ -200,6 +200,19 @@ BEGIN
 END
 $do$"""
 
+# A GRANT by a role that holds a privilege WITHOUT grant option only raises a WARNING ("no
+# privileges were granted") and carries on. Checking the EFFECTIVE privilege afterwards turns that
+# silent case into a clear failure, whether the access comes from the grant or from PUBLIC.
+_HMAC_ACCESS_CHECK = f"""DO $do$
+BEGIN
+  IF NOT pg_catalog.has_schema_privilege('{SEC_OWNER_ROLE}', '{EXTENSIONS_SCHEMA}', 'USAGE')
+     OR NOT pg_catalog.has_function_privilege(
+          '{SEC_OWNER_ROLE}', '{HMAC_SIGNATURE}', 'EXECUTE') THEN
+    RAISE EXCEPTION 'DS-1 prerequisite: {SEC_OWNER_ROLE} cannot use pgcrypto hmac';
+  END IF;
+END
+$do$"""
+
 _NO_DATA_IDENTITY = f"""DO $do$
 BEGIN
   IF EXISTS (SELECT 1 FROM {_USERS}) OR EXISTS (SELECT 1 FROM {_TENANTS})
@@ -242,6 +255,7 @@ def upgrade_statements() -> list[Statement]:
             f"{SEC_OWNER_ROLE} may use pgcrypto hmac (function)",
             f"GRANT EXECUTE ON FUNCTION {HMAC_SIGNATURE} TO {SEC_OWNER_ROLE}",
         ),
+        _s("verify the effective pgcrypto access", _HMAC_ACCESS_CHECK),
     ]
     out += _as(
         SEC_OWNER_ROLE,

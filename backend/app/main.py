@@ -12,14 +12,25 @@ from app.api.auth_errors import register_auth_error_handlers
 from app.api.client import router as client_router
 from app.core.config import Settings, get_settings
 from app.core.security.redaction import install_redaction
+from app.db.wiring import Directories, require_postgres_backed
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
-    """Build the API application. Tests pass explicit ``Settings``."""
+def create_app(
+    settings: Settings | None = None, *, directories: Directories | None = None
+) -> FastAPI:
+    """Build the API application. Tests pass explicit ``Settings``.
+
+    ``directories`` is the ONLY way real user and membership directories reach the app (DS-1). The
+    default, and the module-level ``app`` below, install none, so every request is refused until a
+    composition root that holds approved database credentials and a signing key passes them in.
+    In production only the PostgreSQL-backed directories are accepted.
+    """
     settings = settings or get_settings()
     logging.basicConfig(level=settings.log_level)
 
     is_production = settings.environment == "production"
+    if directories is not None and is_production:
+        require_postgres_backed(directories)
     app = FastAPI(
         title="Nexoro API",
         version=__version__,
@@ -29,6 +40,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url=None if is_production else "/openapi.json",
     )
 
+    app.state.directories = directories
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

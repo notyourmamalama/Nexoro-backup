@@ -135,6 +135,23 @@ def test_the_pgcrypto_grants_and_the_prerequisite_check_run_before_any_role_swit
     assert any("GRANT EXECUTE ON FUNCTION extensions.hmac(bytea, bytea, text)" in s for s in before)
 
 
+def test_the_effective_pgcrypto_access_is_checked_after_the_grants() -> None:
+    """A GRANT without grant option only warns (no error). Supabase's ACLs on ``extensions`` are
+    not documented, so the migration verifies the privilege it actually ends up with."""
+    grant = next(
+        i for i, s in enumerate(UP_SQL) if s.startswith("GRANT EXECUTE ON FUNCTION extensions")
+    )
+    check = next(i for i, s in enumerate(UP_SQL) if "cannot use pgcrypto hmac" in s)
+    first_switch = next(i for i, s in enumerate(UP_SQL) if s.startswith("SET LOCAL ROLE"))
+    assert grant < check < first_switch
+    flat = " ".join(UP_SQL[check].split())  # the SQL wraps lines; compare without the wrapping
+    assert (
+        "has_function_privilege( 'nexoro_sec_owner', 'extensions.hmac(bytea, bytea, text)', "
+        "'EXECUTE')" in flat
+    )
+    assert "has_schema_privilege('nexoro_sec_owner', 'extensions', 'USAGE')" in flat
+
+
 def test_every_role_switch_is_undone() -> None:
     depth = 0
     for sql in UP_SQL + DOWN_SQL:

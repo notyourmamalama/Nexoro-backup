@@ -80,12 +80,17 @@ def get_token_verifier() -> TokenVerifier:
     return _configured_token_verifier() or _UnconfiguredTokenVerifier()
 
 
-def get_user_directory() -> UserDirectory:
-    return _UnconfiguredUserDirectory()
+def get_user_directory(request: Request) -> UserDirectory:
+    """The directories ``create_app(directories=...)`` installed, else the fail-closed one.
+
+    There is no other source and no fallback to a fake: with nothing installed, no user exists."""
+    installed = getattr(request.app.state, "directories", None)
+    return installed.users if installed is not None else _UnconfiguredUserDirectory()
 
 
-def get_membership_directory() -> MembershipDirectory:
-    return _UnconfiguredMembershipDirectory()
+def get_membership_directory(request: Request) -> MembershipDirectory:
+    installed = getattr(request.app.state, "directories", None)
+    return installed.memberships if installed is not None else _UnconfiguredMembershipDirectory()
 
 
 def get_audit_sink() -> AuditSink:
