@@ -36,7 +36,7 @@ from pathlib import Path
 
 from sqlalchemy.engine import Connection
 
-from app.core.env_files import BACKEND_DIR, EnvFileMissingError, read_env_file
+from app.core.env_files import BACKEND_DIR, EnvFileMissingError, env_file_path, read_env_file
 from app.db.bootstrap import (
     BootstrapError,
     EngineFactory,
@@ -145,6 +145,15 @@ def render() -> list[str]:
 
 
 def _authorized_settings(confirm_ref: str | None, backend_dir: Path) -> DatabaseSettings:
+    # Fail closed: the Part C guard compares the test project ref with the dev ref ONLY if
+    # ``backend/.env`` exists, and silently skips the comparison otherwise. A mutating runner must
+    # never run with that check switched off, so the dev file has to be present (its content is
+    # compared by the guard, never printed here).
+    if not env_file_path("dev", backend_dir).is_file():
+        raise TestIsolationError(
+            "Refusing: backend/.env is missing, so the test project cannot be proven different "
+            "from the dev project"
+        )
     settings = database_settings_from_mapping(read_env_file("test", backend_dir))
     authorize(
         "test",

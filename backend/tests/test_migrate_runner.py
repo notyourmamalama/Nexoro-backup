@@ -183,6 +183,22 @@ def test_a_missing_test_file_is_refused_and_never_falls_back_to_the_dev_file(
     assert type(raised.value).__name__ in {"TestIsolationError", "EnvFileMissingError"}
 
 
+def test_an_absent_dev_file_is_refused_so_the_collision_check_cannot_be_skipped(
+    backend_dir: Path,
+) -> None:
+    """Regression (hardening): the Part C guard skips the dev-versus-test comparison when
+    ``backend/.env`` does not exist. The runner must refuse instead, before reading the test file,
+    for both mutating commands, with a message that carries no configuration value."""
+    (backend_dir / ".env").unlink()
+    assert (backend_dir / ".env.test").is_file()  # the test file alone is not enough
+    for run in (apply, rollback):
+        with pytest.raises(TestIsolationError, match=r"backend/\.env is missing") as raised:
+            run(confirm_ref=TEST_REF, backend_dir=backend_dir, engine_factory=_never_built)
+        assert TEST_REF not in str(raised.value) and DEV_REF not in str(raised.value)
+    # The dry run needs no env file at all and is unaffected.
+    assert render()
+
+
 def test_a_test_ref_equal_to_the_dev_ref_is_refused(backend_dir: Path) -> None:
     write_env(backend_dir / ".env", mapping(ENVIRONMENT="development"))  # same ref as test
     with pytest.raises(TestIsolationError):
