@@ -1,5 +1,6 @@
-"""Alembic is configuration only: no URL in alembic.ini, no revisions, online runs refused, offline
-SQL generation needs no credentials, and imports do not depend on the working directory.
+"""Alembic is configuration only: no URL in alembic.ini, one reviewed revision (DS-1), online runs
+refused, offline SQL generation needs no credentials, and imports do not depend on the working
+directory.
 
 Behavioural tests run real Alembic commands. Online commands are refused inside env.py before any
 settings file is read or any driver call is made; ``psycopg.connect`` and the settings loader are
@@ -42,12 +43,17 @@ def test_imports_are_anchored_to_the_ini_directory() -> None:
     assert parser.get("alembic", "prepend_sys_path") == "%(here)s"
 
 
-def test_no_migration_revisions_exist() -> None:
+def test_only_the_reviewed_ds1_revision_exists() -> None:
+    """Stage 1.1 had no revisions. DS-1 adds exactly one, reviewed in ``test_principal_sql.py``;
+    online migrations stay disabled, so it can only be rendered (``--sql``), never applied."""
     script = ScriptDirectory.from_config(_config())
-    assert script.get_heads() == []
-    assert list(script.walk_revisions()) == []
+    assert script.get_heads() == ["ds1_0001"]
+    assert [r.revision for r in script.walk_revisions()] == ["ds1_0001"]
     versions = BACKEND_DIR / "alembic" / "versions"
-    assert sorted(p.name for p in versions.iterdir()) == [".gitkeep"]
+    assert sorted(p.name for p in versions.iterdir()) == [
+        ".gitkeep",
+        "ds1_0001_principal_lookup.py",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -80,7 +86,7 @@ def test_offline_sql_generation_needs_no_credentials_or_connection() -> None:
     ):
         command.upgrade(_config(out), "head", sql=True)
     connect.assert_not_called()
-    # No revisions yet, so nothing is emitted; the point is that offline mode ran cleanly.
+    # The point is that offline mode ran cleanly, with no connection and no credentials.
     assert "postgresql://" not in out.getvalue()
 
 

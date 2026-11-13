@@ -27,6 +27,8 @@ from app.db.names import (
     ALL_NEXORO_SCHEMAS,
     APP_ROLE,
     APP_USAGE_SCHEMAS,
+    AUTH_DEFINER_ROLE,
+    AUTH_DEFINER_USAGE_SCHEMAS,
     BOOTSTRAP_ROLE,
     OWNER_ROLES,
     SCHEMA_MIGRATIONS,
@@ -175,6 +177,8 @@ def check_schemas(rows: Iterable[Row]) -> list[CheckResult]:
         allowed = {(owner, "USAGE"), (owner, "CREATE")}
         if schema in APP_USAGE_SCHEMAS:
             allowed.add((APP_ROLE, "USAGE"))
+        if schema in AUTH_DEFINER_USAGE_SCHEMAS:  # DS-1: the lookup role's two read paths
+            allowed.add((AUTH_DEFINER_ROLE, "USAGE"))
         actual = {(r["grantee"], r["privilege_type"]) for r in entries}
         unexpected = sorted(f"{g}:{p}" for g, p in actual - allowed)
         results.append(
@@ -185,6 +189,13 @@ def check_schemas(rows: Iterable[Row]) -> list[CheckResult]:
         if schema in APP_USAGE_SCHEMAS:
             results.append(
                 CheckResult(f"{APP_ROLE} has USAGE on {schema}", (APP_ROLE, "USAGE") in actual)
+            )
+        if schema in AUTH_DEFINER_USAGE_SCHEMAS:
+            results.append(
+                CheckResult(
+                    f"{AUTH_DEFINER_ROLE} has USAGE on {schema}",
+                    (AUTH_DEFINER_ROLE, "USAGE") in actual,
+                )
             )
     return results
 

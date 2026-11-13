@@ -2,8 +2,11 @@
 
 Design (approved revised Stage 1.2 plan, decisions D2, D3, D4, D6, D7):
 
-- Four roles: owner roles ``nexoro_owner``, ``nexoro_sec_owner``, ``nexoro_admin_definer``
-  (NOLOGIN, NOBYPASSRLS) and the login role ``nexoro_app`` (NOBYPASSRLS, no role membership, ever).
+- Five roles: owner roles ``nexoro_owner``, ``nexoro_sec_owner``, ``nexoro_admin_definer`` and
+  (DS-1) ``nexoro_auth_definer`` (NOLOGIN, NOBYPASSRLS) and the login role ``nexoro_app``
+  (NOBYPASSRLS, no role membership, ever). ``nexoro_auth_definer`` additionally gets USAGE on
+  ``nexoro`` and ``nexoro_sec`` (granted by their owners) so its lookup functions can read the
+  identity tables and call the principal verifier.
 - ``postgres`` may ``SET ROLE`` to the owner roles (``INHERIT FALSE, SET TRUE``); it never inherits
   their privileges implicitly.
 - Four schemas created ``AUTHORIZATION`` their owner. Schema ACLs are corrected and default
@@ -13,8 +16,8 @@ Design (approved revised Stage 1.2 plan, decisions D2, D3, D4, D6, D7):
   ON FUNCTIONS FROM PUBLIC`` / ``USAGE ON TYPES``): PostgreSQL's built-in PUBLIC defaults cannot be
   removed per schema. No statement uses ``FOR ROLE`` and no default privilege of ``postgres`` or
   any Supabase role is modified.
-- ``nexoro_app`` gets USAGE on ``nexoro``, ``nexoro_sec`` and ``nexoro_admin`` only; nothing on
-  ``nexoro_migrations`` (MIG-T1).
+- ``nexoro_app`` gets USAGE on ``nexoro``, ``nexoro_sec``, ``nexoro_admin`` and ``nexoro_auth``
+  only; nothing on ``nexoro_migrations`` (MIG-T1).
 
 Password handling (requirement R1 and the Stage 1.2a logging investigation): **no SQL text contains
 the password or its SCRAM verifier**. ``CREATE ROLE nexoro_app`` has no PASSWORD clause. The
@@ -37,6 +40,8 @@ from app.db.names import (
     ALL_NEXORO_ROLES,
     APP_ROLE,
     APP_USAGE_SCHEMAS,
+    AUTH_DEFINER_ROLE,
+    AUTH_DEFINER_USAGE_SCHEMAS,
     BOOTSTRAP_ROLE,
     OWNER_ROLES,
     SCHEMA_OWNERS,
@@ -92,6 +97,13 @@ def _owner_block(owner: str) -> list[Statement]:
                 Statement(
                     f"grant {APP_ROLE} USAGE on {schema}",
                     f"GRANT USAGE ON SCHEMA {schema} TO {APP_ROLE}",
+                )
+            )
+        if schema in AUTH_DEFINER_USAGE_SCHEMAS:  # DS-1: the lookup role reads these two schemas
+            block.append(
+                Statement(
+                    f"grant {AUTH_DEFINER_ROLE} USAGE on {schema}",
+                    f"GRANT USAGE ON SCHEMA {schema} TO {AUTH_DEFINER_ROLE}",
                 )
             )
     return block

@@ -482,7 +482,8 @@ def test_teardown_happy_path(backend_dir: Path) -> None:
     teardown("test", confirm_ref=TEST_REF, backend_dir=backend_dir, engine_factory=_factory(engine))
     assert conn.events == ["begin", "commit"]
     sqls = _sql_executed(conn)
-    assert sqls[-4:] == [f"DROP ROLE {r}" for r in ("nexoro_app", *ALL_NEXORO_ROLES[:3])]
+    # the login role first, then every owner role (``ALL_NEXORO_ROLES`` ends with the login role)
+    assert sqls[-5:] == [f"DROP ROLE {r}" for r in ("nexoro_app", *ALL_NEXORO_ROLES[:-1])]
     assert not [s for s in sqls if "CASCADE" in s.upper()]
 
 
@@ -548,7 +549,7 @@ def test_teardown_prechecks_cover_every_dependency_query(backend_dir: Path) -> N
     assert executed[PRECHECK_UNEXPECTED_ROLE_DEPENDENCIES] == (
         list(ALL_NEXORO_ROLES),
         list(ALL_NEXORO_SCHEMAS),
-        list(ALL_NEXORO_ROLES[:3]),
+        list(ALL_NEXORO_ROLES[:-1]),  # the owner roles
     )
     first_drop = next(i for i, (s, _) in enumerate(conn.executed) if s.startswith("DROP"))
     assert all(s.startswith(("SELECT", "SET LOCAL")) for s, _ in conn.executed[:first_drop])

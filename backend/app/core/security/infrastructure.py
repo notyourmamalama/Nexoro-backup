@@ -28,6 +28,7 @@ class InfrastructureReason(StrEnum):
     JWKS_INVALID = "jwks_invalid"  # not a valid key set
     JWKS_NO_USABLE_KEYS = "jwks_no_usable_keys"  # valid, but no key for an allowed algorithm
     DIRECTORY = "directory_unavailable"
+    PRINCIPAL_REJECTED = "principal_context_rejected"  # the database refused our signed context
     DATABASE = "database_unavailable"
 
 

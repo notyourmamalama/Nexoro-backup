@@ -113,6 +113,8 @@ Replaces the raw setting. Per database transaction:
    - `admin_tenant`: a platform admin acting on one named tenant.
    - `platform_admin`: may call S4 admin functions only. It carries no tenant, so ordinary tenant
      policies return nothing.
+   - `principal` (DS-1, S3a): identifies the authenticated user to the identity lookup only. It carries
+     no tenant and no role, so tenant policies return nothing for it.
 4. The backend runs `SELECT set_config('app.ctx', :token, true)` (transaction-local, bound parameter).
 5. RLS policies compare `tenant_id = (SELECT nexoro_sec.current_tenant_id())`. The sub-select makes
    PostgreSQL evaluate the check once per statement rather than per row (**VERIFY** with `EXPLAIN`).
@@ -184,6 +186,68 @@ tenant.
 - Data outside PostgreSQL (Storage, Redis, logs, LangGraph checkpoints, third-party APIs). Each needs its
   own controls.
 
+### S3a — Principal lookup under RLS (DS-1; implemented; exercised on a local PostgreSQL 17.12, NOT verified on Supabase)
+**Problem.** `nexoro_app` is `NOBYPASSRLS` and `users`, `memberships` and `tenants` are `FORCE ROW LEVEL
+SECURITY`. Without a tenant context they return nothing, but the tenant context needs the user and the
+tenant first (the same applies to the S3 membership re-check). Today this fails closed: every login would
+be a 401. The lookup must run under a different, narrow identity, and must not become an oracle for
+arbitrary user ids.
+
+**Design (implemented in `backend/app/db/principal_sql.py`, migration `ds1_0001`).**
+1. **Role and schema (bootstrap).** `nexoro_auth_definer` (`NOLOGIN`, `NOBYPASSRLS`, `NOINHERIT`, a
+   member of nothing) owns schema `nexoro_auth` and holds `USAGE` on `nexoro` and `nexoro_sec` only.
+   `postgres` may `SET ROLE` to it (`INHERIT FALSE`), like the other owner roles. `nexoro_app` gets
+   `USAGE` on `nexoro_auth`.
+2. **Signed principal context.** The backend signs `{kind: principal, user_id, txid, exp, kid}`
+   (HMAC-SHA256, 30 s, bound to `txid_current()`, key in `nexoro_sec.context_keys`) and sets it with
+   `set_config('app.ctx', <token>, true)` as a bound parameter. The user id signed is the verified token
+   subject. `nexoro_sec.verified_principal()` (`SECURITY DEFINER`, owned by `nexoro_sec_owner`, the only
+   reader of the keys) returns it, NULL when there is no context (zero rows downstream), and raises
+   `42501` with a fixed message for anything invalid (bad format, wrong `kind`, unknown or revoked
+   `kid`, bad HMAC, wrong `txid`, expired or more than 60 s ahead).
+3. **Policies.** Read-only (`FOR SELECT TO nexoro_auth_definer`), conditioned on the VERIFIED principal:
+   `users.id`, `memberships.user_id`, and `tenants.id IN (the principal's memberships)`. No policy exists
+   for `nexoro_app`, which also holds no table privilege: it can reach identity data only through the
+   functions.
+4. **Functions** (`SECURITY DEFINER`, owner `nexoro_auth_definer`, `search_path = pg_catalog, pg_temp`,
+   every object schema-qualified, fixed return columns): `nexoro_auth.get_active_user(user_id)`,
+   `resolve_membership(user_id, tenant_id)`, `list_active_memberships(user_id)`. Each requires its
+   `user_id` argument to equal the verified principal (`42501` otherwise) and returns only an active user,
+   an active membership, in an active (non-suspended) tenant. `EXECUTE` is revoked from `PUBLIC`, `anon`,
+   `authenticated` and `service_role`, and granted to `nexoro_app` only, in the same transaction as the
+   creation (S4 checklist items 1 to 4).
+5. **Python.** `PostgresUserDirectory` and `PostgresMembershipDirectory`
+   (`backend/app/db/directories.py`) implement the frozen `UserDirectory` and `MembershipDirectory`
+   unchanged. Any driver error, refused context or contradictory row is a generic 503, never an
+   authorization decision.
+
+**Why not the alternatives.** A login role with `BYPASSRLS` breaks S1.3. An unsigned `app.user_id` is the
+S2 problem. `service_role` and `postgres` are barred by S1.3. Supabase's `authenticated` role is barred by
+S1.5.
+
+**Not changed.** The frozen Phase 2 contract files and their hashes. `admin_tenant` (DS-14), the S3 tenant
+context itself (Stage 1.4) and all tenant-data policies. The bootstrap is amended (a fifth role and
+schema) and is **not applied to either Supabase project**: it needs its approval fingerprint refreshed
+before Stage 1.2c.
+
+**Evidence (2026-11-13).** The amended bootstrap, the migration, its rollback and 34 tests
+(`backend/tests/test_principal_live.py`) were executed against a throwaway PostgreSQL 17.12 on
+127.0.0.1, with a role modelled on Supabase's `postgres` and pgcrypto in a schema `extensions`. The live
+run found and fixed one defect (rollback order). Six deliberate breakages of the controls (argument
+binding, `txid`, revoked keys, `kind`, expiry, an open policy) each made the live tests fail. This proves
+the SQL behaves as designed on PostgreSQL. It does NOT prove it on Supabase: see V11, V14 and the pooler
+part of V15.
+
+**Residual risks and limits.**
+- Anyone who can run SQL as `nexoro_app` AND holds a valid signed context can look up that one user.
+  Without the key they can look up nobody.
+- A backend bug that signs the wrong user id is not caught by the database (the same limit S3 states
+  for tenants).
+- `nexoro_sec.verified_principal()` shares the 30 s, same-transaction replay window of S3.
+- Rollback refuses while any identity table or signing key holds data; it never uses `CASCADE`.
+- `GRANT USAGE ON SCHEMA extensions` and `EXECUTE ON extensions.hmac` to `nexoro_sec_owner` touch a
+  Supabase-managed schema; whether `postgres` may grant them is untested (V11).
+
 ### S4 — Restricted cross-tenant admin functions (CONDITIONAL — binding checklist APPROVED)
 **Binding implementation condition:** every cross-tenant admin function implements this checklist and
 passes its tests before it is used. Implementation and verification belong to Phase 1.
@@ -244,6 +308,11 @@ passes its tests before it is used. Implementation and verification belong to Ph
 | V7 | Supabase Postgres logging does not record `app.ctx` values | S3 never-log rule | **PARTIALLY ASSESSED.** See the note below |
 | V8 | Extra XID consumption from `txid_current()` is acceptable | S3 cost | Not tested (Stage 1.4) |
 | V9 | Clock skew between backend and database is small enough for a 30 s expiry | S3 expiry | **VERIFIED for the development laptop** (maximum 37 ms on dev, 33 ms on test). Must be re-checked from the deployment host |
+| V11 | `postgres` may `GRANT USAGE ON SCHEMA extensions` and `GRANT EXECUTE ON FUNCTION extensions.hmac(bytea, bytea, text)` to `nexoro_sec_owner` | S3a verifier needs pgcrypto | **Not verified on Supabase.** Worked on local PostgreSQL 17.12 only because the harness gave `postgres` those rights WITH GRANT OPTION (the assumption). The migration fails closed if not |
+| V12 | `nexoro_sec.verified_principal()` behaves as specified: valid; no context; bad format, `kind`, `kid`, HMAC, `txid`; expired; too far ahead; `42501` with a fixed message | S3a core control | **PASSED on local PostgreSQL 17.12** (live tests; mutation-checked). Not run on Supabase |
+| V13 | The three policies `TO nexoro_auth_definer` return only the verified principal's rows, without policy recursion, with `FORCE RLS` on the owner and an `InitPlan` | S3a RLS | **PASSED on local PostgreSQL 17.12** (rows, no recursion on the three-table join, owner sees nothing). `InitPlan` cost and `EXPLAIN` not measured. Not run on Supabase |
+| V14 | The migration runs as `postgres` with `SET LOCAL ROLE` per owner; the temporary `nexoro_owner` grant is accepted for `CREATE POLICY` and fully revoked; no event trigger (`rls_auto_enable`, `ensure_rls`) interferes | S3a migration | **Partly passed** on local PostgreSQL 17.12: role switching, the temporary grant and its revocation, rollback and re-apply all work. **Event triggers are not tested** (the local server has none). Not run on Supabase |
+| V15 | Catalog: `nexoro_app` holds `EXECUTE` on exactly the three functions and no table privilege; `PUBLIC`, `anon`, `authenticated`, `service_role` hold nothing; function owner, `SECURITY DEFINER` and `search_path` as designed; round trips and latency through the pooler | S3a grants | **Grants and catalog PASSED on local PostgreSQL 17.12**, including the Phase 1 catalog checks on the bootstrapped server. **Pooler behavior and latency not tested.** Not run on Supabase |
 
 **V4 note.** In Stage 1.0, `/rest/v1/` returned **HTTP 401** ("Secret API key required"), with and without
 a `nexoro` profile header, and `/graphql/v1` returned **HTTP 503** (PostgREST `PGRST002`, "Could not query

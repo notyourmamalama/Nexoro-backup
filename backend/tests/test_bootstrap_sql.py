@@ -20,6 +20,7 @@ from app.db.errors import DatabaseConfigError
 from app.db.names import (
     ADMIN_DEFINER_ROLE,
     APP_ROLE,
+    AUTH_DEFINER_ROLE,
     OWNER_ROLE,
     OWNER_ROLES,
     SCHEMA_MIGRATIONS,
@@ -120,6 +121,21 @@ def test_schemas_are_created_with_the_approved_owners() -> None:
     assert created[SCHEMA_MIGRATIONS] == OWNER_ROLE
     assert created["nexoro_sec"] == SEC_OWNER_ROLE
     assert created["nexoro_admin"] == ADMIN_DEFINER_ROLE
+    assert created["nexoro_auth"] == AUTH_DEFINER_ROLE  # DS-1
+
+
+def test_the_auth_definer_reads_only_the_schemas_the_lookup_needs() -> None:
+    """DS-1: USAGE on ``nexoro`` (identity tables) and ``nexoro_sec`` (principal verifier), granted
+    by each schema's owner; nothing on the migration or admin schemas, and nothing to PUBLIC."""
+    granted = {
+        m.group(1)
+        for sql in _sql()
+        if (m := re.fullmatch(rf"GRANT USAGE ON SCHEMA (\w+) TO {AUTH_DEFINER_ROLE}", sql))
+    }
+    assert granted == {"nexoro", "nexoro_sec"}
+    assert not any(
+        f"TO {AUTH_DEFINER_ROLE}" in s for s in _sql() if s.startswith("GRANT ") and " ON " not in s
+    )
 
 
 def test_schema_grants_and_revokes_run_as_the_schema_owner() -> None:
@@ -132,7 +148,7 @@ def test_schema_grants_and_revokes_run_as_the_schema_owner() -> None:
 
 def test_owner_roles_and_app_role_have_safe_attributes() -> None:
     creates = [sql for sql in _sql() if sql.startswith("CREATE ROLE")]
-    assert len(creates) == 4
+    assert len(creates) == 5  # three owner roles, the DS-1 lookup definer, and the login role
     for sql in creates:
         for attr in ("NOSUPERUSER", "NOCREATEDB", "NOCREATEROLE", "NOREPLICATION", "NOBYPASSRLS"):
             assert attr in sql
@@ -161,7 +177,7 @@ def test_app_role_is_never_granted_a_role_or_migration_access() -> None:
         for sql in _sql()
         if (m := re.fullmatch(rf"GRANT USAGE ON SCHEMA (\w+) TO {APP_ROLE}", sql))
     }
-    assert usage == {"nexoro", "nexoro_sec", "nexoro_admin"}
+    assert usage == {"nexoro", "nexoro_sec", "nexoro_admin", "nexoro_auth"}
 
 
 def test_supabase_api_roles_and_public_are_revoked_on_every_nexoro_schema() -> None:

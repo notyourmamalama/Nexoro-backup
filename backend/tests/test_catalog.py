@@ -17,7 +17,15 @@ from app.db.catalog import (
     check_roles,
     check_schemas,
 )
-from app.db.names import ALL_NEXORO_ROLES, APP_ROLE, APP_USAGE_SCHEMAS, OWNER_ROLES, SCHEMA_OWNERS
+from app.db.names import (
+    ALL_NEXORO_ROLES,
+    APP_ROLE,
+    APP_USAGE_SCHEMAS,
+    AUTH_DEFINER_ROLE,
+    AUTH_DEFINER_USAGE_SCHEMAS,
+    OWNER_ROLES,
+    SCHEMA_OWNERS,
+)
 
 LIMIT = 7
 CONFIG = bootstrap_config_from_mapping({"NEXORO_APP_CONNECTION_LIMIT": str(LIMIT)})
@@ -63,6 +71,15 @@ def _schemas() -> list[dict[str, Any]]:
         if schema in APP_USAGE_SCHEMAS:
             rows.append(
                 {"schema": schema, "owner": owner, "grantee": APP_ROLE, "privilege_type": "USAGE"}
+            )
+        if schema in AUTH_DEFINER_USAGE_SCHEMAS:  # DS-1
+            rows.append(
+                {
+                    "schema": schema,
+                    "owner": owner,
+                    "grantee": AUTH_DEFINER_ROLE,
+                    "privilege_type": "USAGE",
+                }
             )
     return rows
 
