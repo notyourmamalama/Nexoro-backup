@@ -11,8 +11,9 @@ import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from app.core.env_files import DISABLE_DOTENV_VAR, env_file_path
@@ -31,6 +32,8 @@ class Settings(BaseSettings):
         env_file=None,
         env_file_encoding="utf-8",
         extra="ignore",
+        # A rejected URL value (it could carry credentials) must never be echoed in an error.
+        hide_input_in_errors=True,
     )
 
     environment: Environment = "development"
@@ -45,11 +48,93 @@ class Settings(BaseSettings):
             return [origin.strip() for origin in value.split(",") if origin.strip()]
         return value
 
+    # --- Access-token verification (Phase 2, AUTH-C1). Non-secret values only: no keys. ---
+    # The Supabase project URL, e.g. ``https://<project-ref>.supabase.co``. ``None`` means "not
+    # configured": the API must then refuse to build a token verifier (fail closed).
+    supabase_url: str | None = None
+    # The exact ``iss`` a token must carry. When unset it is derived from ``supabase_url`` (see
+    # ``expected_issuer``). UNVERIFIED ASSUMPTION: Supabase's public documentation shows
+    # ``<project url>/auth/v1`` as the issuer, but this has NOT been checked against a real token
+    # of this project. Confirm it (or set AUTH_JWT_ISSUER explicitly) before relying on it.
+    auth_jwt_issuer: str | None = None
+    # The exact ``aud`` a token must carry. UNVERIFIED ASSUMPTION: "authenticated" is the value
+    # commonly used for Supabase user tokens; no public page read for this work states it and it
+    # has NOT been checked against a real token of this project. Confirm before relying on it.
+    auth_jwt_audience: str = "authenticated"
+    # Tolerated clock difference for ``exp``/``nbf``/``iat``. Capped at 60 seconds (hard limit).
+    auth_clock_leeway_seconds: int = Field(default=30, ge=0, le=60)
+
+    @field_validator("supabase_url", "auth_jwt_issuer", mode="before")
+    @classmethod
+    def _blank_url_is_unset(cls, value: object) -> object:
+        # An empty ``SUPABASE_URL=`` line means "not configured", never an empty issuer.
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("auth_jwt_audience")
+    @classmethod
+    def _audience_not_blank(cls, value: str) -> str:
+        if not value.strip() or value != value.strip():
+            raise ValueError("auth_jwt_audience must be a non-blank value without padding")
+        return value
+
     @model_validator(mode="after")
     def _forbid_wildcard_cors_outside_development(self) -> "Settings":
         if self.environment in ("staging", "production") and "*" in self.cors_origins:
             raise ValueError("Wildcard CORS origin is not allowed in staging or production")
         return self
+
+    @model_validator(mode="after")
+    def _validate_auth_urls(self) -> "Settings":
+        secure_only = self.environment in ("staging", "production")
+        if self.supabase_url is not None:
+            self.supabase_url = _checked_https_url("supabase_url", self.supabase_url, secure_only)
+        if self.auth_jwt_issuer is not None:
+            self.auth_jwt_issuer = _checked_https_url(
+                "auth_jwt_issuer", self.auth_jwt_issuer, secure_only
+            )
+        return self
+
+    @property
+    def expected_issuer(self) -> str | None:
+        """The issuer tokens must carry: the explicit setting, else derived from the project URL."""
+        if self.auth_jwt_issuer is not None:
+            return self.auth_jwt_issuer
+        if self.supabase_url is not None:
+            return f"{self.supabase_url}/auth/v1"
+        return None
+
+
+_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def _checked_https_url(name: str, value: str, secure_only: bool) -> str:
+    """Return ``value`` without a trailing slash, or raise ``ValueError``.
+
+    The URL must be absolute, have a host, and carry no credentials, query or fragment. It must be
+    ``https`` (plain ``http`` is accepted only for a local host outside staging and production).
+    The error never repeats the value.
+    """
+    parts = urlsplit(value)
+    try:
+        host = parts.hostname
+        parts.port  # noqa: B018 - raises ValueError for an invalid port
+    except ValueError:
+        raise ValueError(f"{name} is not a valid URL") from None
+    if (
+        parts.scheme not in ("https", "http")
+        or not host
+        or parts.username is not None
+        or parts.password is not None
+        or parts.query
+        or parts.fragment
+        or any(ch.isspace() for ch in value)
+    ):
+        raise ValueError(f"{name} must be an absolute http(s) URL with a host and no extras")
+    if parts.scheme == "http" and (secure_only or host not in _LOCAL_HOSTS):
+        raise ValueError(f"{name} must use https")
+    return value.rstrip("/")
 
 
 def app_env_file() -> Path | None:
