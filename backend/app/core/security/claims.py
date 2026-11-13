@@ -13,6 +13,15 @@ Rules:
   never contain a token, a claim value or a key id.
 - Checks run in this order, so the category is deterministic: issuer, audience, subject, ``iat``,
   ``exp``, ``nbf``, then the time window (expiry, not-before, issued-in-the-future).
+- KNOWN LIMITATION, invalid token versus verification-service failure: ``ClaimsTokenVerifier``
+  turns ANY unexpected exception from the signature source into a 401 (``MALFORMED``). That is
+  right for hostile input (for example a library error on a deeply nested token) but wrong when
+  the cause is on our side, such as the signing-key source being unreachable: users would see
+  "Not authenticated" during an outage and nothing would tell operators why. Recommended design
+  (not built, because it needs a new exception type next to the frozen ones and a handler that
+  maps it to a generic 503 with no detail): a separate ``VerificationUnavailableError`` raised by
+  the adapter for key-source and network failures only, passed through here unchanged, and mapped
+  to 503 by the HTTP layer; unknown ``kid`` values stay ``UNKNOWN_KEY`` (401).
 - Leeway is applied the way RFC 7519 section 4.1.4 and the PyJWT convention describe it: a token is
   expired once ``now >= exp + leeway``; it is not yet valid while ``nbf > now + leeway`` (the same
   for ``iat``).

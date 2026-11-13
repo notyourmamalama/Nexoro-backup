@@ -39,6 +39,7 @@ SECRET = "S3cr3t-Value-" + LEAK_MARKER
         f"headers={{'cookie': 'sid={SECRET}; other=2'}}",
         f"X-Api-Key: {SECRET}",
         f"got Bearer {JWT} from client",
+        f"opaque credential Bearer {SECRET} was sent",
         f"token was {JWT} today",
         f"the sb-synthetic-auth-token.0={SECRET} cookie",
         f"GET /path?access_token={SECRET}&x=1",

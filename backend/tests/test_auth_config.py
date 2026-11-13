@@ -121,3 +121,11 @@ def test_a_rejected_url_is_never_echoed_in_the_error() -> None:
         _settings(supabase_url="https://user:SYNTHETIC-PW-123@abc.supabase.co")
 
     assert "SYNTHETIC-PW-123" not in str(info.value)
+
+
+def test_a_wrongly_typed_url_value_is_never_echoed_in_the_error() -> None:
+    # A field-level type error would normally print the offending input.
+    with pytest.raises(ValidationError) as info:
+        _settings(auth_jwt_issuer=["https://user:SYNTHETIC-PW-456@abc.supabase.co"])
+
+    assert "SYNTHETIC-PW-456" not in str(info.value)

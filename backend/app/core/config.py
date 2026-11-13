@@ -53,10 +53,13 @@ class Settings(BaseSettings):
     # configured": the API must then refuse to build a token verifier (fail closed).
     supabase_url: str | None = None
     # The exact ``iss`` a token must carry. When unset it is derived from ``supabase_url`` (see
-    # ``expected_issuer``). ASSUMPTION: Supabase issues ``<project url>/auth/v1``; confirm against
-    # the real project before relying on the derived value.
+    # ``expected_issuer``). UNVERIFIED ASSUMPTION: Supabase's public documentation shows
+    # ``<project url>/auth/v1`` as the issuer, but this has NOT been checked against a real token
+    # of this project. Confirm it (or set AUTH_JWT_ISSUER explicitly) before relying on it.
     auth_jwt_issuer: str | None = None
-    # The exact ``aud`` a token must carry. ASSUMPTION: Supabase user tokens carry "authenticated".
+    # The exact ``aud`` a token must carry. UNVERIFIED ASSUMPTION: "authenticated" is the value
+    # commonly used for Supabase user tokens; no public page read for this work states it and it
+    # has NOT been checked against a real token of this project. Confirm before relying on it.
     auth_jwt_audience: str = "authenticated"
     # Tolerated clock difference for ``exp``/``nbf``/``iat``. Capped at 60 seconds (hard limit).
     auth_clock_leeway_seconds: int = Field(default=30, ge=0, le=60)
