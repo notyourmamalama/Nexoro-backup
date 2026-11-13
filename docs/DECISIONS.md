@@ -885,6 +885,8 @@ function-owner-controllers: <role(flags), ...>
 <... every other key listed by app.db.approval_records ...>
 ```
 
+For each DDL-executing role, `function-execution-roles` records the effective execution role of invoker-security trigger functions when that role fires DDL (normally the firing role under PostgreSQL invoker semantics); definer-security trigger functions are evidenced individually through their corresponding hook approval records' `function-security-definer` and `function-owner` fields.
+
 **Hook approval records:** none. No event trigger, hook function or Supabase facts record has
 been approved.
 
