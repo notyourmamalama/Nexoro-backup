@@ -710,6 +710,45 @@ def test_the_python_directories_work_end_to_end_on_the_real_functions(cluster: N
     engine.dispose()
 
 
+def test_the_wiring_factory_and_the_http_app_work_on_the_real_database(cluster: None) -> None:
+    """``load_context_key`` -> ``build_directories`` -> ``create_app(directories=...)``, end to end,
+    with the key read from a mapping and the real functions behind it."""
+    import base64
+
+    from fastapi.testclient import TestClient
+
+    from app.api import deps
+    from app.core.config import Settings
+    from app.db.wiring import KEY_ID_VARIABLE, KEY_VARIABLE, build_directories, load_context_key
+    from app.main import create_app
+    from tests.rbac_support import FakeTokenVerifier
+
+    key = load_context_key(
+        {KEY_ID_VARIABLE: "k1", KEY_VARIABLE: base64.urlsafe_b64encode(SECRET_1).decode()}
+    )
+    assert key is not None
+    engine = _engine()
+    app = create_app(
+        Settings(_env_file=None, environment="test"), directories=build_directories(engine, key)
+    )
+    verifier = FakeTokenVerifier()
+    app.dependency_overrides[deps.get_token_verifier] = lambda: verifier
+    client = TestClient(app)
+
+    def get(path: str, user: UUID) -> Any:
+        return client.get(path, headers={"Authorization": f"Bearer {verifier.issue(user)}"})
+
+    assert get("/api/v1/me", A).status_code == 200
+    assert get(f"/api/v1/client/tenants/{T1}/me", A).json()["role"] == "owner"
+    assert get(f"/api/v1/client/tenants/{T4}/me", A).status_code == 404  # another tenant
+    assert get(f"/api/v1/client/tenants/{T3}/me", A).status_code == 404  # suspended tenant
+    assert get("/api/v1/admin/me", A).status_code == 403
+    assert get("/api/v1/admin/me", ADMIN).status_code == 200
+    assert get(f"/api/v1/client/tenants/{T1}/me", ADMIN).status_code == 404  # no bypass
+    assert get("/api/v1/me", OFF).status_code == 401  # deactivated
+    engine.dispose()
+
+
 def test_a_wrong_or_revoked_key_fails_closed_as_a_503_not_a_denial(cluster: None) -> None:
     engine = _engine()
     for bad in (signer(SECRET_WRONG), signer(SECRET_3, "k3"), signer(offset=-3600)):
@@ -872,12 +911,13 @@ def test_zz_a_trigger_acting_on_every_schema_would_abort_the_migration_but_leave
     cluster: None,
 ) -> None:
     """V14, the risk: if the real ``rls_auto_enable`` also acts on non-public schemas, it runs as
-    ``postgres``, which does not inherit ``nexoro_owner``, so its ALTER TABLE fails and aborts the
-    CREATE TABLE. The migration then fails closed with nothing left behind. This models the risk;
-    the real function body is the open question (compatibility row 8)."""
+    ``postgres``, which has neither USAGE on ``nexoro_sec`` nor ownership through ``nexoro_owner``
+    (``INHERIT FALSE``), so its ALTER TABLE fails inside the trigger and aborts the CREATE TABLE.
+    The migration then fails closed with nothing left behind. This models the risk; the real
+    function body is the open question (compatibility row 8)."""
     error = _provision(event_sql=EVERY_SCHEMA_RLS_AUTO_ENABLE)
     assert isinstance(error, psycopg.errors.InsufficientPrivilege)
-    assert "must be owner" in (error.diag.message_primary or "")
+    assert "rls_auto_enable" in (error.diag.context or "")  # it was the trigger that refused
     with psycopg.connect(_url(database=DB)) as probe:
         assert _objects(probe) == {"tables": 0, "functions": 0, "policies": 0}
 

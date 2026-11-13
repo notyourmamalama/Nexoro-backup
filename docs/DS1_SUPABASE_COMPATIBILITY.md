@@ -31,6 +31,24 @@ DS-1 as configured), **UNKNOWN** (not documented, or not recorded), **N/A**.
 | 16 | Rollback compatibility | **UNKNOWN on Supabase** | Works locally, refuses while data exists. `DROP` fires `sql_drop` event triggers (row 9). |
 | 17 | New schema `nexoro_auth` is not reachable through the Data API | **N/A / by design** | The Data API is disabled and unreachable (E1); the bootstrap revokes `anon`, `authenticated`, `service_role` on the schema, as for every Nexoro schema. A stronger probe against a real table is still outstanding (V4). |
 
+## Local model results (PostgreSQL 17.12, loopback, then deleted): NOT Supabase evidence
+
+`backend/tests/test_principal_live.py` ran 40 tests, all passing. The scenarios that model the UNKNOWN rows:
+
+- Row 6, three models of who may use pgcrypto: (a) `postgres` holds it WITH grant option: upgrade works;
+  (b) open to PUBLIC, `postgres` without grant option: the GRANT only warns, access comes through PUBLIC,
+  the effective-privilege check passes; (c) `postgres` holds it WITHOUT grant option and nobody else: the
+  check raises `DS-1 prerequisite: nexoro_sec_owner cannot use pgcrypto hmac` and nothing is left behind.
+- Row 8, three models of `rls_auto_enable`: the documented form (public only, `ENABLE`): the upgrade works
+  and the trigger is live (a `public` table gets RLS); a form acting on every schema: the **upgrade fails
+  closed** inside the trigger (`postgres` has no USAGE on `nexoro_sec` and does not inherit
+  `nexoro_owner`) with nothing left behind. The real function body decides which of these applies.
+- Row 9, a model of `pgrst_ddl_watch` and `pgrst_drop_watch` (`search_path = ''`): upgrade and rollback run.
+- The wiring end to end: `load_context_key` -> `build_directories` -> `create_app(directories=...)` ->
+  HTTP, with 200, 401, 403 and 404 as designed, on the real functions.
+
+These show how the migration behaves **under the model**. They do not show how Supabase behaves.
+
 ## What was NOT done
 
 No Supabase project, environment file or live endpoint was touched, so no row above is "verified on
