@@ -63,6 +63,23 @@ class Settings(BaseSettings):
     auth_jwt_audience: str = "authenticated"
     # Tolerated clock difference for ``exp``/``nbf``/``iat``. Capped at 60 seconds (hard limit).
     auth_clock_leeway_seconds: int = Field(default=30, ge=0, le=60)
+    # The signing algorithms tokens may use: a comma-separated subset of ``ES256`` and ``RS256``
+    # (asymmetric only; HS256 is never accepted). Deliberately NO default: the algorithm of this
+    # project's signing keys has NOT been verified, and token verification stays switched off
+    # (fail closed) until it is set. See ``app.core.security.signature.build_token_verifier``.
+    auth_jwt_algorithms: str | None = None
+
+    @field_validator("auth_jwt_algorithms", mode="before")
+    @classmethod
+    def _check_algorithms(cls, value: object) -> object:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        if not isinstance(value, str):
+            raise ValueError("auth_jwt_algorithms must be a comma-separated string")
+        names = [name.strip() for name in value.split(",")]
+        if not names or any(name not in ("ES256", "RS256") for name in names):
+            raise ValueError("auth_jwt_algorithms may only list ES256 and RS256")
+        return ",".join(dict.fromkeys(names))
 
     @field_validator("supabase_url", "auth_jwt_issuer", mode="before")
     @classmethod
@@ -95,6 +112,13 @@ class Settings(BaseSettings):
                 "auth_jwt_issuer", self.auth_jwt_issuer, secure_only
             )
         return self
+
+    @property
+    def jwt_algorithms(self) -> tuple[str, ...]:
+        """The allowed signing algorithms, or an empty tuple when none is configured."""
+        if self.auth_jwt_algorithms is None:
+            return ()
+        return tuple(self.auth_jwt_algorithms.split(","))
 
     @property
     def expected_issuer(self) -> str | None:

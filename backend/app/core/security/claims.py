@@ -13,15 +13,13 @@ Rules:
   never contain a token, a claim value or a key id.
 - Checks run in this order, so the category is deterministic: issuer, audience, subject, ``iat``,
   ``exp``, ``nbf``, then the time window (expiry, not-before, issued-in-the-future).
-- KNOWN LIMITATION, invalid token versus verification-service failure: ``ClaimsTokenVerifier``
-  turns ANY unexpected exception from the signature source into a 401 (``MALFORMED``). That is
-  right for hostile input (for example a library error on a deeply nested token) but wrong when
-  the cause is on our side, such as the signing-key source being unreachable: users would see
-  "Not authenticated" during an outage and nothing would tell operators why. Recommended design
-  (not built, because it needs a new exception type next to the frozen ones and a handler that
-  maps it to a generic 503 with no detail): a separate ``VerificationUnavailableError`` raised by
-  the adapter for key-source and network failures only, passed through here unchanged, and mapped
-  to 503 by the HTTP layer; unknown ``kid`` values stay ``UNKNOWN_KEY`` (401).
+- Invalid token versus verification-service failure: ``ClaimsTokenVerifier`` turns any OTHER
+  unexpected exception from the signature source into a 401 (``MALFORMED``), which is right for
+  hostile input (for example a library error on a deeply nested token). The one exception it does
+  not touch is ``InfrastructureUnavailableError`` (the signing-key source is unreachable or
+  unusable): that passes through unchanged and the HTTP layer answers a generic 503, so an outage
+  is never reported to clients as "Not authenticated". Unknown ``kid`` values stay ``UNKNOWN_KEY``
+  (401).
 - Leeway is applied the way RFC 7519 section 4.1.4 and the PyJWT convention describe it: a token is
   expired once ``now >= exp + leeway``; it is not yet valid while ``nbf > now + leeway`` (the same
   for ``iat``).
@@ -35,6 +33,7 @@ from typing import Protocol
 from uuid import UUID
 
 from app.core.security.contracts import AuthenticationError, AuthFailure, VerifiedToken
+from app.core.security.infrastructure import InfrastructureUnavailableError
 
 MAX_LEEWAY_SECONDS = 60
 # Real Supabase access tokens are about 1 KB. Anything far larger is refused before it reaches
@@ -47,7 +46,7 @@ _CANONICAL_UUID = re.compile("-".join(f"[0-9a-fA-F]{{{n}}}" for n in (8, 4, 4, 4
 
 
 class SignedClaimsVerifier(Protocol):
-    """What the (later) PyJWT adapter implements.
+    """What the PyJWT adapter (``signature.JwtSignatureVerifier``) implements.
 
     ``verified_claims`` MUST verify the token's signature before returning anything, using an
     allow-listed algorithm that the adapter fixes itself (never one taken from the token header)
@@ -194,8 +193,8 @@ class ClaimsTokenVerifier:
             raise _fail(AuthFailure.MALFORMED)
         try:
             claims = self._source.verified_claims(token)
-        except AuthenticationError:
-            raise
+        except (AuthenticationError, InfrastructureUnavailableError):
+            raise  # a bad token is a 401; a broken key source is a 503, never disguised as a 401
         except Exception:
             # Hostile input must end in a 401, never a 500 (for example a library that raises
             # RecursionError on a deeply nested token). ``from None`` keeps the token, which may

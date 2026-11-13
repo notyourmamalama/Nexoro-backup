@@ -10,12 +10,14 @@ Tests (and, at integration, the real wiring) replace them through ``app.dependen
 """
 
 from collections.abc import Mapping
+from functools import lru_cache
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, Request, Response
 from fastapi import Path as PathParam
 
+from app.core.config import get_settings
 from app.core.security.authentication import authenticate, bearer_token_from_header
 from app.core.security.contracts import (
     AdminPrincipal,
@@ -36,6 +38,7 @@ from app.core.security.contracts import (
     UserRecord,
     VerifiedToken,
 )
+from app.core.security.signature import build_token_verifier
 from app.policy import ROLE_PERMISSIONS, is_permitted
 
 # ---------------------------------------------------------------- fail-closed default providers
@@ -64,8 +67,17 @@ class _UnconfiguredAuditSink:
         raise RuntimeError("audit sink is not configured")
 
 
+@lru_cache(maxsize=1)
+def _configured_token_verifier() -> TokenVerifier | None:
+    """Built once per process, so the signing-key cache is shared by every request."""
+    return build_token_verifier(get_settings())
+
+
 def get_token_verifier() -> TokenVerifier:
-    return _UnconfiguredTokenVerifier()
+    """The real verifier when the issuer AND the signing algorithms are configured, else the
+    fail-closed one. No algorithm is assumed: with ``AUTH_JWT_ALGORITHMS`` unset, nothing
+    verifies."""
+    return _configured_token_verifier() or _UnconfiguredTokenVerifier()
 
 
 def get_user_directory() -> UserDirectory:
