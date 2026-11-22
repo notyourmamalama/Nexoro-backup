@@ -950,6 +950,16 @@ been approved.
    re-check under enforcement is **not done**.
    *Update 2026-11-21:* done for `postgres` on `nexoro-test` on 2026-11-15 (owner-run; recovered console
    output, not independently verified; see "L-3 live results"). Not done for `nexoro_app` or `nexoro-dev`.
+   *Update 2026-11-22 (director decision, in chat):* the `nexoro_app` live L-3 re-check on `nexoro-test` is
+   **not run and is formally accepted as a documented uncertainty** for Stage 1.2 closure. Basis: every
+   authenticated engine, including the app engine, takes its enforced connection arguments from one point
+   (`engine._ENFORCED_CONNECT_ARGS`), covered offline; the live re-check ran for `postgres` on `nexoro-test`
+   (2026-11-15; owner-run, recovered, not independently verified); and no record shows the DS-1 migration and a
+   signing key on `nexoro-test`, the prerequisites of the only existing `nexoro_app` login check
+   (`python -m app.db.smoke_principal --env test`). Residual risk: pooler behaviour specific to the `nexoro_app`
+   role is unverified. DEV L-3 stays deferred until DEV is bootstrapped. Gmail/AgentMail and the Scenario 3 live
+   exercise are outside Stage 1.2 closure. The independent human review of the six `pg_temp` dispositions and of
+   the `rls_auto_enable` remediation remains outstanding. This note is not an approval record.
 4. The SCRAM verifier logging canary (SEC-T8b, RR-2), separately authorized. Until it passes, the
    bootstrap is not applied (Stage 1.2c).
 5. Still outstanding from Stage 1.0: `public.rls_auto_enable` examined read-only before any
