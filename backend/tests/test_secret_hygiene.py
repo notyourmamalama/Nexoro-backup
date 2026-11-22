@@ -19,16 +19,32 @@ COMMITTABLE = ("backend/.env.example", "frontend/.env.example", ".env.example")
 
 # High-confidence secret shapes only: a private-key header and the key formats of the providers this
 # project talks to. Deliberately no generic "long random string" rule: it would flag hashes and ids.
+# Also: Google OAuth client secrets, Supabase secret keys and full JWTs (service-role keys).
 SECRET = re.compile(
     r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----"
     r"|nvapi-[A-Za-z0-9_\-]{20,}|sk-ant-[A-Za-z0-9_\-]{20,}|sk-[A-Za-z0-9]{32,}"
     r"|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|xox[baprs]-[A-Za-z0-9-]{10,}"
     r"|AIza[0-9A-Za-z_\-]{35}|ya29\.[0-9A-Za-z_\-]{20,}"
+    r"|GOCSPX-[A-Za-z0-9_\-]{20,}|sb_secret_[A-Za-z0-9_\-]{20,}"
+    r"|eyJ[A-Za-z0-9_\-]{15,}\.eyJ[A-Za-z0-9_\-]{15,}\.[A-Za-z0-9_\-]{20,}"
+)
+# A database URL that carries a password. The one synthetic password this repository uses on purpose
+# is pinned by file AND prefix below, so a real password in the same file is still found.
+DB_URL = re.compile(
+    r"postgres(?:ql)?(?:\+[a-z0-9]+)?://[^\s:/@<>{}\[\]]+:"
+    r"(?!\*|<|\[|\{|%s|password|PASSWORD|placeholder|xxx|\.\.\.)([^\s/@<>{}\[\]]{8,})@"
+)
+SYNTHETIC_DB_PASSWORD = ("backend/tests/test_db_url.py", "Synth%40Test")  # (file, password prefix)
+# Files that are keys or credentials whatever they contain.
+KEY_FILE = re.compile(
+    r"\.(?:key|p12|pfx|jks)$|(?:^|/)(?:id_rsa|id_ed25519|credentials\.json|client_secret[^/]*\.json"
+    r"|[^/]*service[-_]?account[^/]*\.json)$",
+    re.IGNORECASE,
 )
 # Synthetic values that redaction tests use on purpose, pinned by file AND exact text so a real
 # secret added to the same file is still found. Built from parts so this file does not hold them.
 SYNTHETIC: set[tuple[str, str]] = set()  # (file, text); no synthetic secret exists at this stage
-BINARY = (".png", ".jpg", ".ico", ".lock", ".pem")
+BINARY = (".png", ".jpg", ".ico", ".lock")  # .pem is scanned: a private key may be committed as one
 
 
 def git(*args: str) -> subprocess.CompletedProcess[bytes]:
@@ -69,12 +85,48 @@ def test_no_committable_file_holds_a_recognisable_secret() -> None:
             for match in SECRET.finditer(text)
             if (name, match.group()) not in SYNTHETIC
         ]
+        found += [
+            f"{name}: database URL with a password"  # never the password itself
+            for match in DB_URL.finditer(text)
+            if not (
+                name == SYNTHETIC_DB_PASSWORD[0]
+                and match.group(1).startswith(SYNTHETIC_DB_PASSWORD[1])
+            )
+        ]
     assert not found, found
+
+
+def test_no_committable_file_is_a_key_or_credential_file() -> None:
+    names = git("ls-files", "--cached", "--others", "--exclude-standard", "-z").stdout
+    assert [n for n in names.decode().split("\0") if KEY_FILE.search(n)] == []
 
 
 def test_the_scan_recognises_a_secret_and_the_synthetic_allowlist_is_still_needed() -> None:
     assert SECRET.search("key = nvapi-" + "A1b2C3d4E5f6G7h8I9j0K1l2")
     assert SECRET.search("-----BEGIN " + "RSA PRIVATE KEY-----")
     assert SECRET.search("harmless text, a sha256 " + "ab" * 32) is None
+    assert SECRET.search("client_secret = GOCSPX-" + "A1b2C3d4E5f6G7h8I9j0K1l2M3")
+    assert SECRET.search("key sb_secret_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3")
+    assert SECRET.search(
+        "token eyJ"
+        + "hbGciOiJIUzI1NiIsInR5cCI6"
+        + ".eyJ"
+        + "yb2xlIjoic2VydmljZV9yb2xlIiwiaXNzIjo"
+        + ".c2lnbmF0dXJlLWJ5dGVzLWhlcmUtMTIzNDU2"
+    )
+    assert DB_URL.search("postgresql://admin:" + "Xk39sLq72mPz" + "@db.example.com/x")
+    assert (
+        DB_URL.search("postgresql://user:password@host/db") is None
+    )  # a placeholder, not a secret
+    assert DB_URL.search("postgresql://user:" + "{password}" + "@host/db") is None
+    for name in (
+        "server.key",
+        "backend/certs/client.p12",
+        "id_rsa",
+        "x/credentials.json",
+        "client_secret_1.json",
+    ):
+        assert KEY_FILE.search(name), name
+    assert KEY_FILE.search("backend/certs/unrelated-test-ca.pem") is None  # a public certificate
     for name, text in SYNTHETIC:  # an allowlist entry that no longer matches must be removed
         assert text in (ROOT / name).read_text(encoding="utf-8"), name
