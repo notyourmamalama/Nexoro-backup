@@ -5,3 +5,6 @@
 *.jpg binary
 *.ico binary
 *.woff2 binary
+
+# Preserved evidence is stored byte for byte: its SHA-256 values are recorded in docs/evidence/MANIFEST.md.
+docs/evidence/** -text

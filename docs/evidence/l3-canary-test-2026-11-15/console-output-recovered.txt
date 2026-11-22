@@ -1,0 +1,60 @@
+RECOVERED console output of 2026-11-15 (owner-run on nexoro-test; pasted by the owner into a Claude session).
+Source: Claude session transcript f7855637-852f-4795-bc9d-d7b731a3751a.jsonl (user messages, line numbers below, 0-based). The transcript is a
+local session log, not a tamper-evident record. Text is verbatim except that the project ref after `--confirm-ref`
+is replaced by <project-ref redacted>. The canary markers are fragments of a THROWAWAY verifier for a role that was
+rolled back; they are not credentials.
+
+===== L-3 three authenticated logins: tls-capability, DBT-T7 migration engine, DBT-T7 pooled engine | transcript line 10922 | message timestamp 2026-11-15T06:27:49.550Z =====
+PS C:\Users\HP> cd C:\Nexoro-worktrees\integration\backend
+PS C:\Nexoro-worktrees\integration\backend>
+PS C:\Nexoro-worktrees\integration\backend> Get-ChildItem Env: | Where-Object { $_.Name -like 'PG*' }
+PS C:\Nexoro-worktrees\integration\backend> .\.venv\Scripts\python.exe -m app.db.inspection tls-capability --env test
+[OK] tls: pooler address resolution - 2 address(es)
+[INFO] tls: channel binding supported (channel_binding=require; V10 / DBT-T6) - no: libpq refused before sending any authentication proof
+[INFO] tls: SCRAM-only authentication supported (require_auth=scram-sha-256) - yes: connected; read-only transaction confirmed
+Inspection of nexoro-test finished: no items need review.
+SCRAM verifier logging: BLOCKED. This inspection cannot clear it; a separately authorized live canary is still required.
+PS C:\Nexoro-worktrees\integration\backend> .\.venv\Scripts\python.exe -m pytest --run-db -p no:cacheprovider "tests/test_engine_live.py::test_live_migration_engine_read_only_helper"
+================================================= test session starts =================================================
+platform win32 -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0
+rootdir: C:\Nexoro-worktrees\integration\backend
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collected 1 item
+
+tests\test_engine_live.py .                                                                                      [100%]
+
+================================================== 1 passed in 2.67s ==================================================
+PS C:\Nexoro-worktrees\integration\backend> .\.venv\Scripts\python.exe -m pytest --run-db -p no:cacheprovider "tests/test_engine_live.py::test_live_pooled_engine_read_only_helper_after_pre_ping"
+================================================= test session starts =================================================
+platform win32 -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0
+rootdir: C:\Nexoro-worktrees\integration\backend
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collected 1 item
+
+tests\test_engine_live.py .                                                                                      [100%]
+
+================================================== 1 passed in 2.46s ==================================================
+PS C:\Nexoro-worktrees\integration\backend>
+
+===== SEC-T8b canary, invocation 1 | transcript line 11196 | message timestamp 2026-11-15T06:56:39.929Z =====
+PS C:\Nexoro-worktrees\integration\backend> .\.venv\Scripts\python.exe -m app.db.canary --env test --confirm-ref <project-ref redacted>
+ERROR: Step 7 (set the throwaway role's password inside the server) failed (sqlstate=P0001); the transaction was rolled back
+PS C:\Nexoro-worktrees\integration\backend> what should i do
+
+===== SEC-T8b canary, invocation 2 | transcript line 11294 | message timestamp 2026-11-15T07:05:01.188Z =====
+PS C:\Nexoro-worktrees\integration\backend> .\.venv\Scripts\python.exe -m app.db.canary --env test --confirm-ref <project-ref redacted>
+ERROR: Step 7 (set the throwaway role's password inside the server) failed (sqlstate=P0001; nested step=control sqlstate=42501); the transaction was rolled back
+
+===== SEC-T8b canary, invocation 3 | transcript line 11379 | message timestamp 2026-11-15T07:18:56.114Z =====
+PS C:\Nexoro-worktrees\integration\backend> .\.venv\Scripts\python.exe -m app.db.canary --env test --confirm-ref <project-ref redacted>
+Canary ran in one transaction and was rolled back on nexoro-test.
+Search the log channels for (fragments of a throwaway verifier):
+  control, DDL (must appear):        nxcanary_ad1dbe06a6453f63
+  control, bound parameter:          nxcanary-ctl-37a5bace15dfcb9b
+  control, nested ALTER ROLE:        nxcanary-ctl-37a5bace15dfcb9b-nested
+  verifier salt (must be absent):    6PDbE2gimDUBGwECCTHOmw==
+  verifier key prefix (absent):      /AgvHR1V/DupATIVe1al
+  any verifier (absent):             SCRAM-SHA-256$
+PS C:\Nexoro-worktrees\integration\backend>
