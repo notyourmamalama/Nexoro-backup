@@ -970,6 +970,32 @@ been approved.
    Stage 1.3 additionally needs `rls_auto_enable`'s effect on `CREATE TABLE` in Nexoro schemas
    understood and tested.
 
+**Stage 1.2 closure status (2026-11-22).** All five written conditions above are satisfied on the evidence
+below. The director's sign-off is recorded below.
+1. Offline corrections reviewed and committed: `2b37bae`, `2679d11`, `dffa95b`, `a00f733`.
+2. Live run of the 8 tests on `nexoro-test`: done (A2, 2026-11-12).
+3. L-3 Phase 2: decided (A3 Option A); live re-check done for `postgres` on `nexoro-test` (2026-11-15; owner-run,
+   recovered, not independently verified). `nexoro_app` and `nexoro-dev` are accepted uncertainties (above).
+4. SEC-T8b canary: done (2026-11-15; owner-run; the T9 gate pass is owner-reported).
+5. `rls_auto_enable` examined; the hook approvals, the six accepted-risk dispositions, the R7 facts record and the
+   T9 gate are in place. Its effect on `CREATE TABLE` in Nexoro schemas (the Stage 1.3 sentence above) is carried to
+   Stage 1.3: by its source it skips every schema except `public`; it has not been tested on a real server.
+
+**Accepted uncertainties (documented, not resolved):** `nexoro_app` L-3 and DEV L-3; RR-4 (no channel binding); the
+pooler-to-database hop; the deployed supautils version; the raw 2026-11-13 supautils `SHOW` output; direct observation
+of event-trigger firing and function execution roles for the five DDL roles; ownership-transfer behaviour; DEV
+evidence; the project identity and capture time of `temp_privilege_4` (owner-reported).
+
+**Review status.** The hook approvals, the six `pg_temp` accepted-risk dispositions and the `rls_auto_enable`
+remediation record are AI-assisted reviews approved by the project owner. **No independent human review has
+occurred.** It is not a written Stage 1.2 acceptance requirement, and the records still say "no independent human
+review is claimed".
+
+**Outside closure:** Gmail/AgentMail, the Scenario 3 live exercise and the DEV bootstrap. The M2 SQL (bootstrap,
+teardown, migration apply and rollback) has not been applied to any live database.
+
+Stage 1.2 closed on the written acceptance conditions (director, 2026-11-22).
+
 ## Dependency staging (director, 2026-11-09)
 - `psycopg`: approved for **Stage 1.0 only** (read-only environment checks). Installed in Stage 1.0 as
   `psycopg[binary]` 3.3.8 (the `binary` extra bundles libpq, which Windows lacks), together with its
