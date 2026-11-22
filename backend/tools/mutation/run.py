@@ -4,7 +4,7 @@ Each mutation re-introduces one guarded flaw into a TEMPORARY COPY of ``backend/
 tests named for it. The repository itself is never modified.
 
     python tools/mutation/run.py                    # all stages
-    python tools/mutation/run.py --stage 1.2b       # one stage (1.1, 1.2a, 1.2b)
+    python tools/mutation/run.py --stage 1.2c       # one stage (1.1, 1.2a, 1.2b, 1.2c)
     python tools/mutation/run.py --only "M1 "       # label prefix filter
 
 Verdicts (from pytest's JUnit report, not the exit code alone):
@@ -38,7 +38,12 @@ Mutation = tuple[str, list[Edit], str]  # (label, edits, pytest arguments)
 
 HERE = Path(__file__).resolve().parent
 BACKEND = HERE.parents[1]
-STAGES = {"1.1": "stage_1_1.py", "1.2a": "stage_1_2a.py", "1.2b": "stage_1_2b.py"}
+STAGES = {
+    "1.1": "stage_1_1.py",
+    "1.2a": "stage_1_2a.py",
+    "1.2b": "stage_1_2b.py",
+    "1.2c": "stage_1_2c.py",
+}
 COPY_DIRS = ("app", "tests", "alembic", "certs")
 COPY_FILES = ("alembic.ini", "pyproject.toml", ".env.example")
 ASSERTION_PREFIXES = ("assert", "AssertionError", "Failed")
@@ -131,6 +136,11 @@ def _copy_backend(source: Path, dst: Path) -> str | None:
             shutil.copytree(source / name, dst / name, ignore=shutil.ignore_patterns("__pycache__"))
         for name in COPY_FILES:
             shutil.copy2(source / name, dst / name)
+        # The approval records are read from <repository>/docs/DECISIONS.md, next to the backend.
+        decisions = source.parent / "docs" / "DECISIONS.md"
+        if decisions.is_file():
+            (dst.parent / "docs").mkdir(exist_ok=True)
+            shutil.copy2(decisions, dst.parent / "docs" / "DECISIONS.md")
     except OSError as exc:
         return f"copy failed: {type(exc).__name__}"
     return None

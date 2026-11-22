@@ -26,8 +26,10 @@ Safety: pre-checks and every statement run in ONE transaction on the shared admi
 verify-full, libpq-environment guard, hidden parameters). Any failure rolls everything back, so a
 half-applied migration cannot exist. Pre-checks: current user ``postgres``; the amended bootstrap
 (all five roles and schemas) is present; for ``apply`` every Nexoro schema is still empty; for
-``rollback`` the version row is exactly ``ds1_0001``. Output and errors carry names, step labels and
-SQLSTATEs only.
+``rollback`` the version row is exactly ``ds1_0001``. After them, and before the first statement,
+the T9 DDL-hook gate (``app.db.hook_gate``) re-checks the event triggers inside the same
+transaction and refuses unless every hook matches a reviewed approval. Output and errors carry
+names, step labels and SQLSTATEs only.
 """
 
 import argparse
@@ -40,6 +42,8 @@ from app.core.env_files import BACKEND_DIR, EnvFileMissingError, env_file_path, 
 from app.db.bootstrap import (
     BootstrapError,
     EngineFactory,
+    Resolve,
+    _engine_kwargs,
     _require_bootstrap_role,
     _run_in_transaction,
     _scalars,
@@ -52,12 +56,17 @@ from app.db.bootstrap_sql import (
     PRECHECK_FUNCTIONS_IN_SCHEMAS,
     PRECHECK_OBJECTS_IN_SCHEMAS,
     Statement,
+    pin_search_path,
 )
 from app.db.engine import create_admin_engine
 from app.db.errors import DatabaseConfigError, TestIsolationError
 from app.db.names import ALL_NEXORO_SCHEMAS, OWNER_ROLE, SCHEMA_MIGRATIONS
 from app.db.principal_sql import REVISION, downgrade_statements, upgrade_statements
-from app.db.settings import DatabaseSettings, database_settings_from_mapping
+from app.db.settings import (
+    DATABASE_SETTING_KEYS,
+    DatabaseSettings,
+    database_settings_from_mapping,
+)
 
 VERSION_TABLE = f"{SCHEMA_MIGRATIONS}.alembic_version"
 PRECHECK_VERSION_TABLE = f"SELECT pg_catalog.to_regclass('{VERSION_TABLE}') IS NOT NULL"
@@ -93,11 +102,19 @@ def unstamp_statements() -> list[Statement]:
 
 
 def apply_statements() -> list[Statement]:
-    return [*upgrade_statements(), *stamp_statements()]
+    return [
+        *pin_search_path(),  # M2: transaction-local, before the first statement of the revision
+        *upgrade_statements(),
+        *stamp_statements(),
+    ]
 
 
 def rollback_statements() -> list[Statement]:
-    return [*downgrade_statements(), *unstamp_statements()]
+    return [
+        *pin_search_path(),  # M2: transaction-local, before the first statement of the revision
+        *downgrade_statements(),
+        *unstamp_statements(),
+    ]
 
 
 # ---------------------------------------------------------------- pre-checks
@@ -154,7 +171,9 @@ def _authorized_settings(confirm_ref: str | None, backend_dir: Path) -> Database
             "Refusing: backend/.env is missing, so the test project cannot be proven different "
             "from the dev project"
         )
-    settings = database_settings_from_mapping(read_env_file("test", backend_dir))
+    settings = database_settings_from_mapping(
+        read_env_file("test", backend_dir, DATABASE_SETTING_KEYS)
+    )
     authorize(
         "test",
         settings,
@@ -171,11 +190,14 @@ def apply(
     confirm_ref: str | None,
     backend_dir: Path | None = None,
     engine_factory: EngineFactory | None = None,
+    resolve: Resolve | None = None,
 ) -> int:
     bdir = backend_dir or BACKEND_DIR
     settings = _authorized_settings(confirm_ref, bdir)  # refuses before any engine exists
     statements = apply_statements()
-    engine = (engine_factory or create_admin_engine)(settings, bdir, for_migrations=True)
+    engine = (engine_factory or create_admin_engine)(
+        settings, bdir, **_engine_kwargs(settings, engine_factory, resolve)
+    )
     _run_in_transaction(engine, precheck_apply, statements)
     return len(statements)
 
@@ -185,11 +207,14 @@ def rollback(
     confirm_ref: str | None,
     backend_dir: Path | None = None,
     engine_factory: EngineFactory | None = None,
+    resolve: Resolve | None = None,
 ) -> int:
     bdir = backend_dir or BACKEND_DIR
     settings = _authorized_settings(confirm_ref, bdir)
     statements = rollback_statements()
-    engine = (engine_factory or create_admin_engine)(settings, bdir, for_migrations=True)
+    engine = (engine_factory or create_admin_engine)(
+        settings, bdir, **_engine_kwargs(settings, engine_factory, resolve)
+    )
     _run_in_transaction(engine, precheck_rollback, statements)
     return len(statements)
 

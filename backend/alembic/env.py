@@ -14,6 +14,7 @@ from logging.config import fileConfig
 
 from alembic import context
 from app.db.engine import create_admin_engine
+from app.db.hook_gate import hook_gate_refusal
 from app.db.names import SCHEMA_MIGRATIONS
 from app.db.settings import load_database_settings
 
@@ -68,6 +69,10 @@ def run_migrations_online() -> None:
             version_table_schema=VERSION_TABLE_SCHEMA,
         )
         with context.begin_transaction():
+            # T9: even if online migrations are ever enabled, no DDL runs before the hook gate.
+            refusal = hook_gate_refusal(connection)
+            if refusal is not None:
+                raise RuntimeError(refusal)
             context.run_migrations()
 
 

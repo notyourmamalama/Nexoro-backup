@@ -318,3 +318,23 @@ def test_grammar_constructs_are_the_only_unqualified_calls_added_for_m3() -> Non
     assert query_violations("SELECT COALESCE(NULL, 1)") == []
     assert query_violations("SELECT array_agg(1)")  # a real function: must be qualified
     assert query_violations("SELECT coalesce_x(1)")
+
+
+def test_the_server_hash_expression_is_the_one_canonical_form() -> None:
+    """Definition fingerprint = lower-case hex SHA-256 over the UTF-8 bytes, untouched text.
+
+    Kept here (not in the fingerprint helper's tests) so the mutation runner's copy, which has no
+    ``tools`` directory, can run it. The local helper hashes the same bytes the same way.
+    """
+    from app.db.inspection_sql import Q_EVENT_TRIGGERS, Q_FUNCTION_DETAILS
+
+    expression = (
+        "pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to("
+        "pg_catalog.pg_get_functiondef(CASE WHEN p.prokind = 'a' THEN NULL ELSE p.oid END), "
+        "'UTF8')), 'hex')"
+    )
+    for query in (Q_EVENT_TRIGGERS, Q_FUNCTION_DETAILS):
+        assert query.count(expression) == 1
+        assert query.lower().count("sha256(") == 1  # one hash, the one in the expression
+        assert "md5(" not in query.lower() and "sha1" not in query.lower()
+        assert "'latin1'" not in query.lower() and "base64" not in query.lower()

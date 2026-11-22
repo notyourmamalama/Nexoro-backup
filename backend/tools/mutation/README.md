@@ -2,11 +2,11 @@
 
 `run.py` re-introduces specific, named security flaws (one per mutation) into a **temporary copy** of
 `backend/` and runs only the tests that are supposed to catch each one. The repository is never
-modified. Specifications: `stage_1_1.py`, `stage_1_2a.py`, `stage_1_2b.py` (data only).
+modified. Specifications: `stage_1_1.py`, `stage_1_2a.py`, `stage_1_2b.py`, `stage_1_2c.py` (data only; 1.2c covers the T9 hook gate, unfilled-record validation and the definition fingerprint).
 
 ```
 python tools/mutation/run.py                 # all stages
-python tools/mutation/run.py --stage 1.2b    # one stage
+python tools/mutation/run.py --stage 1.2c    # one stage
 python tools/mutation/run.py --only "M-1"    # label prefix
 ```
 

@@ -352,3 +352,22 @@ def test_connection_failure_does_not_leak_credentials(
     exc = info.value
     assert_no_secrets(str(exc) + repr(exc) + "".join(traceback.format_exception(exc)))
     assert_no_secrets(caplog.text)
+
+
+def test_a_pinned_address_reaches_the_driver_and_must_be_a_literal_ip(backend_dir: Path) -> None:
+    engine = create_admin_engine(
+        _settings(), backend_dir, for_migrations=True, hostaddr="203.0.113.10"
+    )
+    kwargs = _intercepted_connect_kwargs(engine)
+    assert kwargs["hostaddr"] == "203.0.113.10"
+    assert kwargs["sslmode"] == "verify-full"  # the host name stays, so verify-full still checks it
+    for bad in ("pooler.example.com", "999.1.1.1", ""):
+        with pytest.raises(DatabaseConfigError, match="literal IP"):
+            create_admin_engine(_settings(), backend_dir, for_migrations=True, hostaddr=bad)
+
+
+def test_without_a_pin_no_hostaddr_is_set(backend_dir: Path) -> None:
+    kwargs = _intercepted_connect_kwargs(
+        create_admin_engine(_settings(), backend_dir, for_migrations=True)
+    )
+    assert "hostaddr" not in kwargs

@@ -64,6 +64,7 @@ from app.db.inspection_checks import (
     QueryResult,
     RoleEvidence,
     Unavailable,
+    apply_dispositions,
     ddl_hooks_summary,
     evaluate_approval_records,
     evaluate_dependencies,
@@ -125,15 +126,28 @@ SCRAM_STATUS_LINE: Final = (
     "SCRAM verifier logging: BLOCKED. This inspection cannot clear it; a separately authorized "
     "live canary is still required."
 )
-Command = Literal["settings", "roles", "dependencies", "tls", "event-triggers", "all"]
+Command = Literal[
+    "settings",
+    "roles",
+    "dependencies",
+    "tls",
+    "tls-negative",
+    "tls-capability",
+    "event-triggers",
+    "all",
+]
 COMMANDS: Final[tuple[Command, ...]] = (
     "settings",
     "roles",
     "dependencies",
     "tls",
+    "tls-negative",
+    "tls-capability",
     "event-triggers",
     "all",
 )
+
+TLS_ONLY_COMMANDS: Final = ("tls", "tls-negative", "tls-capability")
 
 Connect = Callable[..., Any]  # psycopg.connect-compatible
 Resolve = Callable[[str, int], list[str]]
@@ -398,6 +412,8 @@ def inspect_event_triggers(session: ReadOnlySession) -> list[Finding]:
     )
     findings += role_findings
     findings += evaluate_approval_records(validated)
+    # Per-finding dispositions (default BLOCK), judged on THESE results, before the summary.
+    findings = apply_dispositions(findings, validated.dispositions)
     findings.append(ddl_hooks_summary(findings))
     return findings
 
@@ -445,8 +461,10 @@ def _capability_probe(connect: Connect, kwargs: dict[str, Any], mode: ProbeMode)
         outcome = classify_connection_error(str(exc))
         scram_refused = scram_requirement_refused(str(exc))
     if conn is not None:
-        with _read_only_on(conn):
-            pass
+        with _read_only_on(conn) as session:
+            over_tls = session.ssl_in_use
+        if not over_tls:
+            return Finding("tls", label, "ATTENTION", "connected, but not over TLS")
         return Finding("tls", label, "INFO", "yes: connected; read-only transaction confirmed")
     if mode == "channel_binding" and outcome == "channel_binding_unsupported":
         return Finding(
@@ -548,6 +566,14 @@ def inspect_tls(
         probe_connect_kwargs(settings, address, mode="require_scram", backend_dir=backend_dir)
     )
     findings.append(_capability_probe(connect, scram_only, "require_scram"))
+    return findings + _negative_findings(settings, address, backend_dir, connect)
+
+
+def _negative_findings(
+    settings: DatabaseSettings, address: str, backend_dir: Path, connect: Connect
+) -> list[Finding]:
+    """The wrong-hostname and wrong-CA probes: password-free, refused before authentication."""
+    findings: list[Finding] = []
     negative_modes: tuple[ProbeMode, ...] = ("wrong_host", "wrong_ca")
     with tempfile.TemporaryDirectory(prefix="nexoro-probe-") as scratch:
         missing_passfile = os.path.join(scratch, "no-pgpass.conf")  # never created
@@ -563,6 +589,97 @@ def inspect_tls(
                 require_auth=NEGATIVE_REQUIRE_AUTH,
             )
             findings.append(_negative_probe(connect, kwargs, probe_mode))
+    return findings
+
+
+def inspect_tls_negative(
+    settings: DatabaseSettings, backend_dir: Path, connect: Connect, resolve: Resolve
+) -> list[Finding]:
+    """DBT-T5 negative half only (``tls-negative``): no authenticated connection is ever made.
+
+    Each probe is refused by the client's certificate verification during the TLS handshake, before
+    any authentication and with no password available (``_assert_password_free``). Nothing here
+    needs, or replaces, the positive control of ``inspect_tls``.
+    """
+    address, findings = _resolve_pooler(settings, resolve)
+    if address is None:
+        return findings
+    if not libpq_supports_require_auth():
+        findings.append(
+            Finding(
+                "tls",
+                "negative probes",
+                "ATTENTION",
+                "not run: the installed libpq does not support require_auth",
+            )
+        )
+        return findings
+    return findings + _negative_findings(settings, address, backend_dir, connect)
+
+
+def _resolve_pooler(
+    settings: DatabaseSettings, resolve: Resolve
+) -> tuple[str | None, list[Finding]]:
+    """The first IP address of the pooler and the resolution finding (no address: ATTENTION)."""
+    admin = build_admin_url(settings)
+    try:
+        addresses = resolve(str(admin.host), int(admin.port or 0))
+    except OSError:
+        return None, [Finding("tls", "pooler address resolution", "ATTENTION", "DNS lookup failed")]
+    addresses = [a for a in addresses if _is_ip(a)]
+    if not addresses:
+        return None, [Finding("tls", "pooler address resolution", "ATTENTION", "no address found")]
+    return addresses[0], [
+        Finding("tls", "pooler address resolution", "OK", f"{len(addresses)} address(es)")
+    ]
+
+
+def inspect_tls_capability(
+    settings: DatabaseSettings, backend_dir: Path, connect: Connect, resolve: Resolve
+) -> list[Finding]:
+    """DBT-T6 with ONE authenticated login (``tls-capability``), also the DBT-T5 positive control.
+
+    ``inspect_tls`` logs in twice with identical enforced arguments (the control and the SCRAM-only
+    probe both carry ``require_auth=scram-sha-256`` and ``verify-full``). One successful SCRAM-only
+    connection already shows both, so this runs the channel-binding probe (refused by libpq before
+    any proof is sent when unsupported: no login) and a single SCRAM-only probe. A connection
+    without TLS is ATTENTION. Nothing is enforced or changed.
+    """
+    address, findings = _resolve_pooler(settings, resolve)
+    if address is None:
+        return findings
+    binding = _checked_tls(
+        probe_connect_kwargs(settings, address, mode="channel_binding", backend_dir=backend_dir)
+    )
+    binding_result = _capability_probe(connect, binding, "channel_binding")
+    findings.append(binding_result)
+    scram_label = _CAPABILITY_LABELS["require_scram"]
+    if binding_result.detail.startswith("yes"):
+        # The channel-binding login already carried require_auth=scram-sha-256 over verify-full
+        # (``_checked_tls``), so a second login would add nothing: at most ONE login in total.
+        findings.append(
+            Finding(
+                "tls",
+                scram_label,
+                "INFO",
+                "yes: the channel-binding connection (same login) also required SCRAM",
+            )
+        )
+        return findings
+    if not libpq_supports_require_auth():
+        findings.append(
+            Finding(
+                "tls",
+                scram_label,
+                "ATTENTION",
+                "not run: the installed libpq does not support require_auth",
+            )
+        )
+        return findings
+    scram_only = _checked_tls(
+        probe_connect_kwargs(settings, address, mode="require_scram", backend_dir=backend_dir)
+    )
+    findings.append(_capability_probe(connect, scram_only, "require_scram"))
     return findings
 
 
@@ -592,7 +709,7 @@ def run(
     failure: str | None = None
     try:
         with _quiet_driver_logs():
-            if command != "tls":
+            if command not in TLS_ONLY_COMMANDS:  # these open no database session of their own
                 with read_only_session(connect_fn, connection_kwargs(settings, bdir)) as session:
                     findings += evaluate_session(session.info, session.ssl_in_use)
                     if command in ("settings", "all"):
@@ -605,6 +722,14 @@ def run(
                         findings += inspect_event_triggers(session)
             if command in ("tls", "all"):
                 findings += inspect_tls(settings, bdir, connect_fn, resolve or resolve_addresses)
+            if command == "tls-negative":
+                findings += inspect_tls_negative(
+                    settings, bdir, connect_fn, resolve or resolve_addresses
+                )
+            if command == "tls-capability":
+                findings += inspect_tls_capability(
+                    settings, bdir, connect_fn, resolve or resolve_addresses
+                )
     except psycopg.Error as exc:
         failure = exc.sqlstate or type(exc).__name__
     if failure is not None:

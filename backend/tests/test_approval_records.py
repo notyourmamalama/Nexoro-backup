@@ -118,16 +118,17 @@ VALID = render(RECORD, function_values(FUNCTION))
 # ---------------------------------------------------------------- policy and file location
 
 
-def test_the_real_policy_has_no_approvals_and_no_facts() -> None:
-    assert (
-        policy_entries(
-            policy.APPROVED_EVENT_TRIGGERS,
-            policy.APPROVED_RLS_AUTO_ENABLE,
-            policy.SUPABASE_EVENT_TRIGGER_FACTS,
-        )
-        == []
-    )
-    assert validated_policy() == records.ValidatedPolicy((), None, None, (), False)
+def test_the_real_policy_is_exactly_the_validated_reviewed_state() -> None:
+    result = validated_policy()
+    assert result.problems == ()
+    # nothing in the policy file was dropped by the validator
+    assert result.triggers == policy.APPROVED_EVENT_TRIGGERS and len(result.triggers) == 7
+    assert result.function == policy.APPROVED_RLS_AUTO_ENABLE is not None
+    assert result.facts == policy.SUPABASE_EVENT_TRIGGER_FACTS is not None
+    assert len(policy.APPROVED_FINDING_DISPOSITIONS) == 6
+    for entry in policy.APPROVED_EVENT_TRIGGERS:
+        assert entry.record.reviewed_by != entry.record.approved_by
+        assert "AI-assisted" in entry.record.reviewed_by  # no human review is claimed
 
 
 def test_decisions_path_is_derived_from_the_module_location() -> None:

@@ -7,6 +7,11 @@ returned, as UTF-8, with nothing added or removed (its output normally ends with
 Nothing is normalised: carriage returns, invalid UTF-8 and empty files are refused, and the byte
 length and final newline are printed so a copy/paste change is visible. The result is compared with
 the SQL-editor hash and the inspection report; all three must match.
+
+One canonical form, everywhere: SHA-256 over the UTF-8 bytes of the text, lower-case hex. The server
+side is ``encode(sha256(convert_to(pg_get_functiondef(oid), 'UTF8')), 'hex')``
+(``app.db.inspection_sql``), independent of the server's own encoding. No Unicode normalisation, no
+whitespace trimming, no line-ending conversion happens on either side.
 """
 
 import hashlib
@@ -27,6 +32,10 @@ def fingerprint(data: bytes) -> Fingerprint:
         raise ValueError("empty definition")
     if b"\r" in data:
         raise ValueError("carriage return found: the text was altered (CRLF) after export")
+    if data.startswith(b"\xef\xbb\xbf"):
+        raise ValueError("byte order mark found: an editor added it; the server text has none")
+    if b"\x00" in data:
+        raise ValueError("NUL byte found: PostgreSQL text can never contain one")
     try:
         data.decode("utf-8")
     except UnicodeDecodeError as exc:

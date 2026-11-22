@@ -266,7 +266,7 @@ parameterized queries, no dynamic SQL from input, and least-privilege grants.
 **Required protections**
 | ID | Protection | Status |
 |---|---|---|
-| SEC-C1 | Secrets only in environment / secret stores; `.env*` git-ignored; `.env.example` placeholders only | **Implemented** (Phase 0; checked manually with `git check-ignore` and a pattern scan, not yet automated) |
+| SEC-C1 | Secrets only in environment / secret stores; `.env*` git-ignored; `.env.example` placeholders only | **Implemented** (Phase 0; checked manually with `git check-ignore` and a pattern scan; *automated 2026-11-21* by `backend/tests/test_secret_hygiene.py`: environment files ignored and untracked, no recognisable secret in any committable file) |
 | SEC-C2 | Only public values use `NEXT_PUBLIC_`; no server secret ever reaches the frontend | **Implemented** (convention + `.env.example` warning); automated check pending |
 | SEC-C3 | Separate secrets per environment (dev ≠ test ≠ production) | **Verified for dev vs test** (Stage 1.0 B2, 2026-11-10: refs, usernames, database passwords, keys and generated secrets all distinct). Production not yet created |
 | SEC-C4 | Log redaction: `Authorization` headers, tokens, keys, `app.ctx`, passwords | Designed (approved) |
@@ -711,7 +711,10 @@ current client-to-pooler path, A2, 2026-11-12).**
     SCRAM-SHA-256, **every Nexoro connection fails**, by design; there is no fallback.
   - **Not verified:** `nexoro_app` (the role does not exist yet), `nexoro-dev`, future pooler
     configurations, and the pooler-to-database hop. **The live re-check under enforcement (DBT-T5 to
-    DBT-T7) has not been run**; it needs separate authorization.
+    DBT-T7) had not been run on 2026-11-12**; it needs separate authorization. *Update 2026-11-21:* the
+    owner ran it for the `postgres` user on `nexoro-test` on 2026-11-15 (recovered console output,
+    `docs/evidence/`; owner-run, not independently verified; see `DECISIONS.md` "L-3 live results").
+    `nexoro_app` (the role now exists, with no recorded live login as it) and `nexoro-dev` are still not checked.
 - **Scope of both capability checks:** they concern only the **client-to-pooler** connection (Nexoro
   to Supavisor), where the client authenticates. The **pooler-to-database** connection (Supavisor to
   PostgreSQL) is a separate connection that Nexoro does not control; a positive result says nothing
@@ -727,7 +730,7 @@ current client-to-pooler path, A2, 2026-11-12).**
 | DBT-T4 | TLS options, any query parameter and non-pooler hosts in the URL are rejected (`test_db_url.py`) | 1.1 (offline, passing) |
 | DBT-T5 | **Live:** `verify-full` succeeds against the shared pooler with the downloaded root CA (read-only control connection); a wrong CA (`backend/certs/unrelated-test-ca.pem`) and a wrong hostname both fail by certificate verification; the negative probes are password-free. Offline half passing (`test_tls_probe.py`, `test_inspection.py`, `test_probe_auth_runtime.py`) | 1.2 (offline passing; **live passed** (A2, 2026-11-12, `nexoro-test`)) |
 | DBT-T6 | **Live:** channel-binding capability (V10) and SCRAM-only capability (L-3 Phase 1) recorded by `inspection tls`; inconclusive results fail. Offline refusal behaviour passing | 1.2 (offline passing; **live recorded** (A2, 2026-11-12, `nexoro-test`): channel binding not supported; SCRAM-only supported) |
-| DBT-T8 | **L-3 Phase 2 (offline):** every authenticated engine (pooled, migration, app) and every authenticated probe and inspection session carries `require_auth=scram-sha-256`; a construction path that omits or alters it is refused before the driver is reached; `PGREQUIREAUTH` is refused and `PGCHANNELBINDING` is not; against a loopback fake server, the production arguments send no password for cleartext, MD5 or no-authentication requests, also with `PGREQUIREAUTH` set to a weaker value (explicit wins; positive control proves libpq reads the variable); a pooler without SCRAM makes inspection fail closed on its first connection with value-free output; negative probes keep `require_auth=none`; `channel_binding` stays unset (`test_db_engine.py`, `test_app_engine.py`, `test_tls_probe.py`, `test_inspection.py`, `test_probe_auth_runtime.py`) | 1.2 (offline passing; **live re-check not done**) |
+| DBT-T8 | **L-3 Phase 2 (offline):** every authenticated engine (pooled, migration, app) and every authenticated probe and inspection session carries `require_auth=scram-sha-256`; a construction path that omits or alters it is refused before the driver is reached; `PGREQUIREAUTH` is refused and `PGCHANNELBINDING` is not; against a loopback fake server, the production arguments send no password for cleartext, MD5 or no-authentication requests, also with `PGREQUIREAUTH` set to a weaker value (explicit wins; positive control proves libpq reads the variable); a pooler without SCRAM makes inspection fail closed on its first connection with value-free output; negative probes keep `require_auth=none`; `channel_binding` stays unset (`test_db_engine.py`, `test_app_engine.py`, `test_tls_probe.py`, `test_inspection.py`, `test_probe_auth_runtime.py`) | 1.2 (offline passing; **live re-check run by the owner on 2026-11-15 for `postgres` on `nexoro-test`**: recovered console output in `docs/evidence/`, owner-run and not independently verified; not done for `nexoro_app` or `nexoro-dev`) |
 | DBT-T7 | **Live, non-mutating:** `engine.read_only_transaction` yields `transaction_read_only = on` for the migration engine, and for the pooled engine on a fresh and on a re-used (pre-pinged) connection (`tests/test_engine_live.py`) | 1.2 (**live passed** (A2, 2026-11-12, `nexoro-test`)) |
 
 **Unresolved assumptions**
@@ -735,7 +738,8 @@ current client-to-pooler path, A2, 2026-11-12).**
   hostname (DBT-T5).
 - SCRAM-SHA-256 on the client-to-pooler path: **observed** (A2) for the `postgres` user on
   `nexoro-test` only, before enforcement. Unverified for `nexoro_app`, `nexoro-dev` and future pooler
-  configurations; the enforced pin has not been re-checked live.
+  configurations. *Update 2026-11-21:* the enforced pin was re-checked live for `postgres` on `nexoro-test`
+  on 2026-11-15 (owner-run, recovered, not independently verified); not for `nexoro_app` or `nexoro-dev`.
 - Channel binding (V10): **not supported** on the current client-to-pooler path (A2); RR-4.
 - Supavisor (pooler) logging cannot be inspected from SQL (see RR-2).
 - Each refused variable was checked against libpq's documented environment variables; their effect on

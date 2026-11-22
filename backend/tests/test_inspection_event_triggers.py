@@ -305,19 +305,24 @@ def statuses(findings: Sequence[Finding]) -> set[str]:
 # ---------------------------------------------------------------- policy data (correction 5, R7)
 
 
-def test_approvals_are_empty_and_facts_unset() -> None:
-    assert policy.APPROVED_EVENT_TRIGGERS == ()
-    assert policy.APPROVED_RLS_AUTO_ENABLE is None
-    assert policy.SUPABASE_EVENT_TRIGGER_FACTS is None
+def test_approvals_and_facts_are_the_reviewed_ones() -> None:
+    assert len(policy.APPROVED_EVENT_TRIGGERS) == 7
+    assert policy.APPROVED_RLS_AUTO_ENABLE is not None
+    assert policy.SUPABASE_EVENT_TRIGGER_FACTS is not None
 
 
 def test_policy_tables_cover_the_same_reviewed_versions() -> None:
     assert set(policy.EVENT_TYPES_BY_MAJOR) == set(policy.BOOTSTRAP_TAGS_BY_MAJOR)
     assert set(policy.EVENT_TYPES_BY_MAJOR) == set(policy.TEARDOWN_TAGS_BY_MAJOR)
+    assert set(policy.EVENT_TYPES_BY_MAJOR) == set(policy.MIGRATION_TAGS_BY_MAJOR)
     assert policy.ROLE_SEMANTICS_REVIEWED_MAJORS <= set(policy.EVENT_TYPES_BY_MAJOR)
     for major, events_ in policy.EVENT_TYPES_BY_MAJOR.items():
         assert policy.DDL_EVENTS <= events_
-        ours = policy.BOOTSTRAP_TAGS_BY_MAJOR[major] | policy.TEARDOWN_TAGS_BY_MAJOR[major]
+        ours = (
+            policy.BOOTSTRAP_TAGS_BY_MAJOR[major]
+            | policy.TEARDOWN_TAGS_BY_MAJOR[major]
+            | policy.MIGRATION_TAGS_BY_MAJOR[major]
+        )
         assert policy.DROP_TAGS <= ours
 
 
@@ -353,11 +358,21 @@ _STATEMENT_KINDS: tuple[tuple[str, str | None, str], ...] = (
     (r"SELECT ", None, "SELECT is not DDL"),
     (r"(CREATE|ALTER|DROP) ROLE ", None, "role commands act on shared objects"),
     (r"GRANT [a-z_, ]+ TO ", None, "role membership grants act on shared objects"),
+    (r"DO \$do\$", None, "DO is not in the firing matrix; its body only checks and raises"),
+    (r"INSERT INTO ", None, "DML is not DDL"),
+    (r"UPDATE ", None, "DML is not DDL"),
+    (r"CREATE TABLE ", "CREATE TABLE", ""),
+    (r"ALTER TABLE ", "ALTER TABLE", ""),
+    (r"DROP TABLE ", "DROP TABLE", ""),
+    (r"CREATE POLICY ", "CREATE POLICY", ""),
+    (r"DROP POLICY ", "DROP POLICY", ""),
     (r"GRANT [A-Z ]+ ON ", "GRANT", ""),
+    (r"GRANT [A-Z ]+\(", "GRANT", "column-level GRANT"),
     (r"REVOKE [A-Z ]+ ON ", "REVOKE", ""),
+    (r"REVOKE [A-Z ]+\(", "REVOKE", "column-level REVOKE"),
     (r"ALTER DEFAULT PRIVILEGES ", "ALTER DEFAULT PRIVILEGES", ""),
     (r"CREATE SCHEMA ", "CREATE SCHEMA", ""),
-    (r"CREATE FUNCTION ", "CREATE FUNCTION", ""),
+    (r"CREATE (OR REPLACE )?FUNCTION ", "CREATE FUNCTION", ""),
     (r"DROP FUNCTION ", "DROP FUNCTION", ""),
     (r"DROP OWNED BY ", "DROP OWNED", ""),
 )
@@ -385,9 +400,23 @@ def test_policy_tags_match_every_rendered_teardown_statement() -> None:
     assert _firing_tags(sqls) == policy.TEARDOWN_TAGS_BY_MAJOR[17]
 
 
+def test_policy_tags_match_every_rendered_migration_statement() -> None:
+    """The T9 gate also guards ``app.db.migrate``: its DDL must be in the reported firing set."""
+    from app.db.migrate import apply_statements, rollback_statements
+
+    # Everything the runner can emit: the apply and the rollback of the reviewed revision.
+    sqls = [s.sql for s in (*apply_statements(), *rollback_statements())]
+    assert _firing_tags(sqls) == policy.MIGRATION_TAGS_BY_MAJOR[17]
+    assert policy.EVENT_TYPES_BY_MAJOR.keys() == policy.MIGRATION_TAGS_BY_MAJOR.keys()
+    # every DROP the migrations emit also fires sql_drop: leaving one out would under-report
+    # which sql_drop triggers can fire (the unsafe direction)
+    emitted = _firing_tags(sqls)
+    assert {t for t in emitted if t.startswith("DROP ")} <= policy.DROP_TAGS
+
+
 def test_statement_classifier_rejects_unknown_statements() -> None:
     try:
-        _firing_tags(["CREATE TABLE nexoro.t (id int)"])
+        _firing_tags(["CREATE VIEW nexoro.v AS SELECT 1"])
     except AssertionError:
         pass
     else:
@@ -663,15 +692,20 @@ def test_no_approval_is_ok_while_approvals_are_empty() -> None:
 @pytest.mark.parametrize(
     ("overrides", "expected"),
     [
-        ({"tags": ["CREATE TABLE"]}, "fires for none of them"),
+        ({"tags": ["CREATE VIEW"]}, "fires for none of them"),
         (
             {"tags": None},
-            "fires for ALTER DEFAULT PRIVILEGES, CREATE FUNCTION, CREATE SCHEMA, DROP FUNCTION, "
-            "DROP OWNED, GRANT, REVOKE",
+            "fires for ALTER DEFAULT PRIVILEGES, ALTER TABLE, CREATE FUNCTION, "
+            "CREATE POLICY, "
+            "CREATE SCHEMA, CREATE TABLE, DROP FUNCTION, DROP OWNED, DROP POLICY, "
+            "DROP TABLE, GRANT, REVOKE",
         ),
-        ({"tags": ["GRANT", "CREATE TABLE"]}, "fires for GRANT"),
+        ({"tags": ["GRANT", "CREATE TABLE"]}, "fires for CREATE TABLE, GRANT"),
         ({"event": "ddl_command_start", "tags": ["DROP OWNED"]}, "fires for DROP OWNED"),
-        ({"event": "sql_drop", "tags": None}, "fires for DROP FUNCTION, DROP OWNED"),
+        (
+            {"event": "sql_drop", "tags": None},
+            "fires for DROP FUNCTION, DROP OWNED, DROP POLICY, DROP TABLE",
+        ),
         ({"event": "sql_drop", "tags": ["GRANT"]}, "fires for none of them"),
         ({"tags": None, "enabled": "D"}, "(currently disabled)"),
         ({"event": "table_rewrite", "tags": None}, "table_rewrite: not fired by them"),
@@ -1338,13 +1372,21 @@ def test_createrole_with_admin_is_labelled_takeover() -> None:
 INVOKER_PATH = f"{RLS}: invoker search_path"
 
 
-def test_pinned_search_path_is_unset_and_matches_the_rendered_sql() -> None:
+def test_pinned_search_path_matches_the_rendered_sql_and_precedes_the_first_ddl() -> None:
     pinned = policy.BOOTSTRAP_PINNED_SEARCH_PATH
-    assert pinned is None
+    assert pinned == "pg_catalog, pg_temp"  # pg_temp listed once and last (M2 option B)
     config = bootstrap_config_from_mapping({"NEXORO_APP_CONNECTION_LIMIT": "7"})
     for statements in (render_bootstrap(config, RENDER_PLACEHOLDER_VERIFIER), render_teardown()):
-        session_sets = [s.sql for s in statements if s.sql.startswith("SET LOCAL search_path")]
-        assert session_sets == ([] if pinned is None else [f"SET LOCAL search_path = {pinned}"])
+        sql = [s.sql for s in statements]
+        at = [i for i, text in enumerate(sql) if text.startswith("SET LOCAL search_path")]
+        assert [sql[i] for i in at] == [f"SET LOCAL search_path = {pinned}"]  # exactly once
+        # nothing but the transaction's own timeouts runs before it: no role is created or assumed
+        # and no GRANT, REVOKE, CREATE, ALTER or DROP precedes it
+        assert all(
+            text.startswith(("SET LOCAL lock_timeout", "SET LOCAL statement_timeout"))
+            for text in sql[: at[0]]
+        )
+        assert sql[at[0] + 1].split()[0] in {"CREATE", "SET"}  # the DDL starts right after it
 
 
 def test_unpinned_invoker_without_its_own_search_path_needs_attention() -> None:

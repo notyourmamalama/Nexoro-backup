@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 from pydantic import SecretStr
 
 from app.db.bootstrap_config import BootstrapConfig
+from app.db.ddl_hook_policy import BOOTSTRAP_PINNED_SEARCH_PATH
 from app.db.errors import DatabaseConfigError
 from app.db.names import (
     ALL_NEXORO_ROLES,
@@ -142,6 +143,18 @@ def _password_statements(verifier: SecretStr) -> list[Statement]:
     ]
 
 
+def pin_search_path() -> list[Statement]:
+    """M2: pin the session's search_path before the first DDL statement, so an invoker event-trigger
+    hook without its own ``SET search_path`` resolves names through ``pg_catalog`` first and never
+    searches the session's temporary schema first. ``SET LOCAL`` ends with the transaction, and the
+    value is the one the hook inspection evaluates (``BOOTSTRAP_PINNED_SEARCH_PATH``)."""
+    if BOOTSTRAP_PINNED_SEARCH_PATH is None:
+        return []
+    return [
+        Statement("pin search_path (M2)", f"SET LOCAL search_path = {BOOTSTRAP_PINNED_SEARCH_PATH}")
+    ]
+
+
 def render_bootstrap(config: BootstrapConfig, verifier: SecretStr) -> list[Statement]:
     """Statements to run, in order, inside **one** transaction as ``postgres``."""
     if config.connection_limit is None:
@@ -151,6 +164,7 @@ def render_bootstrap(config: BootstrapConfig, verifier: SecretStr) -> list[State
     statements = [
         Statement("bound lock wait", "SET LOCAL lock_timeout = '5s'"),
         Statement("bound statement time", "SET LOCAL statement_timeout = '60s'"),
+        *pin_search_path(),
     ]
     for owner in OWNER_ROLES:
         statements.append(
@@ -193,7 +207,10 @@ def render_teardown() -> list[Statement]:
     ``DROP OWNED BY`` (run as each owner) drops that owner's schemas, objects, grants and default
     privileges; the roles are then dropped (their memberships go with them).
     """
-    statements = [Statement("bound lock wait", "SET LOCAL lock_timeout = '5s'")]
+    statements = [
+        Statement("bound lock wait", "SET LOCAL lock_timeout = '5s'"),
+        *pin_search_path(),
+    ]
     for owner in OWNER_ROLES:
         statements.append(Statement(f"act as {owner}", f"SET LOCAL ROLE {owner}"))
         statements.append(Statement(f"drop objects of {owner}", f"DROP OWNED BY {owner}"))

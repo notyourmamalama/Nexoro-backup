@@ -25,14 +25,14 @@ from app.core.env_files import (
     read_env_value,
 )
 from app.db.errors import DatabaseConfigError, TestIsolationError
-from app.db.settings import DatabaseSettings, database_settings_from_mapping
+from app.db.settings import DATABASE_SETTING_KEYS, DatabaseSettings, database_settings_from_mapping
 from app.db.url import build_admin_url
 
 
 def require_test_database(backend_dir: Path = BACKEND_DIR) -> DatabaseSettings:
     """Return validated test-project settings, or raise ``TestIsolationError``."""
     try:
-        values = read_env_file("test", backend_dir)
+        values = read_env_file("test", backend_dir, DATABASE_SETTING_KEYS)
     except EnvFileMissingError:
         raise TestIsolationError("Database tests refused: backend/.env.test is missing") from None
 

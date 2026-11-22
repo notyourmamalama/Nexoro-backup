@@ -60,6 +60,14 @@ class DatabaseSettings(BaseModel):
         return path if path.is_absolute() else (backend_dir / path)
 
 
+# The only env names the database settings read. Callers that need nothing else (the guard, the
+# inspection and capture tools, the migration runner) read just these, so an application password in
+# the same file never enters their memory.
+DATABASE_SETTING_KEYS: frozenset[str] = frozenset(
+    field.alias for field in DatabaseSettings.model_fields.values() if field.alias
+)
+
+
 def database_settings_from_mapping(values: dict[str, str]) -> DatabaseSettings:
     """Validate settings from a mapping. Errors never include values."""
     cleaned = {k: v for k, v in values.items() if v != ""}
@@ -74,4 +82,4 @@ def database_settings_from_mapping(values: dict[str, str]) -> DatabaseSettings:
 
 def load_database_settings(kind: EnvKind, backend_dir: Path = BACKEND_DIR) -> DatabaseSettings:
     """Load database settings from exactly one explicitly selected env file."""
-    return database_settings_from_mapping(read_env_file(kind, backend_dir))
+    return database_settings_from_mapping(read_env_file(kind, backend_dir, DATABASE_SETTING_KEYS))

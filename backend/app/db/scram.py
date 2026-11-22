@@ -92,3 +92,16 @@ def is_scram_verifier(value: str) -> bool:
     *plaintext* password and hashes it, so a malformed verifier must never reach the server.
     """
     return VERIFIER_PATTERN.fullmatch(value) is not None
+
+
+def verifier_search_terms(verifier: str) -> tuple[str, str]:
+    """Distinctive fragments of a THROWAWAY verifier for searching logs: (salt, StoredKey prefix).
+
+    Only for the SEC-T8b canary, whose password is random, never used and rolled back. Never call
+    this on a real verifier, and never print a whole verifier: a fragment is enough to find it.
+    """
+    if not is_scram_verifier(verifier):
+        raise ValueError("not a SCRAM-SHA-256 verifier")
+    salt = verifier.split("$")[1].split(":", 1)[1]
+    stored_key = verifier.split("$")[2].split(":", 1)[0]
+    return salt, stored_key[:20]

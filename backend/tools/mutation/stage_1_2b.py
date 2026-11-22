@@ -593,8 +593,8 @@ MUTATIONS: list[tuple[str, list[tuple[str, str, str]], str]] = [
         [
             (
                 "app/db/inspection.py",
-                "        with _read_only_on(conn):\n            pass\n",
-                "        conn.close()\n",
+                "        with _read_only_on(conn) as session:\n            over_tls = session.ssl_in_use\n",
+                "        conn.close()\n        over_tls = True\n",
             ),
         ],
         "tests/test_inspection.py",
@@ -750,8 +750,8 @@ MUTATIONS: list[tuple[str, list[tuple[str, str, str]], str]] = [
         [
             (
                 "app/db/inspection_checks.py",
-                "    problem = _trigger_metadata_problem(row)",
-                "    problem = None",
+                "    problem = _trigger_metadata_problem(row)\n    if problem is not None:\n        return [Finding(s, label",
+                "    problem = None\n    if problem is not None:\n        return [Finding(s, label",
             ),
         ],
         "tests/test_inspection_event_triggers.py",
@@ -944,26 +944,26 @@ MUTATIONS: list[tuple[str, list[tuple[str, str, str]], str]] = [
         "tests/test_inspection_event_triggers.py",
     ),
     (
-        "M-3 policy function pre-approved",
+        "M-3 policy record self-approved (reviewer equals approver)",
         [
             (
                 "app/db/ddl_hook_policy.py",
-                "APPROVED_RLS_AUTO_ENABLE: Final[ApprovedFunction | None] = None",
-                "APPROVED_RLS_AUTO_ENABLE: Final[ApprovedFunction | None] = object.__new__(ApprovedFunction)",
+                'approved_by="Atul (human project owner)"',
+                'approved_by="Claude Sonnet 5.5 (AI-assisted technical review)"',
             ),
         ],
-        "tests/test_inspection_event_triggers.py",
+        "tests/test_approval_records.py::test_the_real_policy_is_exactly_the_validated_reviewed_state",
     ),
     (
-        "M-3 policy trigger pre-approved",
+        "M-3 policy facts differ from the reviewed record",
         [
             (
                 "app/db/ddl_hook_policy.py",
-                "APPROVED_EVENT_TRIGGERS: Final[tuple[ApprovedTrigger, ...]] = ()",
-                "APPROVED_EVENT_TRIGGERS: Final[tuple[ApprovedTrigger, ...]] = (object.__new__(ApprovedTrigger),)",
+                'supautils_version="not exposed',
+                'supautils_version="changed after review: not exposed',
             ),
         ],
-        "tests/test_inspection_event_triggers.py",
+        "tests/test_approval_records.py::test_the_real_policy_is_exactly_the_validated_reviewed_state",
     ),
     (
         "M-3 bootstrap tag missing from policy",
@@ -1256,8 +1256,8 @@ MUTATIONS: list[tuple[str, list[tuple[str, str, str]], str]] = [
         [
             (
                 "app/db/inspection_checks.py",
-                "    problem = _function_metadata_problem(row)\n    if problem is not None:",
-                "    problem = None\n    if problem is not None:",
+                "    problem = _function_metadata_problem(row)\n    if problem is not None:\n        return [Finding(section, subject",
+                "    problem = None\n    if problem is not None:\n        return [Finding(section, subject",
             ),
         ],
         "tests/test_inspection_event_triggers.py",

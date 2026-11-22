@@ -12,6 +12,7 @@ never change a value read from a file (security review H1). Values are returned 
 and never loaded into ``os.environ``.
 """
 
+from collections.abc import Collection
 from pathlib import Path
 from typing import Literal
 
@@ -46,10 +47,24 @@ def _existing(kind: EnvKind, backend_dir: Path) -> Path:
     return path
 
 
-def read_env_file(kind: EnvKind, backend_dir: Path = BACKEND_DIR) -> dict[str, str]:
-    """Read exactly one env file, selected by kind, literally. Never falls back to another file."""
-    values = dotenv_values(_existing(kind, backend_dir), interpolate=False)
-    return {key: (value or "").strip() for key, value in values.items()}
+def read_env_file(
+    kind: EnvKind, backend_dir: Path = BACKEND_DIR, keys: Collection[str] | None = None
+) -> dict[str, str]:
+    """Read exactly one env file, selected by kind, literally. Never falls back to another file.
+
+    With ``keys`` only those names are collected: no other value of the file (an application
+    password, say) is ever held in memory by the caller. Parsing is the same as without ``keys``.
+    """
+    if keys is None:
+        values = dotenv_values(_existing(kind, backend_dir), interpolate=False)
+        return {key: (value or "").strip() for key, value in values.items()}
+    wanted = frozenset(keys)
+    selected: dict[str, str] = {}
+    with _existing(kind, backend_dir).open(encoding="utf-8") as stream:
+        for binding in parse_stream(stream):
+            if binding.key in wanted:
+                selected[binding.key] = (binding.value or "").strip()
+    return selected
 
 
 def read_env_value(kind: EnvKind, key: str, backend_dir: Path = BACKEND_DIR) -> str | None:

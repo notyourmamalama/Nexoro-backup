@@ -25,11 +25,15 @@ from pathlib import Path
 from app.core.env_files import BACKEND_DIR
 from app.db import ddl_hook_policy as policy
 from app.db.ddl_hook_policy import (
+    ACCEPTABLE_FINDING_TYPES,
+    ACCEPTED_RISK,
+    DISPOSITION_VALUES,
     SECURITY_ATTRIBUTES,
     ApprovalRecord,
     ApprovedFunction,
     ApprovedRole,
     ApprovedTrigger,
+    FindingDisposition,
     RoleController,
     SupabaseFactsRecord,
 )
@@ -149,12 +153,31 @@ def facts_coverage_problems(facts: SupabaseFactsRecord) -> list[str]:
     return problems
 
 
+def disposition_label(d: FindingDisposition) -> str:
+    return f"disposition {d.trigger} {d.finding_type}"
+
+
+def disposition_values(d: FindingDisposition) -> dict[str, str]:
+    return {
+        "disposition": d.disposition,
+        "disposition-trigger": d.trigger,
+        "disposition-function": f"{d.function_schema}.{d.function_name}",
+        "disposition-function-sha256": d.function_sha256,
+        "disposition-finding-type": d.finding_type,
+        "disposition-finding-detail": d.finding_detail,
+        "disposition-rationale": d.rationale,
+    }
+
+
 def policy_entries(
     triggers: Sequence[ApprovedTrigger],
     function: ApprovedFunction | None,
     facts: SupabaseFactsRecord | None,
+    dispositions: Sequence[FindingDisposition] = (),
 ) -> list[Entry]:
     entries: list[Entry] = []
+    for d in dispositions:
+        entries.append((disposition_label(d), d.record, disposition_values(d), True))
     for t in triggers:
         entries.append((f"trigger {t.name}", t.record, trigger_values(t), True))
         entries.append(
@@ -202,8 +225,22 @@ def parse_record(block: str) -> tuple[dict[str, str], list[str]]:
     return values, problems
 
 
+UNFILLED_MARKER = "<"
+
+
+def is_unfilled(value: str) -> bool:
+    """True for a captured-but-not-completed field (``<...>`` or the word UNFILLED).
+
+    ``app.db.hook_records`` prints every human field this way. A value like that is never a review:
+    the validator refuses it wherever a person must have written something.
+    """
+    return value.strip().startswith(UNFILLED_MARKER) or "unfilled" in value.lower()
+
+
 def _record_problems(record: ApprovalRecord) -> list[str]:
     problems = []
+    if is_unfilled(record.reviewed_by) or is_unfilled(record.approved_by):
+        problems.append("reviewer or approver is an unfilled placeholder")
     if not record.reviewed_by.strip() or not record.approved_by.strip():
         problems.append("reviewer and approver required")
     elif record.reviewed_by.strip().lower() == record.approved_by.strip().lower():
@@ -253,6 +290,8 @@ def record_problems(
             for key in STATEMENT_KEYS:
                 if not found.get(key):
                     problems.append(f"record lacks {key}")
+                elif is_unfilled(found[key]):
+                    problems.append(f"{key} is an unfilled placeholder")
             unknown = sorted(set(found) - set(expected) - set(STATEMENT_KEYS))
             if unknown:
                 problems.append(f"record has unexpected keys: {', '.join(unknown)}")
@@ -281,9 +320,82 @@ class ValidatedPolicy:
     facts: SupabaseFactsRecord | None
     problems: tuple[str, ...]
     configured: bool
+    # Only ACCEPTED_RISK dispositions that passed every check; empty unless genuinely reviewed.
+    dispositions: tuple[FindingDisposition, ...] = ()
 
 
 NOT_CONFIGURED = ValidatedPolicy((), None, None, (), False)
+
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+MIN_RATIONALE_LENGTH = 20
+
+
+def _disposition_field_problems(d: FindingDisposition) -> list[str]:
+    problems = []
+    if d.disposition not in DISPOSITION_VALUES:
+        problems.append("unknown disposition value")
+    if d.finding_type not in ACCEPTABLE_FINDING_TYPES:
+        problems.append("this finding type can never be accepted")
+    if (d.function_schema, d.function_name) == policy.RLS_AUTO_ENABLE:
+        problems.append("public.rls_auto_enable findings stay blocking")
+    if not _SHA256.fullmatch(d.function_sha256):
+        problems.append("function hash is not a sha256")
+    for field, value in (
+        ("trigger", d.trigger),
+        ("function schema", d.function_schema),
+        ("function name", d.function_name),
+        ("finding detail", d.finding_detail),
+    ):
+        if not value.strip() or value != value.strip() or "\n" in value:
+            problems.append(f"{field} missing or not a single trimmed line")
+    rationale = d.rationale
+    if len(rationale.strip()) < MIN_RATIONALE_LENGTH or "\n" in rationale:
+        problems.append("rationale missing, too short or not a single line")
+    if is_unfilled(rationale):
+        problems.append("rationale is an unfilled placeholder")
+    return problems
+
+
+def _disposition_target_problems(
+    d: FindingDisposition, triggers: Sequence[ApprovedTrigger]
+) -> list[str]:
+    """The disposition must name a validly approved hook function with this exact hash."""
+    match = next((t for t in triggers if t.name == d.trigger), None)
+    if match is None:
+        return ["no validly approved event trigger of this name"]
+    function = match.function
+    if (function.schema, function.name) != (d.function_schema, d.function_name):
+        return ["the approved trigger uses a different function"]
+    if function.definition_sha256 != d.function_sha256:
+        return ["function hash differs from the approved function (stale)"]
+    if function.security_definer:
+        return ["only an invoker function can carry this finding type"]
+    return []
+
+
+def validated_dispositions(
+    dispositions: Sequence[FindingDisposition],
+    per_entry: Mapping[str, list[str]],
+    valid_triggers: Sequence[ApprovedTrigger],
+    duplicates: Sequence[str],
+) -> tuple[tuple[FindingDisposition, ...], list[str]]:
+    """The ACCEPTED_RISK dispositions with a valid record, fields and approved target."""
+    kept: list[FindingDisposition] = []
+    problems = [f"{label}: duplicate disposition, all copies ignored" for label in duplicates]
+    for d in dispositions:
+        label = disposition_label(d)
+        if label in duplicates:
+            continue
+        found = [
+            *per_entry.get(label, ["no record entry"]),
+            *_disposition_field_problems(d),
+            *_disposition_target_problems(d, valid_triggers),
+        ]
+        if found:
+            problems += [f"{label}: {p}" for p in found]
+        elif d.disposition == ACCEPTED_RISK:
+            kept.append(d)
+    return tuple(kept), problems
 
 
 def read_decisions(path: Path, repository_root: Path) -> tuple[str | None, str | None]:
@@ -312,10 +424,14 @@ def validate(
     facts: SupabaseFactsRecord | None,
     decisions_path: Path,
     repository_root: Path,
+    dispositions: Sequence[FindingDisposition] = (),
 ) -> ValidatedPolicy:
     """Keep only approvals and facts whose records are valid; never read the file when unused."""
-    entries = policy_entries(triggers, function, facts)
-    if not entries:
+    labels = [disposition_label(d) for d in dispositions]
+    duplicates = sorted({label for label in labels if labels.count(label) > 1})
+    usable = [d for d in dispositions if disposition_label(d) not in duplicates]
+    entries = policy_entries(triggers, function, facts, usable)
+    if not entries and not duplicates:
         return ValidatedPolicy((), None, None, (), False)
     text, problem = read_decisions(decisions_path, repository_root)
     if text is None:
@@ -339,7 +455,14 @@ def validate(
     valid_facts = (
         facts if facts is not None and not per_entry["Supabase event-trigger facts"] else None
     )
-    return ValidatedPolicy(valid_triggers, valid_function, valid_facts, tuple(problems), True)
+    accepted, disposition_problems = validated_dispositions(
+        dispositions, per_entry, valid_triggers, duplicates
+    )
+    # The per-entry record problems of dispositions were already listed above; keep only the new.
+    problems += [p for p in disposition_problems if p not in problems]
+    return ValidatedPolicy(
+        valid_triggers, valid_function, valid_facts, tuple(problems), True, accepted
+    )
 
 
 def validated_policy() -> ValidatedPolicy:
@@ -350,4 +473,5 @@ def validated_policy() -> ValidatedPolicy:
         policy.SUPABASE_EVENT_TRIGGER_FACTS,
         DECISIONS_PATH,
         REPOSITORY_ROOT,
+        policy.APPROVED_FINDING_DISPOSITIONS,
     )

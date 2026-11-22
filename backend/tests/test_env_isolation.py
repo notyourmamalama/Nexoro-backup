@@ -105,3 +105,25 @@ def test_app_env_file_is_absolute_when_enabled(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.delenv("NEXORO_DISABLE_DOTENV")
     result = app_env_file()
     assert result is None or (result.is_absolute() and result == BACKEND_DIR / ".env")
+
+
+def test_keyed_read_matches_the_full_read_and_collects_nothing_else(tmp_path: Path) -> None:
+    (tmp_path / ".env.test").write_text(
+        "# comment\n"
+        'export DATABASE_ADMIN_URL="postgresql://u:p@h:5432/d"\n'
+        "SUPABASE_PROJECT_REF='abc'\n"
+        "NEXORO_APP_DB_PASSWORD=sentinel-secret-value\n"
+        "EMPTY=\n"
+        "DUPE=1\n"
+        "DUPE=2\n"
+        "NOVALUE\n",
+        encoding="utf-8",
+    )
+    keys = {"DATABASE_ADMIN_URL", "SUPABASE_PROJECT_REF", "EMPTY", "DUPE", "MISSING"}
+    full = read_env_file("test", tmp_path)
+    keyed = read_env_file("test", tmp_path, keys)
+    assert keyed == {k: v for k, v in full.items() if k in keys}
+    assert keyed["DUPE"] == "2" and "MISSING" not in keyed
+    assert "NEXORO_APP_DB_PASSWORD" not in keyed
+    assert "sentinel-secret-value" not in repr(keyed)
+    assert read_env_file("test", tmp_path, set()) == {}

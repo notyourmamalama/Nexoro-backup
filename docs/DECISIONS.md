@@ -719,6 +719,12 @@ uncommitted, pending review; SECURITY_PLAN SEC-C12 / SEC-T10 / RR-3)**
   None; a test ties it to the rendered SQL). Recommended fix (option B, not implemented, needs
   approval with T9): `SET LOCAL search_path = pg_catalog, pg_temp` before the first DDL statement
   of the bootstrap and teardown transactions.
+  *Update 2026-11-21:* option B is **implemented offline** on the project owner's instruction in chat (no signed 
+  approval record exists for it): `render_bootstrap` and `render_teardown` emit `SET LOCAL search_path = pg_catalog, pg_temp` 
+  once, after the transaction's own timeouts and before the first DDL statement, and `BOOTSTRAP_PINNED_SEARCH_PATH` carries the 
+  same value. Verified offline and on a disposable local PostgreSQL 17.11 only. **It has not been applied to `nexoro-test`, 
+  `nexoro-dev` or any other database**; the 2026-11-16 TEST bootstrap ran the earlier SQL. Applying it needs its own authorization.
+  *Update 2026-11-22:* the project owner extended the same pin, by instruction in chat (again no signed approval record), to the **migration apply and rollback** transactions: `apply_statements` and `rollback_statements` (`app.db.migrate`) now start with `SET LOCAL search_path = pg_catalog, pg_temp`, the same constant and SQL, because those runners pass the same T9 gate. Transaction-local (checked on a reused local PostgreSQL 17.11 connection); not applied to any live database.
 - **Trigger function identity (L2):** the trigger's function (by OID) must equal the by-name
   lookup in owner, SECURITY DEFINER, language and definition hash, with no arguments and return
   type `event_trigger`; any difference is UNKNOWN.
@@ -808,6 +814,12 @@ uncommitted, pending review; SECURITY_PLAN SEC-C12 / SEC-T10 / RR-3)**
   created), `nexoro-dev`, future pooler configurations and the pooler-to-database hop.
 - **Not done:** the live re-check under enforcement (DBT-T5 to DBT-T7). It needs separate
   authorization; until then L-3 Phase 2 is verified offline only.
+  *Update 2026-11-21 (evidence recovery):* the statement above was true on 2026-11-12 and is superseded in
+  part. The owner ran the three-login re-check on `nexoro-test` as `postgres` on 2026-11-15 (see "L-3 live
+  results"). Its console output was recovered from the Claude session transcript and is preserved in
+  `docs/evidence/` (`MANIFEST.md`): **owner-run and recovered, not independently verified**. Still not done:
+  `nexoro_app` (the role exists in the 2026-11-16 capture but no live login as it is recorded),
+  `nexoro-dev`, the pooler-to-database hop.
 - **Evidence (offline only; no database contacted).** The final tree is uncommitted on top of
   `88ebeef`. Product code: `engine.py` (`require_auth` pin, `PGREQUIREAUTH` refused, guard),
   `inspection.py` (authentication check with the declared negative-probe exception), `tls_probe.py`
@@ -831,6 +843,8 @@ uncommitted, pending review; SECURITY_PLAN SEC-C12 / SEC-T10 / RR-3)**
     Every authenticated probe now inherits the pin, so the mutant is equivalent; it is superseded by
     #153. The reason is recorded in `tools/mutation/stage_1_2b.py`.
   - **Still open:** the live DBT-T5–T7 re-check under enforcement; RR-4 (no channel binding).
+    *Update 2026-11-21:* the live re-check was run for `postgres` on `nexoro-test` on 2026-11-15
+    (owner-run, console output recovered; see "L-3 live results"). Open: `nexoro_app`, `nexoro-dev`, RR-4.
 
 **Hook approval procedure (M3).** No step may be skipped; D4 (human SQL-editor reads) is not yet
 authorized, so no approval can be made today.
@@ -887,6 +901,20 @@ function-owner-controllers: <role(flags), ...>
 
 For each DDL-executing role, `function-execution-roles` records the effective execution role of invoker-security trigger functions when that role fires DDL (normally the firing role under PostgreSQL invoker semantics); definer-security trigger functions are evidenced individually through their corresponding hook approval records' `function-security-definer` and `function-owner` fields.
 
+**Finding dispositions (T9).** Every ATTENTION finding blocks by default. A record may accept ONE
+finding of ONE already-approved hook function, never more: `disposition: ACCEPTED_RISK` (the value
+`BLOCK` is valid and accepts nothing), `disposition-trigger`, `disposition-function`
+(`<schema>.<name>`), `disposition-function-sha256` (must equal the approved function's hash),
+`disposition-finding-type` (only `invoker search_path` is eligible), `disposition-finding-detail`
+(the exact observed finding text), `disposition-rationale` (one line, at least 20 characters), plus
+the usual reviewer, a different approver, date and `hash-comparison: match`, in its own record
+(`#### Hook approval: <anchor>`). The record counts only if the trigger approval is valid and the
+inspection run by the T9 gate on the apply connection reports exactly that finding text with the
+trigger and function approvals OK. A changed hash or finding text, a missing or duplicate record,
+or a record that matches no current finding blocks. `public.rls_auto_enable` findings can never be
+accepted this way. No wildcard exists. Dispositions are listed in
+`app.db.ddl_hook_policy.APPROVED_FINDING_DISPOSITIONS`, which is empty.
+
 **Hook approval records:** none. No event trigger, hook function or Supabase facts record has
 been approved.
 
@@ -920,6 +948,8 @@ been approved.
    those results, with separate approval.
    **Decided (director, 2026-11-12): A3 Option A**, implemented offline (L-3 Phase 2, 2026-11-12; uncommitted, pending review); see "L-3 Phase 2" above. The live
    re-check under enforcement is **not done**.
+   *Update 2026-11-21:* done for `postgres` on `nexoro-test` on 2026-11-15 (owner-run; recovered console
+   output, not independently verified; see "L-3 live results"). Not done for `nexoro_app` or `nexoro-dev`.
 4. The SCRAM verifier logging canary (SEC-T8b, RR-2), separately authorized. Until it passes, the
    bootstrap is not applied (Stage 1.2c).
 5. Still outstanding from Stage 1.0: `public.rls_auto_enable` examined read-only before any
@@ -948,3 +978,418 @@ been approved.
   in chat or logs.
 - Stage 1.0 is read-only and starts only after both projects and both local env files are ready.
 - No stage starts automatically. Each stage ends with a report and waits for review.
+
+### Hook approval records (2026-11-16, regenerated after the TEST bootstrap; AI-assisted review, human approver; no independent human review is claimed)
+
+#### Hook approval: ensure-rls
+reviewed-by: Claude Sonnet 5.5 (AI-assisted technical review)
+approved-by: Atul (human project owner)
+reviewed-on: 2026-11-16
+evidence-source: Owner-run read-only capture in the Supabase SQL editor on the TEST project (stage_a_3.json, stage_b_3.json, definitions_3.json, taken after the TEST bootstrap); replayed offline and the definition hash matched across the stage A, stage B and definitions captures
+evidence-review: Body read in full by AI-assisted analysis (Claude): SECURITY DEFINER loop over pg_event_trigger_ddl_commands that enables row level security on new public tables, search_path pg_catalog then pg_temp, EXECUTE revoked from PUBLIC; no independent human review is claimed
+properties-verified: Owner, security attributes, search_path, EXECUTE grants, event, tags and enabled state were compared by the T9 evaluator against that capture; no live re-check and no DEV evidence
+hash-comparison: match
+trigger: ensure_rls
+trigger-event: ddl_command_end
+trigger-enabled: O
+trigger-tags: CREATE TABLE, CREATE TABLE AS, SELECT INTO
+trigger-owner: postgres
+trigger-owner-attributes: createrole, createdb, replication, bypassrls, canlogin
+trigger-owner-inherit: true
+trigger-owner-inherited: anon, authenticated, authenticator, pg_create_subscription, pg_database_owner, pg_monitor, pg_read_all_data, pg_read_all_settings, pg_read_all_stats, pg_signal_backend, pg_stat_scan_tables, service_role, supabase_privileged_role
+trigger-owner-set-reachable: nexoro_admin_definer, nexoro_auth_definer, nexoro_owner, nexoro_sec_owner
+trigger-owner-administered: anon, authenticated, authenticator, nexoro_admin_definer, nexoro_app, nexoro_auth_definer, nexoro_owner, nexoro_sec_owner, pg_create_subscription, pg_monitor, pg_read_all_data, pg_signal_backend, service_role
+trigger-owner-session-administered: anon, authenticated, authenticator, nexoro_admin_definer, nexoro_app, nexoro_auth_definer, nexoro_owner, nexoro_sec_owner, pg_create_subscription, pg_monitor, pg_read_all_data, pg_signal_backend, service_role
+trigger-owner-session-admin-via-superuser: none
+trigger-owner-controllers: supabase_admin(superuser+createrole+can_set+has_privileges+can_administer+admin_via_membership)
+function: public.rls_auto_enable()
+function-kind: f
+function-return-type: event_trigger
+function-language: plpgsql
+function-security-definer: true
+function-definition-sha256: 5ec7baeef02049642187060c1ea024d75c822714728f6647d8dcc16fbbc650a2
+function-acl-default: false
+function-execute-acl: postgres
+function-effective-executors: postgres, supabase_admin
+function-owner: postgres
+function-owner-attributes: createrole, createdb, replication, bypassrls, canlogin
+function-owner-inherit: true
+function-owner-inherited: anon, authenticated, authenticator, pg_create_subscription, pg_database_owner, pg_monitor, pg_read_all_data, pg_read_all_settings, pg_read_all_stats, pg_signal_backend, pg_stat_scan_tables, service_role, supabase_privileged_role
+function-owner-set-reachable: nexoro_admin_definer, nexoro_auth_definer, nexoro_owner, nexoro_sec_owner
+function-owner-administered: anon, authenticated, authenticator, nexoro_admin_definer, nexoro_app, nexoro_auth_definer, nexoro_owner, nexoro_sec_owner, pg_create_subscription, pg_monitor, pg_read_all_data, pg_signal_backend, service_role
+function-owner-session-administered: anon, authenticated, authenticator, nexoro_admin_definer, nexoro_app, nexoro_auth_definer, nexoro_owner, nexoro_sec_owner, pg_create_subscription, pg_monitor, pg_read_all_data, pg_signal_backend, service_role
+function-owner-session-admin-via-superuser: none
+function-owner-controllers: supabase_admin(superuser+createrole+can_set+has_privileges+can_administer+admin_via_membership)
+
+#### Hook approval: issue-graphql-placeholder
+reviewed-by: Claude Sonnet 5.5 (AI-assisted technical review)
+approved-by: Atul (human project owner)
+reviewed-on: 2026-11-16
+evidence-source: Owner-run read-only capture in the Supabase SQL editor on the TEST project (stage_a_3.json, stage_b_3.json, definitions_3.json, taken after the TEST bootstrap); replayed offline and the definition hash matched across the stage A, stage B and definitions captures
+evidence-review: Body read in full by AI-assisted analysis (Claude): recreates the not-enabled graphql_public.graphql stub when pg_graphql is dropped; no dynamic SQL, no Nexoro schemas; no independent human review is claimed
+properties-verified: Owner, security attributes, search_path, EXECUTE grants, event, tags and enabled state were compared by the T9 evaluator against that capture; no live re-check and no DEV evidence
+hash-comparison: match
+trigger: issue_graphql_placeholder
+trigger-event: sql_drop
+trigger-enabled: O
+trigger-tags: DROP EXTENSION
+trigger-owner: supabase_admin
+trigger-owner-attributes: superuser, createrole, createdb, replication, bypassrls, canlogin
+trigger-owner-inherit: true
+trigger-owner-inherited: all
+trigger-owner-set-reachable: all
+trigger-owner-administered: all
+trigger-owner-session-administered: all
+trigger-owner-session-admin-via-superuser: none
+trigger-owner-controllers: none
+function: extensions.set_graphql_placeholder()
+function-kind: f
+function-return-type: event_trigger
+function-language: plpgsql
+function-security-definer: false
+function-definition-sha256: b0cadab880dc68f569b3e01057dc6f5acee9d05e122de6f4256130ae330bbcec
+function-acl-default: false
+function-execute-acl: PUBLIC, postgres(grantable), supabase_admin
+function-effective-executors: not applicable
+function-owner: supabase_admin
+function-owner-attributes: superuser, createrole, createdb, replication, bypassrls, canlogin
+function-owner-inherit: true
+function-owner-inherited: all
+function-owner-set-reachable: all
+function-owner-administered: all
+function-owner-session-administered: all
+function-owner-session-admin-via-superuser: none
+function-owner-controllers: none
+
+#### Hook approval: issue-pg-cron-access
+reviewed-by: Claude Sonnet 5.5 (AI-assisted technical review)
+approved-by: Atul (human project owner)
+reviewed-on: 2026-11-16
+evidence-source: Owner-run read-only capture in the Supabase SQL editor on the TEST project (stage_a_3.json, stage_b_3.json, definitions_3.json, taken after the TEST bootstrap); replayed offline and the definition hash matched across the stage A, stage B and definitions captures
+evidence-review: Body read in full by AI-assisted analysis (Claude): fixed grants on schema cron to postgres when pg_cron is created; no dynamic SQL, no Nexoro schemas; no independent human review is claimed
+properties-verified: Owner, security attributes, search_path, EXECUTE grants, event, tags and enabled state were compared by the T9 evaluator against that capture; no live re-check and no DEV evidence
+hash-comparison: match
+trigger: issue_pg_cron_access
+trigger-event: ddl_command_end
+trigger-enabled: O
+trigger-tags: CREATE EXTENSION
+trigger-owner: supabase_admin
+trigger-owner-attributes: superuser, createrole, createdb, replication, bypassrls, canlogin
+trigger-owner-inherit: true
+trigger-owner-inherited: all
+trigger-owner-set-reachable: all
+trigger-owner-administered: all
+trigger-owner-session-administered: all
+trigger-owner-session-admin-via-superuser: none
+trigger-owner-controllers: none
+function: extensions.grant_pg_cron_access()
+function-kind: f
+function-return-type: event_trigger
+function-language: plpgsql
+function-security-definer: false
+function-definition-sha256: eb3fa2e82a0135bc04a6236f93331911861c91b45d72cba5d9c03c1be2c34b4c
+function-acl-default: false
+function-execute-acl: PUBLIC, dashboard_user, supabase_admin(grantable)
+function-effective-executors: not applicable
+function-owner: supabase_admin
+function-owner-attributes: superuser, createrole, createdb, replication, bypassrls, canlogin
+function-owner-inherit: true
+function-owner-inherited: all
+function-owner-set-reachable: all
+function-owner-administered: all
+function-owner-session-administered: all
+function-owner-session-admin-via-superuser: none
+function-owner-controllers: none
+
+#### Hook approval: issue-pg-graphql-access
+reviewed-by: Claude Sonnet 5.5 (AI-assisted technical review)
+approved-by: Atul (human project owner)
+reviewed-on: 2026-11-16
+evidence-source: Owner-run read-only capture in the Supabase SQL editor on the TEST project (stage_a_3.json, stage_b_3.json, definitions_3.json, taken after the TEST bootstrap); replayed offline and the definition hash matched across the stage A, stage B and definitions captures
+evidence-review: Body read in full by AI-assisted analysis (Claude): recreates graphql_public.graphql and grants on the graphql schemas when pg_graphql is created; no dynamic SQL, no Nexoro schemas; no independent human review is claimed
+properties-verified: Owner, security attributes, search_path, EXECUTE grants, event, tags and enabled state were compared by the T9 evaluator against that capture; no live re-check and no DEV evidence
+hash-comparison: match
+trigger: issue_pg_graphql_access
+trigger-event: ddl_command_end
+trigger-enabled: O
+trigger-tags: CREATE EXTENSION
+trigger-owner: supabase_admin
+trigger-owner-attributes: superuser, createrole, createdb, replication, bypassrls, canlogin
+trigger-owner-inherit: true
+trigger-owner-inherited: all
+trigger-owner-set-reachable: all
+trigger-owner-administered: all
+trigger-owner-session-administered: all
+trigger-owner-session-admin-via-superuser: none
+trigger-owner-controllers: none
+function: extensions.grant_pg_graphql_access()
+function-kind: f
+function-return-type: event_trigger
+function-language: plpgsql
+function-security-definer: false
+function-definition-sha256: 9ec845adab4ba00bbf7740458b6c4461094697023f0f7adc693b373e2ea54f68
+function-acl-default: false
+function-execute-acl: PUBLIC, postgres(grantable), supabase_admin
+function-effective-executors: not applicable
+function-owner: supabase_admin
+function-owner-attributes: superuser, createrole, createdb, replication, bypassrls, canlogin
+function-owner-inherit: true
+function-owner-inherited: all
+function-owner-set-reachable: all
+function-owner-administered: all
+function-owner-session-administered: all
+function-owner-session-admin-via-superuser: none
+function-owner-controllers: none
+
+#### Hook approval: issue-pg-net-access
+reviewed-by: Claude Sonnet 5.5 (AI-assisted technical review)
+approved-by: Atul (human project owner)
+reviewed-on: 2026-11-16
+evidence-source: Owner-run read-only capture in the Supabase SQL editor on the TEST project (stage_a_3.json, stage_b_3.json, definitions_3.json, taken after the TEST bootstrap); replayed offline and the definition hash matched across the stage A, stage B and definitions captures
+evidence-review: Body read in full by AI-assisted analysis (Claude): creates supabase_functions_admin if missing and grants on schema net when pg_net is created; no dynamic SQL, no Nexoro schemas; no independent human review is claimed
+properties-verified: Owner, security attributes, search_path, EXECUTE grants, event, tags and enabled state were compared by the T9 evaluator against that capture; no live re-check and no DEV evidence
+hash-comparison: match
+trigger: issue_pg_net_access
+trigger-event: ddl_command_end
+trigger-enabled: O
+trigger-tags: CREATE EXTENSION
+trigger-owner: supabase_admin
+trigger-owner-attributes: superuser, createrole, createdb, replication, bypassrls, canlogin
+trigger-owner-inherit: true
+trigger-owner-inherited: all
+trigger-owner-set-reachable: all
+trigger-owner-administered: all
+trigger-owner-session-administered: all
+trigger-owner-session-admin-via-superuser: none
+trigger-owner-controllers: none
+function: extensions.grant_pg_net_access()
+function-kind: f
+function-return-type: event_trigger
+function-language: plpgsql
+function-security-definer: false
+function-definition-sha256: e38c4060751c9695123350596f1cb0d0c943015f3267a2a455d8efe02c711184
+function-acl-default: false
+function-execute-acl: PUBLIC, dashboard_user, supabase_admin(grantable)
+function-effective-executors: not applicable
+function-owner: supabase_admin
+function-owner-attributes: superuser, createrole, createdb, replication, bypassrls, canlogin
+function-owner-inherit: true
+function-owner-inherited: all
+function-owner-set-reachable: all
+function-owner-administered: all
+function-owner-session-administered: all
+function-owner-session-admin-via-superuser: none
+function-owner-controllers: none
+
+#### Hook approval: pgrst-ddl-watch
+reviewed-by: Claude Sonnet 5.5 (AI-assisted technical review)
+approved-by: Atul (human project owner)
+reviewed-on: 2026-11-16
+evidence-source: Owner-run read-only capture in the Supabase SQL editor on the TEST project (stage_a_3.json, stage_b_3.json, definitions_3.json, taken after the TEST bootstrap); replayed offline and the definition hash matched across the stage A, stage B and definitions captures
+evidence-review: Body read in full by AI-assisted analysis (Claude): issues NOTIFY pgrst for schema-changing command tags outside pg_temp; no dynamic SQL, no Nexoro schemas; no independent human review is claimed
+properties-verified: Owner, security attributes, search_path, EXECUTE grants, event, tags and enabled state were compared by the T9 evaluator against that capture; no live re-check and no DEV evidence
+hash-comparison: match
+trigger: pgrst_ddl_watch
+trigger-event: ddl_command_end
+trigger-enabled: O
+trigger-tags: all
+trigger-owner: supabase_admin
+trigger-owner-attributes: superuser, createrole, createdb, replication, bypassrls, canlogin
+trigger-owner-inherit: true
+trigger-owner-inherited: all
+trigger-owner-set-reachable: all
+trigger-owner-administered: all
+trigger-owner-session-administered: all
+trigger-owner-session-admin-via-superuser: none
+trigger-owner-controllers: none
+function: extensions.pgrst_ddl_watch()
+function-kind: f
+function-return-type: event_trigger
+function-language: plpgsql
+function-security-definer: false
+function-definition-sha256: 2b4b5d702ddf70fbd1a05c9825f9f9016d5c0ef97dd3df5f5b012ea23d9b94b1
+function-acl-default: false
+function-execute-acl: PUBLIC, postgres(grantable), supabase_admin
+function-effective-executors: not applicable
+function-owner: supabase_admin
+function-owner-attributes: superuser, createrole, createdb, replication, bypassrls, canlogin
+function-owner-inherit: true
+function-owner-inherited: all
+function-owner-set-reachable: all
+function-owner-administered: all
+function-owner-session-administered: all
+function-owner-session-admin-via-superuser: none
+function-owner-controllers: none
+
+#### Hook approval: pgrst-drop-watch
+reviewed-by: Claude Sonnet 5.5 (AI-assisted technical review)
+approved-by: Atul (human project owner)
+reviewed-on: 2026-11-16
+evidence-source: Owner-run read-only capture in the Supabase SQL editor on the TEST project (stage_a_3.json, stage_b_3.json, definitions_3.json, taken after the TEST bootstrap); replayed offline and the definition hash matched across the stage A, stage B and definitions captures
+evidence-review: Body read in full by AI-assisted analysis (Claude): issues NOTIFY pgrst for dropped non-temporary schema objects; no dynamic SQL, no Nexoro schemas; no independent human review is claimed
+properties-verified: Owner, security attributes, search_path, EXECUTE grants, event, tags and enabled state were compared by the T9 evaluator against that capture; no live re-check and no DEV evidence
+hash-comparison: match
+trigger: pgrst_drop_watch
+trigger-event: sql_drop
+trigger-enabled: O
+trigger-tags: all
+trigger-owner: supabase_admin
+trigger-owner-attributes: superuser, createrole, createdb, replication, bypassrls, canlogin
+trigger-owner-inherit: true
+trigger-owner-inherited: all
+trigger-owner-set-reachable: all
+trigger-owner-administered: all
+trigger-owner-session-administered: all
+trigger-owner-session-admin-via-superuser: none
+trigger-owner-controllers: none
+function: extensions.pgrst_drop_watch()
+function-kind: f
+function-return-type: event_trigger
+function-language: plpgsql
+function-security-definer: false
+function-definition-sha256: 3a2696133853e17a0456cbfbb233a03815f50895492143e84df983b558d76593
+function-acl-default: false
+function-execute-acl: PUBLIC, postgres(grantable), supabase_admin
+function-effective-executors: not applicable
+function-owner: supabase_admin
+function-owner-attributes: superuser, createrole, createdb, replication, bypassrls, canlogin
+function-owner-inherit: true
+function-owner-inherited: all
+function-owner-set-reachable: all
+function-owner-administered: all
+function-owner-session-administered: all
+function-owner-session-admin-via-superuser: none
+function-owner-controllers: none
+
+#### Hook approval: disposition-issue-graphql-placeholder-invoker-search-path
+reviewed-by: Claude Sonnet 5.5 (AI-assisted technical review)
+approved-by: Atul (human project owner)
+reviewed-on: 2026-11-16
+evidence-source: Owner-run read-only capture in the Supabase SQL editor on the TEST project (stage_a_3.json, stage_b_3.json, definitions_3.json, taken after the TEST bootstrap); replayed offline and the definition hash matched across the stage A, stage B and definitions captures
+evidence-review: Finding classified from the full function body and its invoker execution context by AI-assisted analysis (Claude); no independent human review is claimed
+properties-verified: Owner, security attributes, search_path, EXECUTE grants, event, tags and enabled state were compared by the T9 evaluator against that capture; no live re-check and no DEV evidence
+hash-comparison: match
+disposition: ACCEPTED_RISK
+disposition-trigger: issue_graphql_placeholder
+disposition-function: extensions.set_graphql_placeholder
+disposition-function-sha256: b0cadab880dc68f569b3e01057dc6f5acee9d05e122de6f4256130ae330bbcec
+disposition-finding-type: invoker search_path
+disposition-finding-detail: function SET clause: search_path=(empty): pg_temp is not listed exactly once and last, so the session's temporary schema is searched first for tables, views and types
+disposition-rationale: The function is SECURITY INVOKER and runs as the role issuing the DDL; a pg_temp schema belongs to one session, so the unqualified type names in the body can only be hijacked by that same session, which gains no privilege it lacks; the body has no dynamic SQL; analysis is AI-assisted, no independent human review is claimed
+
+#### Hook approval: disposition-issue-pg-cron-access-invoker-search-path
+reviewed-by: Claude Sonnet 5.5 (AI-assisted technical review)
+approved-by: Atul (human project owner)
+reviewed-on: 2026-11-16
+evidence-source: Owner-run read-only capture in the Supabase SQL editor on the TEST project (stage_a_3.json, stage_b_3.json, definitions_3.json, taken after the TEST bootstrap); replayed offline and the definition hash matched across the stage A, stage B and definitions captures
+evidence-review: Finding classified from the full function body and its invoker execution context by AI-assisted analysis (Claude); no independent human review is claimed
+properties-verified: Owner, security attributes, search_path, EXECUTE grants, event, tags and enabled state were compared by the T9 evaluator against that capture; no live re-check and no DEV evidence
+hash-comparison: match
+disposition: ACCEPTED_RISK
+disposition-trigger: issue_pg_cron_access
+disposition-function: extensions.grant_pg_cron_access
+disposition-function-sha256: eb3fa2e82a0135bc04a6236f93331911861c91b45d72cba5d9c03c1be2c34b4c
+disposition-finding-type: invoker search_path
+disposition-finding-detail: function SET clause: search_path=(empty): pg_temp is not listed exactly once and last, so the session's temporary schema is searched first for tables, views and types
+disposition-rationale: The function is SECURITY INVOKER and runs as the role issuing the DDL; a pg_temp schema belongs to one session, so the unqualified type names in the body can only be hijacked by that same session, which gains no privilege it lacks; the body has no dynamic SQL; analysis is AI-assisted, no independent human review is claimed
+
+#### Hook approval: disposition-issue-pg-graphql-access-invoker-search-path
+reviewed-by: Claude Sonnet 5.5 (AI-assisted technical review)
+approved-by: Atul (human project owner)
+reviewed-on: 2026-11-16
+evidence-source: Owner-run read-only capture in the Supabase SQL editor on the TEST project (stage_a_3.json, stage_b_3.json, definitions_3.json, taken after the TEST bootstrap); replayed offline and the definition hash matched across the stage A, stage B and definitions captures
+evidence-review: Finding classified from the full function body and its invoker execution context by AI-assisted analysis (Claude); no independent human review is claimed
+properties-verified: Owner, security attributes, search_path, EXECUTE grants, event, tags and enabled state were compared by the T9 evaluator against that capture; no live re-check and no DEV evidence
+hash-comparison: match
+disposition: ACCEPTED_RISK
+disposition-trigger: issue_pg_graphql_access
+disposition-function: extensions.grant_pg_graphql_access
+disposition-function-sha256: 9ec845adab4ba00bbf7740458b6c4461094697023f0f7adc693b373e2ea54f68
+disposition-finding-type: invoker search_path
+disposition-finding-detail: function SET clause: search_path=(empty): pg_temp is not listed exactly once and last, so the session's temporary schema is searched first for tables, views and types
+disposition-rationale: The function is SECURITY INVOKER and runs as the role issuing the DDL; a pg_temp schema belongs to one session, so the unqualified type names in the body can only be hijacked by that same session, which gains no privilege it lacks; the body has no dynamic SQL; analysis is AI-assisted, no independent human review is claimed
+
+#### Hook approval: disposition-issue-pg-net-access-invoker-search-path
+reviewed-by: Claude Sonnet 5.5 (AI-assisted technical review)
+approved-by: Atul (human project owner)
+reviewed-on: 2026-11-16
+evidence-source: Owner-run read-only capture in the Supabase SQL editor on the TEST project (stage_a_3.json, stage_b_3.json, definitions_3.json, taken after the TEST bootstrap); replayed offline and the definition hash matched across the stage A, stage B and definitions captures
+evidence-review: Finding classified from the full function body and its invoker execution context by AI-assisted analysis (Claude); no independent human review is claimed
+properties-verified: Owner, security attributes, search_path, EXECUTE grants, event, tags and enabled state were compared by the T9 evaluator against that capture; no live re-check and no DEV evidence
+hash-comparison: match
+disposition: ACCEPTED_RISK
+disposition-trigger: issue_pg_net_access
+disposition-function: extensions.grant_pg_net_access
+disposition-function-sha256: e38c4060751c9695123350596f1cb0d0c943015f3267a2a455d8efe02c711184
+disposition-finding-type: invoker search_path
+disposition-finding-detail: function SET clause: search_path=(empty): pg_temp is not listed exactly once and last, so the session's temporary schema is searched first for tables, views and types
+disposition-rationale: The function is SECURITY INVOKER and runs as the role issuing the DDL; a pg_temp schema belongs to one session, so the unqualified type names in the body can only be hijacked by that same session, which gains no privilege it lacks; the body has no dynamic SQL; analysis is AI-assisted, no independent human review is claimed
+
+#### Hook approval: disposition-pgrst-ddl-watch-invoker-search-path
+reviewed-by: Claude Sonnet 5.5 (AI-assisted technical review)
+approved-by: Atul (human project owner)
+reviewed-on: 2026-11-16
+evidence-source: Owner-run read-only capture in the Supabase SQL editor on the TEST project (stage_a_3.json, stage_b_3.json, definitions_3.json, taken after the TEST bootstrap); replayed offline and the definition hash matched across the stage A, stage B and definitions captures
+evidence-review: Finding classified from the full function body and its invoker execution context by AI-assisted analysis (Claude); no independent human review is claimed
+properties-verified: Owner, security attributes, search_path, EXECUTE grants, event, tags and enabled state were compared by the T9 evaluator against that capture; no live re-check and no DEV evidence
+hash-comparison: match
+disposition: ACCEPTED_RISK
+disposition-trigger: pgrst_ddl_watch
+disposition-function: extensions.pgrst_ddl_watch
+disposition-function-sha256: 2b4b5d702ddf70fbd1a05c9825f9f9016d5c0ef97dd3df5f5b012ea23d9b94b1
+disposition-finding-type: invoker search_path
+disposition-finding-detail: function SET clause: search_path=(empty): pg_temp is not listed exactly once and last, so the session's temporary schema is searched first for tables, views and types
+disposition-rationale: The function is SECURITY INVOKER and runs as the role issuing the DDL; a pg_temp schema belongs to one session, so the unqualified type names in the body can only be hijacked by that same session, which gains no privilege it lacks; the body has no dynamic SQL; analysis is AI-assisted, no independent human review is claimed
+
+#### Hook approval: disposition-pgrst-drop-watch-invoker-search-path
+reviewed-by: Claude Sonnet 5.5 (AI-assisted technical review)
+approved-by: Atul (human project owner)
+reviewed-on: 2026-11-16
+evidence-source: Owner-run read-only capture in the Supabase SQL editor on the TEST project (stage_a_3.json, stage_b_3.json, definitions_3.json, taken after the TEST bootstrap); replayed offline and the definition hash matched across the stage A, stage B and definitions captures
+evidence-review: Finding classified from the full function body and its invoker execution context by AI-assisted analysis (Claude); no independent human review is claimed
+properties-verified: Owner, security attributes, search_path, EXECUTE grants, event, tags and enabled state were compared by the T9 evaluator against that capture; no live re-check and no DEV evidence
+hash-comparison: match
+disposition: ACCEPTED_RISK
+disposition-trigger: pgrst_drop_watch
+disposition-function: extensions.pgrst_drop_watch
+disposition-function-sha256: 3a2696133853e17a0456cbfbb233a03815f50895492143e84df983b558d76593
+disposition-finding-type: invoker search_path
+disposition-finding-detail: function SET clause: search_path=(empty): pg_temp is not listed exactly once and last, so the session's temporary schema is searched first for tables, views and types
+disposition-rationale: The function is SECURITY INVOKER and runs as the role issuing the DDL; a pg_temp schema belongs to one session, so the unqualified type names in the body can only be hijacked by that same session, which gains no privilege it lacks; the body has no dynamic SQL; analysis is AI-assisted, no independent human review is claimed
+
+#### Hook approval: supabase-facts
+reviewed-by: Claude Sonnet 5.5 (AI-assisted technical review)
+approved-by: Atul (human project owner)
+reviewed-on: 2026-11-16
+evidence-source: Owner-run read-only capture in the Supabase SQL editor on the TEST project (stage_a_3.json, stage_b_3.json, definitions_3.json, taken after the TEST bootstrap); replayed offline and the definition hash matched across the stage A, stage B and definitions captures
+evidence-review: Facts come from documented supautils behavior (Rule A). The four Nexoro roles now exist and stage A 3 shows them unprivileged (no superuser, createrole, createdb, replication or bypassrls; postgres holds SET and ADMIN over them); event-trigger firing and function execution for those roles are still documented behavior, not observed; no independent human review is claimed
+properties-verified: Owner, security attributes, search_path, EXECUTE grants, event, tags and enabled state were compared by the T9 evaluator against that capture; no live re-check and no DEV evidence
+supautils-version: not exposed by the database (supautils.version raises 42704); behaviour taken from supautils v4.0.0 source src/utils.c, deployed version unverified
+event-trigger-owners: postgres, supabase_admin
+ownership-transfer-by: postgres
+fires-for: nexoro_admin_definer=true, nexoro_auth_definer=true, nexoro_owner=true, nexoro_sec_owner=true, postgres=true
+function-execution-roles: nexoro_admin_definer->nexoro_admin_definer, nexoro_auth_definer->nexoro_auth_definer, nexoro_owner->nexoro_owner, nexoro_sec_owner->nexoro_sec_owner, postgres->postgres
+
+### L-3 live results (TEST, 2026-11-15; run once each by the owner under the three-login R-LT exception)
+- `tls-capability`: 1 login. Pooler resolved (2 addresses). Channel binding: not supported (libpq refused before sending any authentication proof; the probe cost no login; this is RR-4). SCRAM-only authentication: yes (`require_auth=scram-sha-256`, TLS, read-only transaction confirmed). Result: no items need review. SCRAM verifier logging stays BLOCKED until the canary (SEC-T8b).
+- DBT-T7 migration engine (`test_live_migration_engine_read_only_helper`): 1 login, 1 passed.
+- DBT-T7 pooled engine (`test_live_pooled_engine_read_only_helper_after_pre_ping`): 1 login, 1 passed (fresh and pre-pinged checks).
+- The exception of exactly three authenticated logins is now **fully used**. Any further login needs a new authorization. Source: the owner's pasted console output; not independently re-observed. *Recovered 2026-11-21:* the verbatim console text (message timestamp 2026-11-15T06:27:49Z, from the Claude session transcript) is preserved in `docs/evidence/l3-canary-test-2026-11-15/console-output-recovered.txt` and matches the three results above (`tls-capability`; `1 passed in 2.67s`; `1 passed in 2.46s`). It is owner-run and recovered, **not independently verified**; the transcript is not a tamper-evident record. Scope: the `postgres` user on `nexoro-test` only.
+
+
+### SEC-T8b canary result (TEST, 2026-11-15; third authorized postgres login, run once by the owner)
+- Runs (corrected 2026-11-21 from the recovered console output, `docs/evidence/l3-canary-test-2026-11-15/console-output-recovered.txt`): invocation 1 failed at step 7, "set the throwaway role's password inside the server" (sqlstate P0001; no nested detail was printed). Invocation 2 failed at the same step (P0001, nested step=control, sqlstate 42501). The earlier entry said both runs failed on the nested 42501; only invocation 2 shows it. Owner-reported reason for the change between runs (not in the recovered text): a nested `ALTER ROLE ... SET <custom setting>` was refused for `postgres`, and the control was replaced by an `ALTER ROLE ... PASSWORD` of the verifier's shape. Invocation 3 succeeded: one transaction, rolled back. **Owner-reported, not seen in the recovered output:** that all three used the live T9 gate and that it passed. The recovered console text contains no T9 line, so the gate result was **not independently observed**.
+- Postgres logs (owner's Supabase dashboard screenshot, recovered and preserved as `docs/evidence/l3-canary-test-2026-11-15/canary-logs-screenshot.png`): one log page, dashboard time 12:39 to 12:50 on 15 Nov, in which the throwaway `CREATE ROLE nxcanary_...` statement appears at 12:47:58 (the line is cut off at the right edge of the screenshot); no other statement of the canary is visible in that page. The screenshot shows no search for the marker strings, so it **does not by itself establish that the verifier salt, key prefix or `SCRAM-SHA-256$` are absent**; their absence is **not independently verified**.
+- Reading (interpretation, not an observation): the channel appears to record top-level DDL only, and nested and parameterized statements were not visible there, so the verifier's absence from this page is expected from the channel's coverage, not proof that no channel could record it. Not checked from the screenshot: pgaudit, `pg_stat_statements` contents, API/pooler logs. Source: the owner's screenshot; not independently re-observed.
+- Unrelated noise seen in the same logs: PostgREST error 3F000 `schema "pg_pgrst_no_exposed_schemas" does not exist` every 32 s (Supabase API, not Nexoro).
+
+### R7 evidence reconciliation (2026-11-21; recovery of the 2026-11-16 TEST captures)
+Nothing in this section changes a hook approval, a disposition, the facts record, a policy or an authorization. The approved `#### Hook approval:` records above are left exactly as approved; this section corrects how their evidence is described, and a re-approval would be needed to change the approved text itself.
+
+- **Artifacts, now preserved** under `docs/evidence/r7-test-2026-11-16/` with full SHA-256 values in `docs/evidence/MANIFEST.md`: `stage_a_3`, `stage_b_3` and `definitions_3` (normalized `.json`, raw SQL-editor export `.raw.json`, and the `.sql` the administrator ran). Copies are byte-identical to the originals, which were untracked in the integration worktree and are unchanged. Each raw export equals its normalized file after unwrapping its single result cell, and each `.sql` equals the text `python -m app.db.hook_evidence` regenerates. *Recovered*, not independently verified: the contents are what the owner produced.
+- **Replay (offline, 2026-11-21):** `python -m app.db.hook_evidence import` on the preserved copies exits 0 with no unresolved items (7 records, role-model digest `aed236ad3ca60f6e`); `definitions` reports that all seven hashes agree. All 31 fields shared with each of the seven approval records match, with no differences. This shows the approved records agree with the captures, not that the captures are independently verified.
+- **How the captures were taken (correction).** The approval records call them "owner-run read-only captures". The accurate description is: **SELECT-only queries, generated by `app.db.hook_evidence`, run in a read-write session**. The capture's own session row reports `transaction_read_only = off` and `read committed`, not the `BEGIN READ ONLY` transaction of the hook approval procedure. The "read-only" wording in the approved records is kept as approved and is superseded by this sentence for the session mode.
+- **Role memberships (correction).** The facts record says `postgres` "holds SET and ADMIN" over the four Nexoro owner roles. The 2026-11-16 capture shows this as **two separate edges per role, both with `inherit_option` false**: an ADMIN edge (admin_option true, set_option false) granted by `supabase_admin`, and a SET edge (set_option true, admin_option false) granted by `postgres`. `nexoro_app` has only the ADMIN edge. Neither edge grants INHERIT.
+- **Evidence classes.** *Independently verified:* none. *Recovered (artifact exists, produced by the owner):* the three TEST captures and the 2026-11-15 console output and screenshot, all under `docs/evidence/`. *Owner-reported (no raw artifact):* the 2026-11-13 supautils `SHOW` values (only the owner's typed values survive in a session message); that the live T9 gate passed in the three canary invocations.
+- **Still unresolved, not verified by anything above:** the deployed supautils version; direct observation of event-trigger firing and function execution roles for all five DDL roles; ownership-transfer behaviour (`ownership-transfer-by` is documentation- and source-based); independent human review (the records were reviewed by an AI-assisted reviewer and approved by the owner); DEV evidence; the raw 2026-11-13 supautils `SHOW` output.
+- **Superseded drafts:** `docs/R7_FACTS_RECORD_DRAFT.md` and `docs/DS1_TEST_AUTHORIZATION_PACKAGE_DRAFT.md` are marked as superseded by the approved records and kept for history.

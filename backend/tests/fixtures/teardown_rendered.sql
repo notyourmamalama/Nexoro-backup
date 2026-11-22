@@ -1,5 +1,6 @@
 -- Golden snapshot of the test-only teardown.
 SET LOCAL lock_timeout = '5s';
+SET LOCAL search_path = pg_catalog, pg_temp;
 SET LOCAL ROLE nexoro_owner;
 DROP OWNED BY nexoro_owner;
 RESET ROLE;

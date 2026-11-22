@@ -23,6 +23,7 @@ Safety rules:
 import argparse
 import contextlib
 import logging
+import re
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
@@ -71,6 +72,8 @@ from app.db.catalog import (
 from app.db.engine import create_admin_engine, read_only_transaction
 from app.db.errors import DatabaseConfigError, TestIsolationError
 from app.db.guard import require_test_database
+from app.db.hook_gate import hook_gate_refusal
+from app.db.inspection import _is_ip, resolve_addresses
 from app.db.names import (
     ALL_NEXORO_SCHEMAS,
     APP_ROLE,
@@ -80,8 +83,38 @@ from app.db.names import (
 )
 from app.db.scram import ScramError, scram_sha256_verifier
 from app.db.settings import DatabaseSettings, database_settings_from_mapping
+from app.db.url import build_admin_url
 
 EngineFactory = Callable[..., Engine]
+Resolve = Callable[[str, int], list[str]]
+
+
+def pinned_address(settings: DatabaseSettings, resolve: Resolve | None = None) -> str:
+    """One IP address of the pooler, so libpq cannot fall back to a second address.
+
+    The host name stays in the connection (verify-full still checks the certificate against it).
+    Refuses, before any engine exists, when the name cannot be resolved to an IP address.
+    """
+    admin = build_admin_url(settings)
+    try:
+        addresses = (resolve or resolve_addresses)(str(admin.host), int(admin.port or 0))
+    except OSError:
+        raise DatabaseConfigError("Refusing: the pooler address could not be resolved") from None
+    address = next((a for a in addresses if _is_ip(a)), None)
+    if address is None:
+        raise DatabaseConfigError("Refusing: the pooler address could not be resolved")
+    return address
+
+
+def _engine_kwargs(
+    settings: DatabaseSettings, engine_factory: EngineFactory | None, resolve: Resolve | None
+) -> dict[str, Any]:
+    """The real engine is pinned to one address; an injected factory (tests) is left alone."""
+    kwargs: dict[str, Any] = {"for_migrations": True}
+    if engine_factory is None:
+        kwargs["hostaddr"] = pinned_address(settings, resolve)
+    return kwargs
+
 
 # A format-valid placeholder used only by ``render``; it is never sent anywhere.
 RENDER_PLACEHOLDER_VERIFIER = SecretStr(
@@ -193,6 +226,20 @@ def _sqlstate(exc: SQLAlchemyError) -> str | None:
     return value if isinstance(value, str) else None
 
 
+_INNER_FAILURE = re.compile(r"(?:step=([a-z_]{1,24}) )?sqlstate=([0-9A-Z]{5})")
+
+
+def _inner_failure(exc: SQLAlchemyError) -> str | None:
+    """``step=.. sqlstate=..`` from a nested block's DETAIL: a short code, never server text."""
+    diag = getattr(getattr(exc, "orig", None), "diag", None)
+    detail = getattr(diag, "message_detail", None)
+    match = _INNER_FAILURE.fullmatch(detail) if isinstance(detail, str) else None
+    if match is None:
+        return None
+    step, state = match.groups()
+    return f"step={step} sqlstate={state}" if step else f"sqlstate={state}"
+
+
 def execute_statements(conn: Connection, statements: Sequence[Statement]) -> None:
     """Run ``statements`` in order on ``conn``; stop at the first failure.
 
@@ -201,7 +248,7 @@ def execute_statements(conn: Connection, statements: Sequence[Statement]) -> Non
     is raised *outside* the ``except`` block, so it has no ``__context__``: the driver exception
     (which holds the parameter values) is not reachable from the error that callers see.
     """
-    failure: tuple[int, str, str | None] | None = None
+    failure: tuple[int, str, str | None, str | None] | None = None
     for index, statement in enumerate(statements, 1):
         try:
             if statement.params:
@@ -211,12 +258,14 @@ def execute_statements(conn: Connection, statements: Sequence[Statement]) -> Non
             else:
                 conn.exec_driver_sql(statement.sql, execution_options={"no_parameters": True})
         except SQLAlchemyError as exc:
-            failure = (index, statement.label, _sqlstate(exc))
+            failure = (index, statement.label, _sqlstate(exc), _inner_failure(exc))
             break
     if failure is not None:
-        index, label, sqlstate = failure
+        index, label, sqlstate, inner = failure
+        cause = f"; nested {inner}" if inner else ""
         raise BootstrapError(
-            f"Step {index} ({label}) failed (sqlstate={sqlstate}); the transaction was rolled back"
+            f"Step {index} ({label}) failed (sqlstate={sqlstate}{cause}); "
+            "the transaction was rolled back"
         )
 
 
@@ -254,7 +303,13 @@ def quiet_driver_logs() -> Iterator[None]:
 def _run_in_transaction(
     engine: Engine, precheck: Callable[[Connection], None], statements: Sequence[Statement]
 ) -> None:
-    """Pre-checks and statements in one transaction; any failure rolls everything back.
+    """Pre-checks, the T9 DDL-hook gate and statements in one transaction; any failure rolls back.
+
+    The gate is part of this function, not of its callers: every mutating runner (bootstrap apply
+    and teardown, migration apply and rollback) goes through here, so none can omit it, and there
+    is no switch for it on the command line or in the environment. Order: the caller's pre-check,
+    then the gate (an inspection of the hooks on this same connection and transaction), then the
+    first DDL statement.
 
     Driver errors raised outside ``execute_statements`` (connect, commit, rollback) are converted
     to a value-free ``BootstrapError`` raised outside the ``except`` block (no exception chain).
@@ -263,6 +318,9 @@ def _run_in_transaction(
     try:
         with quiet_driver_logs(), engine.connect() as conn, conn.begin():
             precheck(conn)
+            refusal = hook_gate_refusal(conn)
+            if refusal is not None:
+                raise BootstrapError(refusal)
             execute_statements(conn, statements)
     except SQLAlchemyError as exc:
         failure = _sqlstate(exc) or type(exc).__name__
@@ -288,6 +346,7 @@ def apply(
     allow_dev: bool = False,
     backend_dir: Path | None = None,
     engine_factory: EngineFactory | None = None,
+    resolve: Resolve | None = None,
 ) -> int:
     bdir = backend_dir or BACKEND_DIR
     settings, app_settings, config = load_context(kind, bdir)
@@ -301,7 +360,9 @@ def apply(
     )
     verifier = scram_sha256_verifier(app_settings.app_db_password)
     statements = render_bootstrap(config, verifier)
-    engine = (engine_factory or create_admin_engine)(settings, bdir, for_migrations=True)
+    engine = (engine_factory or create_admin_engine)(
+        settings, bdir, **_engine_kwargs(settings, engine_factory, resolve)
+    )
     _run_in_transaction(engine, precheck_apply, statements)
     return len(statements)
 
@@ -312,6 +373,7 @@ def teardown(
     confirm_ref: str | None,
     backend_dir: Path | None = None,
     engine_factory: EngineFactory | None = None,
+    resolve: Resolve | None = None,
 ) -> int:
     if kind != "test":
         raise BootstrapError("Refusing: teardown is test-only (nexoro-test)")
@@ -326,7 +388,9 @@ def teardown(
         backend_dir=bdir,
     )
     statements = render_teardown()
-    engine = (engine_factory or create_admin_engine)(settings, bdir, for_migrations=True)
+    engine = (engine_factory or create_admin_engine)(
+        settings, bdir, **_engine_kwargs(settings, engine_factory, resolve)
+    )
     _run_in_transaction(engine, precheck_teardown, statements)
     return len(statements)
 
@@ -336,11 +400,14 @@ def verify(
     *,
     backend_dir: Path | None = None,
     engine_factory: EngineFactory | None = None,
+    resolve: Resolve | None = None,
 ) -> list[CheckResult]:
     bdir = backend_dir or BACKEND_DIR
     settings, _, config = load_context(kind, bdir)
     authorize(kind, settings, mutating=False, confirm_ref=None, allow_dev=False, backend_dir=bdir)
-    engine = (engine_factory or create_admin_engine)(settings, bdir, for_migrations=True)
+    engine = (engine_factory or create_admin_engine)(
+        settings, bdir, **_engine_kwargs(settings, engine_factory, resolve)
+    )
     failure: str | None = None
     try:
         with quiet_driver_logs(), read_only_transaction(engine) as conn:

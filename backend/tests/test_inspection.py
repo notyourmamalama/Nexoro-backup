@@ -1254,6 +1254,186 @@ def test_cli_event_triggers_output_is_value_free(
                         Connector(_hook_answers()))  # fmt: skip
     assert code == 1
     assert "[ATTENTION] ddl-hooks: bootstrap DDL hooks - BLOCKED" in output
-    assert "[UNKNOWN] event-triggers: Supabase event-trigger semantics" in output
+    assert (
+        "[UNKNOWN] event-triggers: Supabase event-trigger semantics" not in output
+    )  # the R7 facts record now exists
     assert "assurance limits" in output
     _assert_value_free(output)
+
+
+# ---------------------------------------------------------------- DBT-T5 negative half alone
+
+
+def test_tls_negative_runs_only_the_two_password_free_probes(backend_dir: Path) -> None:
+    connector = Connector()
+    findings = run("tls-negative", backend_dir=backend_dir, connect=connector, resolve=_resolve)
+    assert {f.name: f.status for f in findings} == {
+        "pooler address resolution": "OK",
+        "wrong hostname is refused": "OK",
+        "wrong CA is refused": "OK",
+    }
+    wrong_host, wrong_ca = connector.calls  # exactly two attempts, no authenticated control
+    assert connector.conns == []  # both refused: no session ever existed
+    for probe in (wrong_host, wrong_ca):
+        assert "password" not in probe and probe["require_auth"] == "none"
+        assert probe["hostaddr"] == IP and os.path.isabs(probe["passfile"])
+        assert probe["sslmode"] == "verify-full" and probe["gssencmode"] == "disable"
+        assert probe["ssl_min_protocol_version"] == "TLSv1.2"
+    assert connector.passfile_existed == [False, False]
+    assert not os.path.lexists(os.path.dirname(wrong_host["passfile"]))  # scratch dir removed
+    assert wrong_host["host"] == MISMATCH_HOSTNAME
+    assert wrong_host["sslrootcert"] == str(backend_dir / "certs" / "supabase-ca.crt")
+    assert wrong_ca["sslrootcert"] == str(backend_dir / WRONG_CA_FIXTURE)
+    assert wrong_ca["host"] != MISMATCH_HOSTNAME
+    _assert_value_free(" ".join(f.detail for f in findings))
+
+
+def test_tls_negative_never_sends_a_password_or_opens_a_session(backend_dir: Path) -> None:
+    connector = Connector(_answers())
+    run("tls-negative", backend_dir=backend_dir, connect=connector, resolve=_resolve)
+    assert all("password" not in call for call in connector.calls)
+    assert all(TEST_DB_PASSWORD not in repr(call) for call in connector.calls)
+    assert not any(conn.events for conn in connector.conns)
+
+
+def test_tls_negative_flags_a_probe_that_connects_and_closes_it_without_sql(
+    backend_dir: Path,
+) -> None:
+    connector = Connector(wrong_host_connects=True)
+    findings = run("tls-negative", backend_dir=backend_dir, connect=connector, resolve=_resolve)
+    finding = next(f for f in findings if f.name == "wrong hostname is refused")
+    assert finding.status == "ATTENTION" and "SUCCEEDED" in finding.detail
+    assert connector.conns[-1].events == [("close", None)]
+
+
+def test_tls_negative_inconclusive_failure_is_not_a_pass(backend_dir: Path) -> None:
+    connector = Connector(wrong_ca_error="timeout expired")
+    findings = run("tls-negative", backend_dir=backend_dir, connect=connector, resolve=_resolve)
+    finding = next(f for f in findings if f.name == "wrong CA is refused")
+    assert (finding.status, finding.detail) == ("ATTENTION", "inconclusive: failed with 'timeout'")
+
+
+def test_tls_negative_dns_failure_and_empty_resolution_connect_to_nothing(
+    backend_dir: Path,
+) -> None:
+    def broken(host: str, port: int) -> list[str]:
+        raise OSError("getaddrinfo failed for " + host)
+
+    for resolver, detail in (
+        (broken, "DNS lookup failed"),
+        (lambda h, p: ["x"], "no address found"),
+    ):
+        connector = Connector()
+        findings = run("tls-negative", backend_dir=backend_dir, connect=connector, resolve=resolver)
+        assert [(f.status, f.detail) for f in findings] == [("ATTENTION", detail)]
+        assert connector.calls == []
+
+
+def test_tls_negative_without_require_auth_support_runs_no_probe(
+    backend_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(inspection, "libpq_supports_require_auth", lambda: False)
+    connector = Connector()
+    findings = run("tls-negative", backend_dir=backend_dir, connect=connector, resolve=_resolve)
+    assert connector.calls == []
+    assert [f.status for f in findings] == ["OK", "ATTENTION"]
+
+
+def test_tls_negative_is_a_known_command_for_the_test_target_only() -> None:
+    assert "tls-negative" in inspection.COMMANDS
+    assert (
+        inspection._parser().parse_args(["tls-negative", "--env", "test"]).command == "tls-negative"
+    )
+    with pytest.raises(SystemExit):
+        inspection._parser().parse_args(["tls-negative", "--env", "dev"])
+
+
+# ---------------------------------------------------------------- DBT-T6 with one login
+
+
+UNSUPPORTED_BINDING = (
+    "channel binding is required, but server did not offer an authentication method that "
+    "supports channel binding"
+)
+
+
+def test_tls_capability_needs_one_login_when_channel_binding_is_unsupported(
+    backend_dir: Path,
+) -> None:
+    connector = Connector(binding_error=UNSUPPORTED_BINDING)
+    findings = run("tls-capability", backend_dir=backend_dir, connect=connector, resolve=_resolve)
+    by_name = {f.name: f for f in findings}
+    assert by_name[BINDING].detail.startswith("no:") and by_name[SCRAM_ONLY].detail.startswith(
+        "yes"
+    )
+    assert by_name["pooler address resolution"].status == "OK"
+    binding, scram_only = connector.calls  # no control, no negative probes
+    assert len(connector.conns) == 1  # the refused binding probe never produced a session
+    assert binding["channel_binding"] == "require" and "channel_binding" not in scram_only
+    for call in (binding, scram_only):
+        assert call["require_auth"] == "scram-sha-256" and call["sslmode"] == "verify-full"
+        assert call["password"] == TEST_DB_PASSWORD and call["hostaddr"] == IP
+    assert connector.conns[0].events[-2:] == [("rollback", None), ("close", None)]  # no commit
+    assert {f.name for f in findings} == {"pooler address resolution", BINDING, SCRAM_ONLY}
+    _assert_value_free(" ".join(f.detail for f in findings))
+
+
+def test_tls_capability_is_still_one_login_when_channel_binding_is_supported(
+    backend_dir: Path,
+) -> None:
+    connector = Connector()  # the pooler would support channel binding
+    findings = run("tls-capability", backend_dir=backend_dir, connect=connector, resolve=_resolve)
+    assert len(connector.calls) == 1 and len(connector.conns) == 1
+    assert connector.calls[0]["channel_binding"] == "require"
+    assert connector.calls[0]["require_auth"] == "scram-sha-256"
+    by_name = {f.name: f for f in findings}
+    assert by_name[BINDING].detail.startswith("yes")
+    assert by_name[SCRAM_ONLY].status == "INFO" and "same login" in by_name[SCRAM_ONLY].detail
+
+
+def test_a_capability_connection_without_tls_is_flagged(backend_dir: Path) -> None:
+    class NoTls(Connector):
+        def __call__(self, **kwargs: Any) -> Any:
+            conn = super().__call__(**kwargs)
+            conn.pgconn = types.SimpleNamespace(ssl_in_use=False)
+            return conn
+
+    findings = run(
+        "tls-capability",
+        backend_dir=backend_dir,
+        connect=NoTls(binding_error=UNSUPPORTED_BINDING),
+        resolve=_resolve,
+    )
+    scram = next(f for f in findings if f.name == SCRAM_ONLY)
+    assert (scram.status, scram.detail) == ("ATTENTION", "connected, but not over TLS")
+
+
+def test_tls_capability_without_require_auth_support_makes_no_scram_attempt(
+    backend_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(inspection, "libpq_supports_require_auth", lambda: False)
+    connector = Connector(binding_error=UNSUPPORTED_BINDING)
+    findings = run("tls-capability", backend_dir=backend_dir, connect=connector, resolve=_resolve)
+    assert len(connector.calls) == 1 and connector.conns == []
+    assert findings[-1].status == "ATTENTION" and "not run" in findings[-1].detail
+
+
+def test_tls_capability_dns_failure_connects_to_nothing(backend_dir: Path) -> None:
+    def broken(host: str, port: int) -> list[str]:
+        raise OSError("getaddrinfo failed for " + host)
+
+    connector = Connector()
+    findings = run("tls-capability", backend_dir=backend_dir, connect=connector, resolve=broken)
+    assert [(f.status, f.detail) for f in findings] == [("ATTENTION", "DNS lookup failed")]
+    assert connector.calls == []
+
+
+def test_tls_capability_is_a_test_only_command(backend_dir: Path) -> None:
+    assert "tls-capability" in inspection.COMMANDS
+    with pytest.raises(SystemExit):
+        inspection._parser().parse_args(["tls-capability", "--env", "dev"])
+    connector = Connector(_answers(), binding_error=UNSUPPORTED_BINDING)
+    run("tls-capability", backend_dir=backend_dir, connect=connector, resolve=_resolve)
+    # no database session of its own: the only SQL is each probe's read-only confirmation
+    for conn in connector.conns:
+        assert _executed(conn) == [Q_SESSION]

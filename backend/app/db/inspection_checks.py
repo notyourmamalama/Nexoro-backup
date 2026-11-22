@@ -21,6 +21,8 @@ from typing import Any, Literal
 
 from app.db.approval_records import NOT_CONFIGURED, ValidatedPolicy
 from app.db.ddl_hook_policy import (
+    ACCEPTABLE_FINDING_TYPES,
+    ACCEPTED_RISK,
     BOOTSTRAP_PINNED_SEARCH_PATH,
     BOOTSTRAP_TAGS_BY_MAJOR,
     DDL_EVENTS,
@@ -30,6 +32,7 @@ from app.db.ddl_hook_policy import (
     EVENT_TYPES_BY_MAJOR,
     EXPECTED_RLS_AUTO_ENABLE_RETURN_TYPES,
     FINGERPRINT_LANGUAGES,
+    MIGRATION_TAGS_BY_MAJOR,
     PUBLIC_GRANTEE,
     RLS_AUTO_ENABLE,
     ROLE_SEMANTICS_REVIEWED_MAJORS,
@@ -37,9 +40,11 @@ from app.db.ddl_hook_policy import (
     TEARDOWN_TAGS_BY_MAJOR,
     UNTRUSTED_OPTIONAL_ROLES,
     UNTRUSTED_REQUIRED_ROLES,
+    ApprovalRecord,
     ApprovedFunction,
     ApprovedRole,
     ApprovedTrigger,
+    FindingDisposition,
 )
 from app.db.inspection_sql import VALUE_ALLOWLIST
 from app.db.names import ALL_NEXORO_ROLES, ALL_NEXORO_SCHEMAS, BOOTSTRAP_ROLE, SUPABASE_API_ROLES
@@ -1289,6 +1294,76 @@ def _executor_finding(
     return Finding(section, name, "INFO", f"{len(found)} role(s) can execute it"), found
 
 
+def observed_function(
+    row: Row,
+    executors: QueryResult | None,
+    ctx: RoleContext,
+    record: ApprovalRecord,
+) -> ApprovedFunction | str:
+    """The function exactly as observed, in the shape an approval must repeat; else the reason.
+
+    Used only to print DRAFT records for a human reviewer (``app.db.hook_records``). It is built
+    from the same fields ``_function_approval_finding`` compares, so a draft can never claim
+    something the approval check would not see. It is never fed back as an approval.
+    """
+    problem = _function_metadata_problem(row)
+    if problem is not None:
+        return f"incomplete catalog metadata: {problem}"
+    if row["kind"] != "f":
+        return f"not a plain function (prokind {row['kind']})"
+    owner, why = ctx.observed(str(row["owner"]))
+    if owner is None:
+        return f"owner authority not established: {why}"
+    definer = bool(row["security_definer"])
+    _, found = _executor_finding("", "", row, executors, ctx)
+    if definer and found is None:
+        return "effective EXECUTE not established"
+    return ApprovedFunction(
+        schema=str(row["schema_name"]),
+        name=str(row["function_name"]),
+        identity_arguments=str(row["identity_arguments"]),
+        kind=str(row["kind"]),
+        return_type=str(row["return_type"]),
+        language=str(row["language"]),
+        security_definer=definer,
+        owner=owner,
+        acl_is_default=bool(row["acl_is_default"]),
+        execute_acl=_execute_acl(row),
+        effective_executors=found if definer else None,
+        definition_sha256=str(row["definition_sha256"]),
+        record=record,
+    )
+
+
+def observed_trigger(
+    row: Row,
+    details: QueryResult | None,
+    function: ApprovedFunction,
+    ctx: RoleContext,
+    record: ApprovalRecord,
+) -> ApprovedTrigger | str:
+    """The event trigger exactly as observed (for DRAFT records only); else the reason."""
+    problem = _trigger_metadata_problem(row)
+    if problem is not None:
+        return f"incomplete catalog metadata: {problem}"
+    identity = _function_identity_finding("", row, details)
+    if identity is None or identity.status != "OK":
+        return "trigger function not confirmed by the by-name lookup"
+    owner, why = ctx.observed(str(row["trigger_owner"]))
+    if owner is None:
+        return f"trigger owner authority not established: {why}"
+    raw_tags = row.get("tags")
+    return ApprovedTrigger(
+        name=str(row["trigger_name"]),
+        event=str(row["event"]),
+        enabled=str(row["enabled"]),
+        tags=tuple(sorted(raw_tags)) if isinstance(raw_tags, list) else None,
+        owner=owner,
+        function=function,
+        record=record,
+    )
+
+
 def _function_approval_finding(
     section: str,
     subject: str,
@@ -1584,7 +1659,11 @@ def _trigger_findings(
             )
         )
     elif event in DDL_EVENTS:
-        ours = BOOTSTRAP_TAGS_BY_MAJOR[major] | TEARDOWN_TAGS_BY_MAJOR[major]
+        ours = (
+            BOOTSTRAP_TAGS_BY_MAJOR[major]
+            | TEARDOWN_TAGS_BY_MAJOR[major]
+            | MIGRATION_TAGS_BY_MAJOR[major]
+        )
         candidates = ours & DROP_TAGS if event == DROP_EVENT else ours
         hits = sorted(candidates if tags is None else candidates & set(tags))
         findings.append(
@@ -1798,6 +1877,79 @@ def evaluate_approval_records(validated: ValidatedPolicy) -> list[Finding]:
     if validated.problems:
         return [Finding(s, "records", "UNKNOWN", problem) for problem in validated.problems]
     return [Finding(s, "records", "OK", "every configured approval has a valid record")]
+
+
+def disposition_finding_name(d: FindingDisposition) -> str:
+    return f"trigger {d.trigger} function {d.function_schema}.{d.function_name}: {d.finding_type}"
+
+
+def apply_dispositions(
+    findings: Sequence[Finding], dispositions: Sequence[FindingDisposition]
+) -> list[Finding]:
+    """Turn an ATTENTION finding into a visible INFO only when a validated record names it exactly.
+
+    Default is BLOCK: a finding stays ATTENTION unless ALL hold: exactly one current finding has the
+    record's exact name (trigger, function and type), it is ATTENTION with exactly the recorded
+    detail text, and the trigger and function approvals are OK in the SAME result set (so the live
+    function hash equals the approved one the record names). A record that accepts nothing is stale
+    and becomes an UNKNOWN finding that blocks. ``public.rls_auto_enable`` is never accepted. The
+    input is the inspection's own result set, so on the T9 gate it is the apply connection's.
+    """
+    names = [disposition_finding_name(d) for d in dispositions]
+    # Never accepted here, whatever the caller passes: anything but ACCEPTED_RISK, the
+    # rls_auto_enable function, a finding type outside the allow-list, and any name that two
+    # records claim (both stay unapplied and are reported stale below).
+    wanted = {
+        name: d
+        for name, d in zip(names, dispositions, strict=True)
+        if d.disposition == ACCEPTED_RISK
+        and (d.function_schema, d.function_name) != RLS_AUTO_ENABLE
+        and d.finding_type in ACCEPTABLE_FINDING_TYPES
+    }
+    contested = {name for name in wanted if names.count(name) > 1}
+    in_triggers = [f for f in findings if f.section == EVENT_TRIGGER_SECTION]
+    seen: dict[str, int] = {}
+    for f in in_triggers:
+        seen[f.name] = seen.get(f.name, 0) + 1
+    ok_names = {f.name for f in in_triggers if f.status == "OK"}
+    consumed: set[str] = set()
+    result: list[Finding] = []
+    for f in findings:
+        d = wanted.get(f.name) if f.section == EVENT_TRIGGER_SECTION else None
+        if f.name in contested:
+            d = None
+        if (
+            d is not None
+            and f.status == "ATTENTION"
+            and seen[f.name] == 1
+            and f.detail == d.finding_detail
+            and f"trigger {d.trigger}: approval" in ok_names
+            and f"trigger {d.trigger} function {d.function_schema}.{d.function_name}: approval"
+            in ok_names
+        ):
+            consumed.add(f.name)
+            who = f"reviewed by {d.record.reviewed_by}, approved by {d.record.approved_by}"
+            result.append(
+                Finding(
+                    f.section,
+                    f.name,
+                    "INFO",
+                    f"ACCEPTED_RISK ({d.record.decisions_anchor}; {who}): {f.detail}",
+                )
+            )
+        else:
+            result.append(f)
+    for name in sorted(set(wanted) - consumed):
+        result.append(
+            Finding(
+                APPROVAL_RECORDS_SECTION,
+                f"disposition {name}",
+                "UNKNOWN",
+                "stale: no matching current ATTENTION finding with this exact text and approved "
+                "hook (the hook, its function hash or the finding changed)",
+            )
+        )
+    return result
 
 
 def ddl_hooks_summary(findings: Sequence[Finding]) -> Finding:

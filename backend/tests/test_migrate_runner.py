@@ -24,6 +24,7 @@ from app.db.bootstrap_sql import (
     PRECHECK_EXISTING_SCHEMAS,
     PRECHECK_FUNCTIONS_IN_SCHEMAS,
     PRECHECK_OBJECTS_IN_SCHEMAS,
+    pin_search_path,
 )
 from app.db.errors import TestIsolationError
 from app.db.migrate import (
@@ -44,6 +45,7 @@ from tests.test_bootstrap_tool import (  # noqa: F401 - fixtures and fakes share
     FakeConn,
     FakeEngine,
     _factory,
+    _hook_gate_passes,
     _no_network,
     _sql_executed,
     backend_dir,
@@ -83,6 +85,9 @@ def run_apply(backend_dir: Path, conn: FakeConn, **kwargs: Any) -> tuple[int, Fa
 
 def test_render_is_the_reviewed_migration_plus_the_version_record_and_reads_nothing() -> None:
     lines = render()  # no argument: no env file, no connection (psycopg.connect is patched to fail)
+    pin = [s.redacted() for s in pin_search_path()]
+    assert lines[: len(pin)] == pin  # M2: the pin comes first, then the reviewed migration
+    lines = lines[len(pin) :]
     reviewed = [s.redacted() for s in upgrade_statements()]
     assert lines[: len(reviewed)] == reviewed
     assert lines[len(reviewed) :] == [s.redacted() for s in stamp_statements()]
@@ -95,10 +100,11 @@ def test_the_runner_runs_exactly_the_statements_of_the_revision_file() -> None:
         encoding="utf-8"
     )
     assert "upgrade_statements()" in source and "downgrade_statements()" in source
-    assert [s.sql for s in apply_statements()][: len(upgrade_statements())] == [
+    skip = len(pin_search_path())  # the M2 pin precedes the revision's own statements
+    assert [s.sql for s in apply_statements()][skip:][: len(upgrade_statements())] == [
         s.sql for s in upgrade_statements()
     ]
-    assert [s.sql for s in rollback_statements()][: len(downgrade_statements())] == [
+    assert [s.sql for s in rollback_statements()][skip:][: len(downgrade_statements())] == [
         s.sql for s in downgrade_statements()
     ]
 
@@ -392,3 +398,60 @@ def test_main_render_prints_the_plan_without_any_env_file(
     assert main(["render", "--env", "test"]) == 0
     out = capsys.readouterr().out
     assert "CREATE FUNCTION nexoro_auth.get_active_user" in out and "PASSWORD" not in out.upper()
+
+
+@pytest.mark.parametrize("call", [migrate.apply, migrate.rollback])
+def test_the_real_engine_is_pinned_to_one_resolved_address(
+    monkeypatch: pytest.MonkeyPatch, backend_dir: Path, call: Any
+) -> None:
+    seen: list[dict[str, Any]] = []
+
+    def make(*args: Any, **kwargs: Any) -> Any:
+        seen.append(kwargs)
+        raise RuntimeError("stop: the engine was requested")
+
+    monkeypatch.setattr(migrate, "create_admin_engine", make)
+    with pytest.raises(RuntimeError, match="stop"):
+        call(
+            confirm_ref=TEST_REF,
+            backend_dir=backend_dir,
+            resolve=lambda h, p: ["203.0.113.10", "203.0.113.11"],
+        )
+    assert seen == [{"for_migrations": True, "hostaddr": "203.0.113.10"}]
+
+
+# ---------------------------------------------------------------- M2: the search_path pin (apply, rollback)
+
+PIN = "SET LOCAL search_path = pg_catalog, pg_temp"
+PLANS = {"apply": apply_statements, "rollback": rollback_statements}
+
+
+@pytest.mark.parametrize("name", list(PLANS))
+def test_every_apply_and_rollback_plan_pins_the_search_path_first_and_only_once(name: str) -> None:
+    sql = [s.sql for s in PLANS[name]()]
+    assert sql[0] == PIN  # before the first statement of the revision
+    assert sql.count(PIN) == 1
+    assert [s for s in sql if s.startswith("SET ") and "search_path" in s] == [
+        PIN
+    ]  # SET LOCAL only
+    assert len(sql) > 1  # the plan is not just the pin
+
+
+def test_the_runners_execute_exactly_their_plan_starting_with_the_pin(backend_dir: Path) -> None:
+    apply_conn = FakeConn(apply_answers())
+    apply(
+        confirm_ref=TEST_REF,
+        backend_dir=backend_dir,
+        engine_factory=_factory(FakeEngine(apply_conn)),
+    )
+    rollback_conn = FakeConn(rollback_answers())
+    rollback(
+        confirm_ref=TEST_REF,
+        backend_dir=backend_dir,
+        engine_factory=_factory(FakeEngine(rollback_conn)),
+    )
+    for conn, plan in ((apply_conn, apply_statements()), (rollback_conn, rollback_statements())):
+        ran = _sql_executed(conn)
+        # the pre-checks and the T9 gate come first; from the pin on, the runner runs the whole plan
+        assert ran[ran.index(PIN) :] == [s.sql for s in plan]
+        assert not any(s.startswith(("CREATE", "DROP", "ALTER")) for s in ran[: ran.index(PIN)])

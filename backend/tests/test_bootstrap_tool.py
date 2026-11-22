@@ -191,6 +191,14 @@ def _no_network(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         yield
 
 
+@pytest.fixture(autouse=True)
+def _hook_gate_passes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests cover the runners' own pre-checks. The T9 hook gate needs a real driver
+    connection, so it is stubbed to pass HERE ONLY; ``tests/test_hook_gate.py`` tests the real gate
+    and that every runner is wired to it."""
+    monkeypatch.setattr(bootstrap, "hook_gate_refusal", lambda conn: None)
+
+
 @pytest.fixture
 def backend_dir(tmp_path: Path) -> Path:
     write_cert(tmp_path)
@@ -625,6 +633,7 @@ def _run_main(
     conn: FakeConn | None = None,
 ) -> tuple[int, str]:
     monkeypatch.setattr(bootstrap, "BACKEND_DIR", backend_dir)
+    monkeypatch.setattr(bootstrap, "resolve_addresses", lambda host, port: ["203.0.113.10"])
     if conn is not None:
         monkeypatch.setattr(bootstrap, "create_admin_engine", _factory(FakeEngine(conn)))
     else:
@@ -731,3 +740,43 @@ def test_all_nexoro_schemas_are_checked_by_prechecks(backend_dir: Path) -> None:
     )
     schema_check = next(p for s, p in conn.executed if s == PRECHECK_EXISTING_SCHEMAS)
     assert schema_check == (list(ALL_NEXORO_SCHEMAS),)
+
+
+# ---------------------------------------------------------------- one address, one login
+
+
+def _capturing_factory(seen: list[dict[str, Any]]) -> Any:
+    def make(*args: Any, **kwargs: Any) -> Any:
+        seen.append(kwargs)
+        raise RuntimeError("stop: the engine was requested")
+
+    return make
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda d, r: apply("test", confirm_ref=TEST_REF, backend_dir=d, resolve=r),
+        lambda d, r: teardown("test", confirm_ref=TEST_REF, backend_dir=d, resolve=r),
+        lambda d, r: verify("test", backend_dir=d, resolve=r),
+    ],
+)
+def test_the_real_engine_is_pinned_to_one_resolved_address(
+    monkeypatch: pytest.MonkeyPatch, backend_dir: Path, call: Any
+) -> None:
+    seen: list[dict[str, Any]] = []
+    monkeypatch.setattr(bootstrap, "create_admin_engine", _capturing_factory(seen))
+    with pytest.raises(RuntimeError, match="stop"):
+        call(backend_dir, lambda host, port: ["203.0.113.10", "203.0.113.11"])
+    assert seen == [{"for_migrations": True, "hostaddr": "203.0.113.10"}]
+
+
+@pytest.mark.parametrize("answers", [[], ["not-an-ip"]])
+def test_an_unresolvable_pooler_refuses_before_any_engine(
+    monkeypatch: pytest.MonkeyPatch, backend_dir: Path, answers: list[str]
+) -> None:
+    seen: list[dict[str, Any]] = []
+    monkeypatch.setattr(bootstrap, "create_admin_engine", _capturing_factory(seen))
+    with pytest.raises(DatabaseConfigError, match="resolved"):
+        apply("test", confirm_ref=TEST_REF, backend_dir=backend_dir, resolve=lambda h, p: answers)
+    assert seen == []

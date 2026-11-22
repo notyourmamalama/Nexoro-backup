@@ -3,6 +3,7 @@
 All files are synthetic and live in pytest's tmp_path; the real backend/.env files are never read.
 """
 
+from collections.abc import Collection
 from pathlib import Path
 from unittest.mock import patch
 
@@ -15,6 +16,7 @@ from app.db.settings import load_database_settings
 from tests.synthetic import (
     DEV_DB_PASSWORD_ENC,
     DEV_REF,
+    TEST_APP_PASSWORD,
     TEST_REF,
     admin_url,
     assert_no_secrets,
@@ -128,9 +130,11 @@ def test_guard_reads_only_the_dev_ref_not_the_whole_dev_file(tmp_path: Path) -> 
     write_env(tmp_path / ".env.test", mapping())
     write_env(tmp_path / ".env", _dev_values())
 
-    def only_test_file(kind: EnvKind, backend_dir: Path) -> dict[str, str]:
+    def only_test_file(
+        kind: EnvKind, backend_dir: Path, keys: Collection[str] | None = None
+    ) -> dict[str, str]:
         assert kind == "test", "guard must not load the whole dev env file"
-        return read_env_file(kind, backend_dir)
+        return read_env_file(kind, backend_dir, keys)
 
     with patch("app.db.guard.read_env_file", side_effect=only_test_file):
         assert require_test_database(tmp_path).supabase_project_ref == TEST_REF
@@ -153,3 +157,23 @@ def test_incomplete_test_config_is_refused(tmp_path: Path) -> None:
     del values["DATABASE_ADMIN_URL"]
     write_env(tmp_path / ".env.test", values)
     _refused(tmp_path, "DATABASE_ADMIN_URL")
+
+
+def test_guard_never_collects_the_application_password(tmp_path: Path) -> None:
+    """The guard needs only database settings; the app role's password must not enter memory."""
+    write_env(tmp_path / ".env.test", mapping())
+    returned: list[dict[str, str]] = []
+
+    def spy(
+        kind: EnvKind, backend_dir: Path, keys: Collection[str] | None = None
+    ) -> dict[str, str]:
+        values = read_env_file(kind, backend_dir, keys)
+        returned.append(values)
+        return values
+
+    with patch("app.db.guard.read_env_file", side_effect=spy):
+        require_test_database(tmp_path)
+    assert len(returned) == 1
+    assert "NEXORO_APP_DB_PASSWORD" not in returned[0]
+    assert TEST_APP_PASSWORD not in repr(returned[0])
+    assert returned[0]  # the database settings themselves were read

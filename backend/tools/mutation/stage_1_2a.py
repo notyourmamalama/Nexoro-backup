@@ -230,7 +230,7 @@ MUTATIONS: list[tuple[str, list[tuple[str, str, str]], str]] = [
         [
             (
                 "app/db/bootstrap.py",
-                "            failure = (index, statement.label, _sqlstate(exc))\n            break",
+                "            failure = (index, statement.label, _sqlstate(exc), _inner_failure(exc))\n            break",
                 '            raise BootstrapError(f"Step {index} failed")',
             ),
         ],
@@ -382,8 +382,8 @@ MUTATIONS: list[tuple[str, list[tuple[str, str, str]], str]] = [
         [
             (
                 "app/db/engine.py",
-                "    check_libpq_environment()\n    engine = create_engine(\n        build_app_url",
-                "    engine = create_engine(\n        build_app_url",
+                '    check_libpq_environment()\n    options = engine_options(settings, backend_dir)\n    options["connect_args"]',
+                '    options = engine_options(settings, backend_dir)\n    options["connect_args"]',
             ),
         ],
         "tests/test_app_engine.py",
@@ -393,8 +393,8 @@ MUTATIONS: list[tuple[str, list[tuple[str, str, str]], str]] = [
         [
             (
                 "app/db/engine.py",
-                "        build_app_url(settings, app_settings), **engine_options(settings, backend_dir)\n    )\n    _install_connect_guard(engine)\n",
-                "        build_app_url(settings, app_settings), **engine_options(settings, backend_dir)\n    )\n",
+                "    engine = create_engine(build_app_url(settings, app_settings), **options)\n    _install_connect_guard(engine)\n",
+                "    engine = create_engine(build_app_url(settings, app_settings), **options)\n",
             ),
         ],
         "tests/test_app_engine.py",
@@ -416,5 +416,104 @@ MUTATIONS: list[tuple[str, list[tuple[str, str, str]], str]] = [
             ),
         ],
         "tests/test_bootstrap_config.py",
+    ),
+    (
+        "M2 bootstrap does not pin search_path",
+        [
+            (
+                "app/db/bootstrap_sql.py",
+                '        Statement("bound statement time", "SET LOCAL statement_timeout = \'60s\'"),\n        *pin_search_path(),\n',
+                '        Statement("bound statement time", "SET LOCAL statement_timeout = \'60s\'"),\n',
+            ),
+        ],
+        "tests/test_inspection_event_triggers.py",
+    ),
+    (
+        "M2 teardown does not pin search_path",
+        [
+            (
+                "app/db/bootstrap_sql.py",
+                '        Statement("bound lock wait", "SET LOCAL lock_timeout = \'5s\'"),\n        *pin_search_path(),\n    ]\n',
+                '        Statement("bound lock wait", "SET LOCAL lock_timeout = \'5s\'"),\n    ]\n',
+            ),
+        ],
+        "tests/test_inspection_event_triggers.py",
+    ),
+    (
+        "M2 bootstrap pins search_path only after the first DDL statement",
+        [
+            (
+                "app/db/bootstrap_sql.py",
+                '        Statement("bound statement time", "SET LOCAL statement_timeout = \'60s\'"),\n        *pin_search_path(),\n    ]\n    for owner in OWNER_ROLES:\n        statements.append(\n            Statement(f"create {owner}", f"CREATE ROLE {owner} NOLOGIN {_ROLE_ATTRIBUTES}")\n        )\n',
+                '        Statement("bound statement time", "SET LOCAL statement_timeout = \'60s\'"),\n    ]\n    for owner in OWNER_ROLES:\n        statements.append(\n            Statement(f"create {owner}", f"CREATE ROLE {owner} NOLOGIN {_ROLE_ATTRIBUTES}")\n        )\n        statements.extend(pin_search_path())\n',
+            ),
+        ],
+        "tests/test_inspection_event_triggers.py",
+    ),
+    (
+        "M2 pin outlives its transaction (SET, not SET LOCAL)",
+        [
+            (
+                "app/db/bootstrap_sql.py",
+                'f"SET LOCAL search_path = {BOOTSTRAP_PINNED_SEARCH_PATH}"',
+                'f"SET search_path = {BOOTSTRAP_PINNED_SEARCH_PATH}"',
+            ),
+        ],
+        "tests/test_inspection_event_triggers.py",
+    ),
+    (
+        "M2 pinned path searches pg_temp first",
+        [
+            (
+                "app/db/ddl_hook_policy.py",
+                'BOOTSTRAP_PINNED_SEARCH_PATH: Final[str | None] = "pg_catalog, pg_temp"',
+                'BOOTSTRAP_PINNED_SEARCH_PATH: Final[str | None] = "pg_temp, pg_catalog"',
+            ),
+        ],
+        "tests/test_inspection_event_triggers.py",
+    ),
+    (
+        "M2 migration apply does not pin search_path",
+        [
+            (
+                "app/db/migrate.py",
+                "        *pin_search_path(),  # M2: transaction-local, before the first statement of the revision\n        *upgrade_statements(),\n",
+                "        *upgrade_statements(),\n",
+            ),
+        ],
+        "tests/test_migrate_runner.py",
+    ),
+    (
+        "M2 migration rollback does not pin search_path",
+        [
+            (
+                "app/db/migrate.py",
+                "        *pin_search_path(),  # M2: transaction-local, before the first statement of the revision\n        *downgrade_statements(),\n",
+                "        *downgrade_statements(),\n",
+            ),
+        ],
+        "tests/test_migrate_runner.py",
+    ),
+    (
+        "M2 migration apply pins search_path only after the revisions",
+        [
+            (
+                "app/db/migrate.py",
+                "        *pin_search_path(),  # M2: transaction-local, before the first statement of the revision\n        *upgrade_statements(),\n",
+                "        *upgrade_statements(),\n        *pin_search_path(),\n",
+            ),
+        ],
+        "tests/test_migrate_runner.py",
+    ),
+    (
+        "M2 migration rollback pins search_path only after the revisions",
+        [
+            (
+                "app/db/migrate.py",
+                "        *pin_search_path(),  # M2: transaction-local, before the first statement of the revision\n        *downgrade_statements(),\n",
+                "        *downgrade_statements(),\n        *pin_search_path(),\n",
+            ),
+        ],
+        "tests/test_migrate_runner.py",
     ),
 ]

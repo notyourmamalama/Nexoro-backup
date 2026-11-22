@@ -30,10 +30,35 @@ def test_helper_hashes_the_exact_bytes() -> None:
     assert _helper().fingerprint(data[:-1]).trailing_newline is False
 
 
-@pytest.mark.parametrize("data", [b"", b"a\r\nb\n", b"\xff\xfe"])
+@pytest.mark.parametrize(
+    "data",
+    [b"", b"a\r\nb\n", b"a\rb", b"\xff\xfe", b"\xef\xbb\xbfSELECT 1\n", b"a\x00b", b"\xed\xa0\x80"],
+)
 def test_helper_refuses_altered_or_invalid_text(data: bytes) -> None:
     with pytest.raises(ValueError):
         _helper().fingerprint(data)
+
+
+def test_one_canonical_form_newline_whitespace_and_unicode() -> None:
+    """Nothing is normalised: each of these differences must change the hash."""
+    helper = _helper()
+    base = helper.fingerprint(b"SELECT 1\n").sha256
+    assert helper.fingerprint(b"SELECT 1").sha256 != base  # trailing newline
+    assert helper.fingerprint(b"SELECT 1 \n").sha256 != base  # trailing space
+    assert helper.fingerprint(b"SELECT  1\n").sha256 != base  # inner whitespace
+    assert helper.fingerprint(b"SELECT\t1\n").sha256 != base  # tab for space
+    composed, decomposed = "café\n", "café\n"
+    assert composed != decomposed
+    assert (
+        helper.fingerprint(composed.encode()).sha256
+        != helper.fingerprint(decomposed.encode()).sha256
+    )  # NFC and NFD stay different
+    assert (
+        helper.fingerprint(composed.encode()).sha256
+        == hashlib.sha256(composed.encode("utf-8")).hexdigest()
+    )
+    digest = helper.fingerprint(b"x\n").sha256
+    assert digest == digest.lower() and len(digest) == 64
 
 
 def test_helper_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

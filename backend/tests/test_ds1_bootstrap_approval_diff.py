@@ -32,6 +32,10 @@ BOOTSTRAP_ADDED = [
     "ALTER DEFAULT PRIVILEGES REVOKE USAGE ON TYPES FROM PUBLIC;",
     "GRANT USAGE ON SCHEMA nexoro_auth TO nexoro_app;",
 ]
+# M2 option B (DECISIONS.md, 2026-11-21): a separate, later change to the same SQL, not part of the DS-1
+# request document above. One statement is added to the bootstrap and one to the teardown, before the
+# first DDL statement of each transaction.
+M2_ADDED = ["SET LOCAL search_path = pg_catalog, pg_temp;"]
 TEARDOWN_REMOVED: list[str] = []
 TEARDOWN_ADDED = [
     "SET LOCAL ROLE nexoro_auth_definer;",
@@ -59,13 +63,13 @@ def delta(old: str, new: str) -> tuple[list[str], list[str]]:
 def test_the_bootstrap_differs_from_the_approved_one_by_exactly_the_documented_statements() -> None:
     removed, added = delta("phase1_bootstrap_approved.sql", "bootstrap_rendered.sql")
     assert removed == BOOTSTRAP_REMOVED
-    assert added == BOOTSTRAP_ADDED
+    assert added == [*M2_ADDED, *BOOTSTRAP_ADDED]  # M2 comes first: it precedes the first DDL
 
 
 def test_the_teardown_differs_from_the_approved_one_by_exactly_the_documented_statements() -> None:
     removed, added = delta("phase1_teardown_approved.sql", "teardown_rendered.sql")
     assert removed == TEARDOWN_REMOVED
-    assert added == TEARDOWN_ADDED
+    assert added == [*M2_ADDED, *TEARDOWN_ADDED]
 
 
 def test_every_original_statement_is_kept_in_the_same_order() -> None:

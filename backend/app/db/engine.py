@@ -18,6 +18,7 @@ Rules (Stage 1.1, director decisions A-D, plus the Stage 1.1 security-review fix
   and bootstrap only and must never carry application traffic.
 """
 
+import ipaddress
 import os
 import ssl
 from collections.abc import Iterator, Mapping
@@ -146,29 +147,48 @@ def _install_connect_guard(engine: Engine) -> None:
             raise DatabaseConfigError("Refusing to connect: TLS root certificate is not set")
 
 
+def _pinned(args: dict[str, Any], hostaddr: str | None) -> dict[str, Any]:
+    """``args`` with libpq's ``hostaddr`` set, when given (a literal IP, validated)."""
+    if hostaddr is not None:
+        try:
+            ipaddress.ip_address(hostaddr)
+        except ValueError:
+            raise DatabaseConfigError("hostaddr must be a literal IP address") from None
+        args["hostaddr"] = hostaddr
+    return args
+
+
 def create_admin_engine(
     settings: DatabaseSettings,
     backend_dir: Path = BACKEND_DIR,
     *,
     for_migrations: bool = False,
+    hostaddr: str | None = None,
 ) -> Engine:
     """Build (but do not connect) the admin engine for migrations/bootstrap.
 
     ``for_migrations=True`` uses ``NullPool`` (one short-lived connection per Alembic run); TLS,
     logging and environment protections are identical.
+
+    ``hostaddr`` (a literal IP) pins the single address libpq may use. Without it libpq tries every
+    address the pooler name resolves to, so a failed first attempt can cost a second login. The
+    host name stays in place, so certificate verification (verify-full) still checks it.
     """
     check_libpq_environment()
     url = build_admin_url(settings)
+    args = _pinned(connect_args(settings, backend_dir), hostaddr)
     if for_migrations:
         engine = create_engine(
             url,
             poolclass=NullPool,
             echo=False,
             hide_parameters=True,
-            connect_args=connect_args(settings, backend_dir),
+            connect_args=args,
         )
     else:
-        engine = create_engine(url, **engine_options(settings, backend_dir))
+        options = engine_options(settings, backend_dir)
+        options["connect_args"] = args
+        engine = create_engine(url, **options)
     _install_connect_guard(engine)
     return engine
 
@@ -177,6 +197,8 @@ def create_app_engine(
     settings: DatabaseSettings,
     app_settings: AppRoleSettings,
     backend_dir: Path = BACKEND_DIR,
+    *,
+    hostaddr: str | None = None,
 ) -> Engine:
     """Build (but do not connect) the engine for the ``nexoro_app`` role (application traffic).
 
@@ -184,9 +206,9 @@ def create_app_engine(
     as the admin engine; only the credentials differ (``nexoro_app.<ref>``, NOBYPASSRLS).
     """
     check_libpq_environment()
-    engine = create_engine(
-        build_app_url(settings, app_settings), **engine_options(settings, backend_dir)
-    )
+    options = engine_options(settings, backend_dir)
+    options["connect_args"] = _pinned(options["connect_args"], hostaddr)
+    engine = create_engine(build_app_url(settings, app_settings), **options)
     _install_connect_guard(engine)
     return engine
 
