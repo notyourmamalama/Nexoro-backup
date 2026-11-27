@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="nexoro-cookie-fixture" content="v2"><title>Nexoro Synthetic Cookie Set</title></head>
+<body>
+<h1>NEXORO-COOKIE-SET-PAGE</h1>
+<p id="state">no script ran</p>
+<script>
+  // Synthetic fixture. The run's nonce arrives as ?n=<8-32 alphanumerics>; the cookie holds only that nonce.
+  var n = new URLSearchParams(location.search).get("n") || "";
+  var valid = /^[A-Za-z0-9]{8,32}$/.test(n);
+  if (valid) document.cookie = "nexoro_probe=" + n + "; path=/; max-age=3600; Secure; SameSite=Lax";
+  var has = valid && document.cookie.split("; ").indexOf("nexoro_probe=" + n) >= 0;
+  document.getElementById("state").textContent = has ? "NEXORO-COOKIE-WAS-SET " + n : "NEXORO-COOKIE-NOT-SET";
+</script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="nexoro-cookie-fixture" content="v2"><title>Nexoro Synthetic Cookie Check</title></head>
+<body>
+<h1>NEXORO-COOKIE-CHECK-PAGE</h1>
+<p id="state">no script ran</p>
+<p id="control">no script ran</p>
+<script>
+  // Reports the probe cookie for ?n=<nonce> (PRESENT, ABSENT, or OTHER = a probe cookie with another value), and
+  // a CONTROL: it sets and reads back its own cookie, proving cookies work here (so ABSENT is not "cookies broken").
+  var n = new URLSearchParams(location.search).get("n") || "";
+  var valid = /^[A-Za-z0-9]{8,32}$/.test(n);
+  if (valid) document.cookie = "nexoro_ctl=" + n + "; path=/; max-age=3600; Secure; SameSite=Lax";
+  var jar = document.cookie.split("; ");
+  var probe = jar.some(function (c) { return c.indexOf("nexoro_probe=") === 0; });
+  var word = !valid ? "INVALID" : jar.indexOf("nexoro_probe=" + n) >= 0 ? "PRESENT" : probe ? "OTHER" : "ABSENT";
+  document.getElementById("state").textContent = "NEXORO-COOKIE-" + word + " " + n;
+  document.getElementById("control").textContent =
+    valid && jar.indexOf("nexoro_ctl=" + n) >= 0 ? "NEXORO-CONTROL-OK " + n : "NEXORO-CONTROL-MISSING";
+</script>
+</body>
+</html>

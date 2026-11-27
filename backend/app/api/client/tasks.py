@@ -1,0 +1,224 @@
+"""Task routes under ``/api/v1/client/tenants/{tenant_id}``. Guarded like every client route; the
+service decides who may see or change what. There are no worker routes: claiming and finishing work
+is a service call, because no worker principal exists yet (see ``app.tasks.service``)."""
+
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query, Request, status
+
+from app.agents.repository import AgentRepository
+from app.api.client.agents import get_agent_repository
+from app.api.client.memory import get_memory_repository, get_memory_service
+from app.api.client.skills import get_skill_repository
+from app.api.deps import no_store, parse_tenant_id, require
+from app.continuity.models import Handover, HandoverOut, HandoverState
+from app.continuity.repository import HandoverRepository
+from app.continuity.service import HandoverService
+from app.core.security.contracts import Permission, TenantPrincipal
+from app.core.security.infrastructure import InfrastructureReason, InfrastructureUnavailableError
+from app.knowledge.repository import KnowledgeRepository
+from app.knowledge.retrieval import ContextBuilder
+from app.memory.repository import MemoryRepository
+from app.memory.service import MemoryService
+from app.skills.repository import SkillRepository
+from app.tasks.models import (
+    ApprovalDecision,
+    ApprovalOut,
+    ApprovalStatus,
+    DelegateCreate,
+    EventOut,
+    StepOut,
+    TaskAssign,
+    TaskCancel,
+    TaskContext,
+    TaskCreate,
+    TaskOut,
+    TaskStatus,
+)
+from app.tasks.repository import TaskRepository
+from app.tasks.service import TaskService, approval_out, event_out, step_out, task_out
+
+router = APIRouter(
+    prefix="/api/v1/client/tenants/{tenant_id}",
+    tags=["tasks"],
+    dependencies=[Depends(no_store)],
+)
+
+Principal = Annotated[TenantPrincipal, Depends(require(Permission.TENANT_READ))]
+Limit = Annotated[int, Query(ge=1, le=200)]
+
+
+def get_task_repository(request: Request) -> TaskRepository:
+    """The repository ``create_app(tasks=...)`` installed; with none, 503 (no fallback)."""
+    installed: TaskRepository | None = getattr(request.app.state, "task_repository", None)
+    if installed is None:
+        raise InfrastructureUnavailableError(InfrastructureReason.DATABASE)
+    return installed
+
+
+def get_task_service(
+    request: Request,
+    repository: Annotated[TaskRepository, Depends(get_task_repository)],
+    agents: Annotated[AgentRepository, Depends(get_agent_repository)],
+    skills: Annotated[SkillRepository, Depends(get_skill_repository)],
+    memory: Annotated[MemoryService, Depends(get_memory_service)],
+    memories: Annotated[MemoryRepository, Depends(get_memory_repository)],
+) -> TaskService:
+    knowledge: KnowledgeRepository | None = getattr(request.app.state, "knowledge_repository", None)
+    notes: HandoverRepository | None = getattr(request.app.state, "handover_repository", None)
+    context = (
+        ContextBuilder(memories, knowledge, repository, handovers=notes)
+        if knowledge is not None
+        else None
+    )
+    return TaskService(repository, agents, skills, memory, context)
+
+
+def get_handover_service(
+    request: Request, tasks: Annotated[TaskRepository, Depends(get_task_repository)]
+) -> HandoverService:
+    notes: HandoverRepository | None = getattr(request.app.state, "handover_repository", None)
+    if notes is None:
+        raise InfrastructureUnavailableError(InfrastructureReason.DATABASE)
+    return HandoverService(notes, tasks)
+
+
+Service = Annotated[TaskService, Depends(get_task_service)]
+Handovers = Annotated[HandoverService, Depends(get_handover_service)]
+
+
+def _uuid(raw: str) -> UUID:
+    """A malformed id is a 404 like an unknown one (``parse_tenant_id`` is the strict parser)."""
+    return parse_tenant_id(raw)
+
+
+@router.post("/tasks", response_model=TaskOut, status_code=status.HTTP_201_CREATED)
+def create_task(principal: Principal, service: Service, body: TaskCreate) -> TaskOut:
+    return task_out(service.create(principal, body))
+
+
+@router.get("/tasks", response_model=list[TaskOut])
+def list_tasks(
+    principal: Principal,
+    service: Service,
+    task_status: Annotated[TaskStatus | None, Query(alias="status")] = None,
+    agent_id: UUID | None = None,
+    parent_task_id: UUID | None = None,
+    limit: Limit = 50,
+) -> list[TaskOut]:
+    rows = service.list_tasks(
+        principal,
+        status=task_status,
+        agent_id=agent_id,
+        parent_task_id=parent_task_id,
+        limit=limit,
+    )
+    return [task_out(t) for t in rows]
+
+
+@router.get("/tasks/{task_id}", response_model=TaskOut)
+def read_task(task_id: str, principal: Principal, service: Service) -> TaskOut:
+    return task_out(service.get(principal, _uuid(task_id)))
+
+
+@router.post("/tasks/{task_id}/assign", response_model=TaskOut)
+def assign_task(task_id: str, principal: Principal, service: Service, body: TaskAssign) -> TaskOut:
+    return task_out(service.assign(principal, _uuid(task_id), body))
+
+
+@router.post("/tasks/{task_id}/cancel", response_model=TaskOut)
+def cancel_task(
+    task_id: str, principal: Principal, service: Service, body: TaskCancel | None = None
+) -> TaskOut:
+    return task_out(service.cancel(principal, _uuid(task_id), body or TaskCancel()))
+
+
+@router.post(
+    "/tasks/{task_id}/delegate", response_model=TaskOut, status_code=status.HTTP_201_CREATED
+)
+def delegate_task(
+    task_id: str, principal: Principal, service: Service, body: DelegateCreate
+) -> TaskOut:
+    return task_out(service.delegate(principal, _uuid(task_id), body))
+
+
+@router.get("/tasks/{task_id}/steps", response_model=list[StepOut])
+def list_steps(task_id: str, principal: Principal, service: Service) -> list[StepOut]:
+    return [step_out(s) for s in service.steps(principal, _uuid(task_id))]
+
+
+@router.get("/tasks/{task_id}/events", response_model=list[EventOut])
+def list_events(
+    task_id: str,
+    principal: Principal,
+    service: Service,
+    after_seq: Annotated[int, Query(ge=0)] = 0,
+    limit: Limit = 100,
+) -> list[EventOut]:
+    rows = service.events(principal, _uuid(task_id), after_seq=after_seq, limit=limit)
+    return [event_out(e) for e in rows]
+
+
+@router.get("/tasks/{task_id}/context", response_model=TaskContext)
+def task_context(task_id: str, principal: Principal, service: Service) -> TaskContext:
+    return service.resolve(principal, _uuid(task_id))
+
+
+# ---------------------------------------------------------------------- approvals (PIB-5)
+
+
+@router.get("/approvals", response_model=list[ApprovalOut])
+def list_approvals(
+    principal: Principal,
+    service: Service,
+    approval_status: Annotated[ApprovalStatus | None, Query(alias="status")] = None,
+    task_id: UUID | None = None,
+    limit: Limit = 50,
+) -> list[ApprovalOut]:
+    rows = service.list_approvals(principal, status=approval_status, task_id=task_id, limit=limit)
+    return [approval_out(a) for a in rows]
+
+
+@router.get("/approvals/{approval_id}", response_model=ApprovalOut)
+def read_approval(approval_id: str, principal: Principal, service: Service) -> ApprovalOut:
+    return approval_out(service.get_approval(principal, _uuid(approval_id)))
+
+
+@router.post("/approvals/{approval_id}/approve", response_model=ApprovalOut)
+def approve(
+    approval_id: str, principal: Principal, service: Service, body: ApprovalDecision
+) -> ApprovalOut:
+    return approval_out(service.approve(principal, _uuid(approval_id), body))
+
+
+@router.post("/approvals/{approval_id}/reject", response_model=ApprovalOut)
+def reject(
+    approval_id: str, principal: Principal, service: Service, body: ApprovalDecision
+) -> ApprovalOut:
+    return approval_out(service.reject(principal, _uuid(approval_id), body))
+
+
+@router.post("/approvals/{approval_id}/revoke", response_model=ApprovalOut)
+def revoke(approval_id: str, principal: Principal, service: Service) -> ApprovalOut:
+    return approval_out(service.revoke_approval(principal, _uuid(approval_id)))
+
+
+def _handover_out(note: Handover) -> HandoverOut:
+    return HandoverOut.model_validate(note.model_dump(exclude={"tenant_id", "created_by"}))
+
+
+@router.get("/tasks/{task_id}/handover", response_model=HandoverOut)
+def read_handover(task_id: str, principal: Principal, service: Handovers) -> HandoverOut:
+    """The newest checkpoint: a working record (never verified); the task's own records stay the
+    source of truth."""
+    return _handover_out(service.latest(principal, _uuid(task_id)))
+
+
+@router.post(
+    "/tasks/{task_id}/handover", response_model=HandoverOut, status_code=status.HTTP_201_CREATED
+)
+def record_handover(
+    task_id: str, principal: Principal, service: Handovers, body: HandoverState
+) -> HandoverOut:
+    return _handover_out(service.record(principal, _uuid(task_id), body))

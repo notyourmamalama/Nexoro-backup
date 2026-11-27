@@ -1,0 +1,440 @@
+# ruff: noqa: E501 - prose docstrings
+"""Communication channels for an authorized tenant principal, and the inbound-event pipeline.
+
+Who may do what:
+- provisioning, assigning, changing permissions on or deactivating a channel (a billable external
+  identity and a grant of access to it): tenant OWNER only;
+- listing channels, assignments and events: owner or member (viewers get 403);
+- USING a channel: only an agent assigned to it, through the tool executor, which still demands the
+  agent's grant on the connection, its skill, the task's tool scope and, for anything outbound, the
+  assignment's send permission AND a human approval of the exact payload. ``guard`` below is the
+  last gate: it fills the inbox from the CALLING agent's own assignment, so no agent can name or
+  reach another inbox. Agents never see provider credentials: the executor opens them.
+
+A channel is the TENANT's. It is DEDICATED (assigned to exactly one agent, at creation) or SHARED
+(assigned to several, each with its own permissions). The provider's id is an attribute of it.
+
+Inbound: the delivery is authenticated by its signature before anything is parsed, parsed by the
+vendor adapter into one normalised shape, matched to an active channel of THIS tenant and connection,
+and stored once per provider event id (duplicate deliveries are acknowledged, not stored again).
+Content is untrusted data and stored bounded; nothing here acts on it."""
+
+import hashlib
+import json
+import logging
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any, Protocol, runtime_checkable
+from uuid import UUID, uuid4
+
+from app.agents.models import Agent, AgentLifecycle
+from app.agents.repository import AgentRepository
+from app.agents.service import MANAGE_ROLES
+from app.comms.models import (
+    MAX_SHORT,
+    MAX_TEXT,
+    Assignment,
+    Channel,
+    ChannelEvent,
+    ChannelKind,
+    ChannelStatus,
+    EventStatus,
+    InboundMessage,
+    NewChannel,
+    NewChannelEvent,
+    ProvisionedInbox,
+)
+from app.comms.repository import ChannelRepository
+from app.comms.webhook import WebhookError, verify
+from app.connectors.crypto import CredentialError
+from app.connectors.executor import ResourceDenied
+from app.connectors.models import AuthType, Connection, ConnectionStatus, ToolDefinition, ToolRisk
+from app.connectors.provider import ProviderError, ToolRegistry
+from app.connectors.repository import ConnectorRepository
+from app.connectors.service import ConnectionService
+from app.core.security.contracts import (
+    PermissionDeniedError,
+    TenantNotFoundError,
+    TenantPrincipal,
+    TenantRole,
+)
+from app.core.security.service_identity import ServicePrincipal
+from app.skills.errors import ConflictError, UpstreamError
+
+logger = logging.getLogger("nexoro.comms")
+
+
+@runtime_checkable
+class MailProvider(Protocol):
+    """What an email vendor adapter offers beyond the tool surface. The core knows only this."""
+
+    def create_inbox(
+        self, api_key: str, username: str, display_name: str, client_id: str
+    ) -> ProvisionedInbox: ...
+
+    def parse_event(self, payload: Mapping[str, Any]) -> InboundMessage | None: ...
+
+
+@runtime_checkable
+class MailboxProvider(Protocol):
+    """An OAuth mailbox the user already owns (Gmail): nothing is provisioned, only adopted."""
+
+    def mailbox_address(self, token: str) -> str: ...
+
+
+class WebhookRejected(Exception):  # noqa: N818 - an HTTP-level refusal, carries no detail
+    """The delivery failed authentication or was malformed."""
+
+
+@dataclass(frozen=True, slots=True)
+class IngestResult:
+    status: str  # stored | duplicate | ignored
+    channel_id: UUID | None = None
+    event_id: UUID | None = None  # the stored row, for routing
+
+
+def _usable(agent: Agent | None) -> bool:
+    return agent is not None and agent.enabled and agent.lifecycle is AgentLifecycle.ACTIVE
+
+
+class ChannelService:
+    def __init__(
+        self,
+        repository: ChannelRepository,
+        connections: ConnectionService,
+        registry: ToolRegistry,
+        agents: AgentRepository,
+    ) -> None:
+        self._repo = repository
+        self._connections = connections
+        self._registry = registry
+        self._agents = agents
+
+    @staticmethod
+    def _require_manage(principal: TenantPrincipal) -> None:
+        if principal.tenant.role not in MANAGE_ROLES:
+            raise PermissionDeniedError
+
+    @staticmethod
+    def _require_owner(principal: TenantPrincipal) -> None:
+        if principal.tenant.role is not TenantRole.OWNER:
+            raise PermissionDeniedError
+
+    def _live_agent(self, principal: TenantPrincipal, agent_id: UUID) -> Agent:
+        agent = self._agents.get(principal, agent_id)
+        if agent is None:
+            raise TenantNotFoundError  # another tenant's agent looks absent
+        if not _usable(agent):
+            raise ConflictError  # disabled or retired
+        return agent
+
+    # ------------------------------------------------------------------ lifecycle
+
+    def provision(
+        self,
+        principal: TenantPrincipal,
+        connection_id: UUID,
+        username: str,
+        display_name: str,
+        *,
+        agent_id: UUID | None = None,
+        can_send: bool = False,
+    ) -> Channel:
+        """An email inbox at the provider. With ``agent_id`` it is DEDICATED to that agent; without
+        it the channel is SHARED and nobody has access until the owner assigns agents. The client id
+        sent to the provider is derived from tenant, connection and username, so a retry after a
+        failed local write returns the same inbox instead of creating (and paying for) another."""
+        self._require_owner(principal)
+        connection = self._connections.get(principal, connection_id)  # 404 across tenants
+        if (
+            connection.status is not ConnectionStatus.ACTIVE
+            or connection.auth_type is not AuthType.API_KEY
+        ):
+            raise ConflictError
+        provider = self._registry.provider(connection.connector_id)
+        if provider is None or not isinstance(provider, MailProvider):
+            raise ConflictError
+        if agent_id is not None:
+            self._live_agent(principal, agent_id)
+        elif can_send:
+            raise ConflictError  # a shared channel grants no one anything yet
+        raw = f"{principal.tenant.tenant_id}|{connection_id}|{username}"
+        try:
+            key = self._connections.access_token(principal, connection)
+            inbox = provider.create_inbox(
+                key, username, display_name, "nx-" + hashlib.sha256(raw.encode()).hexdigest()[:40]
+            )
+        except (CredentialError, ProviderError) as error:
+            logger.warning("channel provisioning failed (%s)", getattr(error, "code", "credential"))
+            raise UpstreamError from None
+        channel = self._repo.insert_channel(
+            principal,
+            NewChannel(
+                uuid4(),
+                connection_id,
+                ChannelKind.EMAIL,
+                connection.connector_id,
+                inbox.external_id,
+                inbox.address,
+                shared=agent_id is None,
+            ),
+        )
+        if agent_id is not None:
+            self._repo.assign(principal, channel.id, agent_id, can_send)
+        return channel
+
+    def adopt(
+        self,
+        principal: TenantPrincipal,
+        connection_id: UUID,
+        *,
+        agent_id: UUID | None = None,
+        can_send: bool = False,
+        send_scope: str,
+        read_scope: str,
+    ) -> Channel:
+        """Make the mailbox behind an OAuth connection a channel. The address comes from the provider
+        (never from the caller); the connection must hold the read scope, and ``can_send`` needs the
+        send scope too. Dedicated with ``agent_id``, else shared; one channel per mailbox."""
+        self._require_owner(principal)
+        connection = self._connections.get(principal, connection_id)  # 404 across tenants
+        provider = self._registry.provider(connection.connector_id)
+        if (
+            connection.status is not ConnectionStatus.ACTIVE
+            or connection.auth_type is not AuthType.OAUTH2
+            or not isinstance(provider, MailboxProvider)
+            or read_scope not in connection.scopes
+            or (can_send and send_scope not in connection.scopes)
+            or (agent_id is None and can_send)
+        ):
+            raise ConflictError
+        if agent_id is not None:
+            self._live_agent(principal, agent_id)
+        try:
+            address = provider.mailbox_address(
+                self._connections.access_token(principal, connection)
+            )
+        except (CredentialError, ProviderError) as error:
+            logger.warning("mailbox lookup failed (%s)", getattr(error, "code", "credential"))
+            raise UpstreamError from None
+        channel = self._repo.find_by_external(principal, connection_id, address)
+        if channel is None:
+            channel = self._repo.insert_channel(
+                principal,
+                NewChannel(
+                    uuid4(),
+                    connection_id,
+                    ChannelKind.EMAIL,
+                    connection.connector_id,
+                    address,
+                    address,
+                    shared=agent_id is None,
+                ),
+            )
+        elif channel.status is not ChannelStatus.ACTIVE or (
+            agent_id is not None and not channel.shared
+        ):
+            raise ConflictError  # a deactivated mailbox, or a dedicated one that has its agent
+        if agent_id is not None:
+            self._repo.assign(principal, channel.id, agent_id, can_send)
+        return channel
+
+    def deactivate(self, principal: TenantPrincipal, channel_id: UUID) -> Channel:
+        self._require_owner(principal)
+        channel = self._repo.deactivate_channel(principal, channel_id)
+        if channel is None:
+            raise TenantNotFoundError
+        return channel
+
+    # ------------------------------------------------------------------ who may use a channel
+
+    def assign(
+        self, principal: TenantPrincipal, channel_id: UUID, agent_id: UUID, can_send: bool = False
+    ) -> Assignment:
+        """Give an agent access to a SHARED channel (read; sending only if ``can_send``)."""
+        self._require_owner(principal)
+        channel = self._repo.get_channel(principal, channel_id)
+        if channel is None:
+            raise TenantNotFoundError
+        if not channel.shared or channel.status is not ChannelStatus.ACTIVE:
+            raise ConflictError  # a dedicated channel belongs to its one agent
+        self._live_agent(principal, agent_id)
+        return self._repo.assign(principal, channel_id, agent_id, can_send)
+
+    def set_send_permission(
+        self, principal: TenantPrincipal, channel_id: UUID, agent_id: UUID, can_send: bool
+    ) -> Assignment:
+        self._require_owner(principal)
+        changed = self._repo.set_can_send(principal, channel_id, agent_id, can_send)
+        if changed is None:
+            raise TenantNotFoundError
+        return changed
+
+    def unassign(self, principal: TenantPrincipal, channel_id: UUID, agent_id: UUID) -> None:
+        self._require_owner(principal)
+        if not self._repo.unassign(principal, channel_id, agent_id):
+            raise TenantNotFoundError
+
+    # ------------------------------------------------------------------ read
+
+    def list_channels(self, principal: TenantPrincipal) -> list[Channel]:
+        self._require_manage(principal)
+        return self._repo.list_channels(principal)
+
+    def assignments(
+        self,
+        principal: TenantPrincipal,
+        *,
+        channel_id: UUID | None = None,
+        agent_id: UUID | None = None,
+    ) -> list[Assignment]:
+        self._require_manage(principal)
+        return self._repo.list_assignments(principal, channel_id=channel_id, agent_id=agent_id)
+
+    def events(
+        self, principal: TenantPrincipal, channel_id: UUID, limit: int = 50
+    ) -> list[ChannelEvent]:
+        self._require_manage(principal)
+        if self._repo.get_channel(principal, channel_id) is None:
+            raise TenantNotFoundError
+        return self._repo.list_events(principal, channel_id, min(max(limit, 1), 200))
+
+    # ------------------------------------------------------------------ inbound visibility
+
+    def inbound_summary(self, principal: TenantPrincipal) -> dict[str, int]:
+        """Events per status (received, routed, skipped, failed, dead); absent means none."""
+        self._require_manage(principal)
+        return self._repo.event_counts(principal)
+
+    def inbound_events(
+        self, principal: TenantPrincipal, status: EventStatus, limit: int = 50
+    ) -> list[ChannelEvent]:
+        self._require_manage(principal)
+        return self._repo.list_events_by_status(principal, status, min(max(limit, 1), 200))
+
+    def requeue_event(self, principal: TenantPrincipal, event_id: UUID) -> ChannelEvent:
+        """A person decides a DEAD event deserves another set of attempts. Owner only."""
+        self._require_owner(principal)
+        event = self._repo.mark_event(
+            principal,
+            event_id,
+            status=EventStatus.FAILED,
+            task_id=None,
+            error_code=None,
+            allowed_from=frozenset({EventStatus.DEAD}),
+            retry_in_seconds=0,
+            reset_attempts=True,
+        )
+        if event is None:
+            raise ConflictError  # missing, another tenant's, or not dead
+        return event
+
+    # ------------------------------------------------------------------ the executor's guard
+
+    def guard(
+        self,
+        principal: TenantPrincipal,
+        agent_id: UUID,
+        connection: Connection,
+        tool: ToolDefinition,
+        args: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Resolve the inbox a call may touch: one of the CALLING agent's own assigned, active
+        channels on this connection. A ``channel`` address may pick among several; anything else
+        the caller supplied for the inbox is discarded. Sending needs the assignment's send flag."""
+        if not _usable(self._agents.get(principal, agent_id)):
+            raise ResourceDenied("agent_inactive")
+        mine: list[tuple[Channel, Assignment]] = []
+        for assignment in self._repo.list_assignments(principal, agent_id=agent_id):
+            channel = self._repo.get_channel(principal, assignment.channel_id)
+            if (
+                channel is not None
+                and channel.status is ChannelStatus.ACTIVE
+                and channel.connection_id == connection.id
+            ):
+                mine.append((channel, assignment))
+        wanted = args.pop("channel", None)
+        if wanted is not None:
+            mine = [(c, a) for c, a in mine if c.address == wanted]
+        if not mine:
+            raise ResourceDenied("no_channel")
+        if len(mine) > 1:
+            raise ResourceDenied("channel_required")
+        channel, assignment = mine[0]
+        if tool.risk is ToolRisk.SENSITIVE and not assignment.can_send:
+            raise ResourceDenied("send_not_permitted")
+        return {**args, "inbox_id": channel.external_id}
+
+
+class InboundService:
+    """Verifies and stores one delivery. It acts only as a tenant's ``ServicePrincipal``: it reads
+    the connection and its sealed webhook secret, finds the channel and appends the event. It
+    cannot create anything else, and it never routes (``InboundRouter`` does, from stored events)."""
+
+    def __init__(
+        self,
+        repository: ChannelRepository,
+        connector_repository: ConnectorRepository,
+        connections: ConnectionService,
+        registry: ToolRegistry,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self._repo = repository
+        self._connectors = connector_repository
+        self._connections = connections
+        self._registry = registry
+        self._clock = clock
+
+    def ingest(
+        self,
+        service: ServicePrincipal,
+        connection_id: UUID,
+        headers: Mapping[str, str],
+        body: bytes,
+    ) -> IngestResult:
+        """One webhook delivery for one connection of the service identity's tenant. Raises
+        ``WebhookRejected`` for anything unauthentic; every refusal is the same answer."""
+        principal = service.principal
+        connection = self._connectors.get_connection(principal, connection_id)
+        if connection is None:
+            raise WebhookRejected
+        provider = self._registry.provider(connection.connector_id)
+        if (
+            connection.status is not ConnectionStatus.ACTIVE
+            or provider is None
+            or not isinstance(provider, MailProvider)
+        ):
+            raise WebhookRejected
+        try:
+            secret = self._connections.webhook_secret(principal, connection)
+            verify(secret, headers, body, self._clock())  # authentic and fresh, BEFORE parsing
+            payload = json.loads(body)
+        except (CredentialError, WebhookError, ValueError):
+            raise WebhookRejected from None
+        if not isinstance(payload, dict):
+            raise WebhookRejected
+        try:
+            message = provider.parse_event(payload)
+        except ProviderError:
+            raise WebhookRejected from None
+        if message is None:
+            return IngestResult("ignored")  # an event type we do not store: acknowledge, no retry
+        channel = self._repo.find_by_external(principal, connection_id, message.external_inbox_id)
+        if channel is None or channel.status is not ChannelStatus.ACTIVE:
+            return IngestResult("ignored")  # not an inbox of this tenant's: store nothing
+        event, created = self._repo.insert_event(
+            principal,
+            NewChannelEvent(
+                id=uuid4(),
+                channel_id=channel.id,
+                event_id=message.event_id,
+                message_id=message.message_id,
+                thread_id=message.thread_id,
+                sender=message.sender[:MAX_SHORT],
+                subject=message.subject[:MAX_SHORT],
+                text=message.text[:MAX_TEXT],
+                received_at=message.received_at,
+            ),
+        )
+        return IngestResult("stored" if created else "duplicate", channel.id, event.id)

@@ -1,9 +1,10 @@
 """Stage 1.2 bootstrap command-line tool (decision D1).
 
-    python -m app.db.bootstrap render   --env test|dev
+    python -m app.db.bootstrap render   --env test|dev|staging
+    python -m app.db.bootstrap apply    --env staging --confirm-ref <ref>
     python -m app.db.bootstrap apply    --env test --confirm-ref <ref>
     python -m app.db.bootstrap apply    --env dev  --confirm-ref <ref> --allow-dev
-    python -m app.db.bootstrap verify   --env test|dev
+    python -m app.db.bootstrap verify   --env test|dev|staging
     python -m app.db.bootstrap teardown --env test --confirm-ref <ref>
 
 Safety rules:
@@ -33,7 +34,13 @@ from sqlalchemy import Engine
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.core.env_files import BACKEND_DIR, EnvFileMissingError, EnvKind, read_env_file
+from app.core.env_files import (
+    BACKEND_DIR,
+    EnvFileAmbiguousError,
+    EnvFileMissingError,
+    EnvKind,
+    read_env_file,
+)
 from app.db.bootstrap_config import (
     AppRoleSettings,
     BootstrapConfig,
@@ -70,8 +77,8 @@ from app.db.catalog import (
     check_schemas,
 )
 from app.db.engine import create_admin_engine, read_only_transaction
-from app.db.errors import DatabaseConfigError, TestIsolationError
-from app.db.guard import require_test_database
+from app.db.errors import DatabaseConfigError, StagingIsolationError, TestIsolationError
+from app.db.guard import require_staging_database, require_test_database
 from app.db.hook_gate import hook_gate_refusal
 from app.db.inspection import _is_ip, resolve_addresses
 from app.db.names import (
@@ -151,6 +158,14 @@ def authorize(
         guarded = require_test_database(backend_dir)  # Part C guard
         if guarded.supabase_project_ref != settings.supabase_project_ref:
             raise BootstrapError("Refusing: guarded test settings differ from the loaded settings")
+    elif kind == "staging":
+        if allow_dev:
+            raise BootstrapError("Refusing: --allow-dev does not apply to staging")
+        guarded = require_staging_database(backend_dir)  # its own file, its own guard
+        if guarded.supabase_project_ref != settings.supabase_project_ref:
+            raise BootstrapError(
+                "Refusing: guarded staging settings differ from the loaded settings"
+            )
     else:
         if settings.environment != "development":
             raise BootstrapError("Refusing: backend/.env must have ENVIRONMENT=development")
@@ -448,7 +463,7 @@ def _parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("render", "apply", "verify", "teardown"):
         cmd = sub.add_parser(name)
-        cmd.add_argument("--env", choices=("test", "dev"), required=True)
+        cmd.add_argument("--env", choices=("test", "dev", "staging"), required=True)
         if name in ("apply", "teardown"):
             cmd.add_argument("--confirm-ref", required=True)
         if name == "apply":
@@ -480,7 +495,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         BootstrapError,
         DatabaseConfigError,
         TestIsolationError,
+        StagingIsolationError,
         EnvFileMissingError,
+        EnvFileAmbiguousError,
         ScramError,
     ) as exc:
         print(f"ERROR: {exc}")

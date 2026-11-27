@@ -186,6 +186,12 @@ class ClaimsTokenVerifier:
         self._policy = policy
         self._clock = clock
 
+    def ready(self) -> None:
+        """Readiness: the signature source can obtain its keys (when it can say so)."""
+        check = getattr(self._source, "ready", None)
+        if check is not None:
+            check()
+
     def verify(self, token: str) -> VerifiedToken:
         if not isinstance(token, str) or not token:
             raise _fail(AuthFailure.MISSING)

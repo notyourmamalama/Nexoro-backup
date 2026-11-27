@@ -15,6 +15,144 @@ from app.core.security.contracts import AuthenticatedUser, Permission, TenantPri
 from app.main import create_app
 from tests.rbac_support import effective_routes
 
+SANDBOX_PATHS = {
+    "/api/v1/client/tenants/{tenant_id}/sandbox/executions",
+}
+TURN_PATHS = {
+    f"/api/v1/client/tenants/{{tenant_id}}{suffix}"
+    for suffix in (
+        "/conversations/{conversation_id}/turns",
+        "/conversations/{conversation_id}/events",
+        "/events",
+    )
+}
+USAGE_PATHS = {
+    "/api/v1/client/tenants/{tenant_id}/usage/records",
+    "/api/v1/client/tenants/{tenant_id}/usage/summary",
+}
+HANDOVER_PATHS = {
+    "/api/v1/client/tenants/{tenant_id}/tasks/{task_id}/handover",
+}
+AGENT_VERSION_PATHS = {
+    f"/api/v1/client/tenants/{{tenant_id}}{suffix}"
+    for suffix in (
+        "/agents/{agent_id}/versions",
+        "/agents/{agent_id}/versions/current",
+        "/agents/{agent_id}/versions/{version}",
+        "/agents/{agent_id}/versions/{version}/publish",
+    )
+}
+SKILL_PATHS = {
+    f"/api/v1/client/tenants/{{tenant_id}}{suffix}"
+    for suffix in (
+        "/skills",
+        "/skills/{skill_id}",
+        "/skills/{skill_id}/versions",
+        "/skills/{skill_id}/versions/{version}",
+        "/agents/{agent_id}/skills",
+        "/agents/{agent_id}/skills/{skill_id}",
+    )
+}
+MEMORY_PATHS = {
+    f"/api/v1/client/tenants/{{tenant_id}}{suffix}"
+    for suffix in (
+        "/memories",
+        "/memories/{memory_id}",
+        "/memories/{memory_id}/correct",
+        "/memories/{memory_id}/archive",
+        "/conversations",
+        "/conversations/{conversation_id}",
+        "/conversations/{conversation_id}/messages",
+        "/conversations/{conversation_id}/summary",
+        "/context",
+    )
+}
+TASK_PATHS = {
+    f"/api/v1/client/tenants/{{tenant_id}}{suffix}"
+    for suffix in (
+        "/tasks",
+        "/tasks/{task_id}",
+        "/tasks/{task_id}/assign",
+        "/tasks/{task_id}/cancel",
+        "/tasks/{task_id}/delegate",
+        "/tasks/{task_id}/steps",
+        "/tasks/{task_id}/events",
+        "/tasks/{task_id}/context",
+        "/approvals",
+        "/approvals/{approval_id}",
+        "/approvals/{approval_id}/approve",
+        "/approvals/{approval_id}/reject",
+        "/approvals/{approval_id}/revoke",
+        "/tasks/{task_id}/trace",
+        "/tasks/{task_id}/diagnostics",
+        "/tasks/{task_id}/evaluate",
+        "/monitoring/summary",
+        "/evaluations",
+        "/evaluations/{evaluation_id}",
+        "/knowledge/sources",
+        "/knowledge/sources/{source_id}",
+        "/knowledge/sources/{source_id}/content",
+        "/knowledge/sources/{source_id}/sections",
+        "/knowledge/sources/{source_id}/extract",
+        "/knowledge/proposals",
+        "/knowledge/proposals/{proposal_id}",
+        "/knowledge/proposals/{proposal_id}/approve",
+        "/knowledge/proposals/{proposal_id}/reject",
+        "/knowledge/search",
+        "/knowledge/context",
+    )
+}
+CONNECTOR_PATHS = {
+    f"/api/v1/client/tenants/{{tenant_id}}{suffix}"
+    for suffix in (
+        "/connectors",
+        "/tools",
+        "/tools/{tool_id}",
+        "/agents/{agent_id}/tools",
+        "/connections/oauth/start",
+        "/connections/oauth/complete",
+        "/connections",
+        "/connections/{connection_id}",
+        "/connections/{connection_id}/revoke",
+        "/connections/{connection_id}/rotate",
+        "/connections/{connection_id}/expire",
+        "/connections/{connection_id}/events",
+        "/connections/{connection_id}/grants",
+        "/connections/{connection_id}/grants/{agent_id}",
+        "/tool-executions",
+    )
+}
+CHANNEL_PATHS = {
+    f"/api/v1/client/tenants/{{tenant_id}}{suffix}"
+    for suffix in (
+        "/connections/api-key",
+        "/connections/{connection_id}/reconnect",
+        "/channels",
+        "/gmail/mailboxes",
+        "/gmail/connections/{connection_id}/watch",
+        "/gmail/connections/{connection_id}/sync",
+        "/gmail/connections/{connection_id}/resume",
+        "/replies-uncertain",
+        "/replies/{reply_id}/resolve",
+        "/channels/{channel_id}/deactivate",
+        "/channels/{channel_id}/assignments",
+        "/channels/{channel_id}/assignments/{agent_id}",
+        "/channels/{channel_id}/events",
+        "/agents/{agent_id}/identity",
+        "/replies",
+        "/replies/{reply_id}",
+        "/replies/{reply_id}/approve",
+        "/replies/{reply_id}/reject",
+        "/inbound/summary",
+        "/inbound/events",
+        "/inbound/events/{event_id}/requeue",
+    )
+}
+# The ONLY unauthenticated route: a provider's webhook, authenticated by its SIGNATURE over the raw
+# body (``app.comms.webhook``) and answering a bare 401 to everything else. A new public route is a
+# decision: it must be listed here by exact path.
+PUBLIC_WEBHOOK = "/api/v1/webhooks/mail/{tenant_id}/{connection_id}"
+PUBLIC_GMAIL_PUSH = "/api/v1/webhooks/gmail/{tenant_id}/{connection_id}"
 ME_PATH = "/api/v1/me"
 ADMIN_PREFIX = "/api/v1/admin"
 CLIENT_PREFIX = "/api/v1/client"
@@ -55,6 +193,8 @@ def coverage_violations(app: FastAPI) -> list[str]:
         elif path == ME_PATH:
             if deps.current_user not in calls:
                 problems.append(f"{path}: route without current_user")
+        elif path in (PUBLIC_WEBHOOK, PUBLIC_GMAIL_PUSH):
+            continue  # signature-verified in the service (tested in test_channels_identity)
         else:
             problems.append(f"{path}: route under {API_PREFIX} outside admin, client and /me")
     return problems
@@ -68,9 +208,28 @@ def test_every_real_api_route_carries_its_guard() -> None:
     assert coverage_violations(fresh_app()) == []
 
 
-def test_the_real_app_has_the_three_proving_routes_and_the_walk_sees_them() -> None:
+def test_the_real_app_has_the_expected_routes_and_the_walk_sees_them() -> None:
     routes = [r for r in effective_routes(fresh_app()) if is_under(r.path, API_PREFIX)]
-    assert {r.path for r in routes} == {ME_PATH, CLIENT_PATH, "/api/v1/admin/me"}
+    agents = "/api/v1/client/tenants/{tenant_id}/agents"
+    assert {r.path for r in routes} == {
+        ME_PATH,
+        CLIENT_PATH,
+        "/api/v1/admin/me",
+        agents,
+        agents + "/{agent_id}",
+        *AGENT_VERSION_PATHS,
+        *HANDOVER_PATHS,
+        *USAGE_PATHS,
+        *SANDBOX_PATHS,
+        *TURN_PATHS,
+        *SKILL_PATHS,
+        *MEMORY_PATHS,
+        *TASK_PATHS,
+        *CONNECTOR_PATHS,
+        *CHANNEL_PATHS,
+        PUBLIC_WEBHOOK,
+        PUBLIC_GMAIL_PUSH,
+    }
     # Guard detection really finds the guards, so the green result above is meaningful.
     calls = {r.path: list(dependency_calls(r.dependant)) for r in routes if r.dependant}
     assert deps.require_platform_admin in calls["/api/v1/admin/me"]

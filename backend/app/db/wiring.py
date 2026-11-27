@@ -38,6 +38,10 @@ from app.db.principal_context import MIN_KEY_BYTES, ContextKey, PrincipalContext
 
 KEY_ID_VARIABLE = "NEXORO_PRINCIPAL_KEY_ID"
 KEY_VARIABLE = "NEXORO_PRINCIPAL_KEY"  # base64url of at least 32 random bytes
+# The unattended dispatcher signs with its OWN key id and secret, never the API's (decision: a
+# distinct dispatcher context-signing key). Same format, same ``context_keys`` table, same verifier.
+DISPATCHER_KEY_ID_VARIABLE = "NEXORO_DISPATCHER_KEY_ID"
+DISPATCHER_KEY_VARIABLE = "NEXORO_DISPATCHER_KEY"
 TRANSACTION_POOLER_PORT = 6543
 
 _BASE64URL = re.compile(r"[A-Za-z0-9_-]+={0,2}")
@@ -49,26 +53,44 @@ class Directories:
     memberships: MembershipDirectory
 
 
-def load_context_key(environ: Mapping[str, str]) -> ContextKey | None:
+def load_context_key(
+    environ: Mapping[str, str],
+    id_variable: str = KEY_ID_VARIABLE,
+    key_variable: str = KEY_VARIABLE,
+) -> ContextKey | None:
     """The signing key from ``environ``, ``None`` when neither variable is set."""
-    key_id = environ.get(KEY_ID_VARIABLE, "")
-    raw = environ.get(KEY_VARIABLE, "")
+    key_id = environ.get(id_variable, "")
+    raw = environ.get(key_variable, "")
     if not key_id and not raw:
         return None
     if not key_id or not raw:
-        raise DatabaseConfigError(f"{KEY_ID_VARIABLE} and {KEY_VARIABLE} must be set together")
+        raise DatabaseConfigError(f"{id_variable} and {key_variable} must be set together")
     if _BASE64URL.fullmatch(raw) is None:
-        raise DatabaseConfigError(f"{KEY_VARIABLE} is not base64url")
+        raise DatabaseConfigError(f"{key_variable} is not base64url")
     try:
         secret = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))
     except (binascii.Error, ValueError):
-        raise DatabaseConfigError(f"{KEY_VARIABLE} is not base64url") from None
+        raise DatabaseConfigError(f"{key_variable} is not base64url") from None
     if len(secret) < MIN_KEY_BYTES:
-        raise DatabaseConfigError(f"{KEY_VARIABLE} must decode to at least {MIN_KEY_BYTES} bytes")
+        raise DatabaseConfigError(f"{key_variable} must decode to at least {MIN_KEY_BYTES} bytes")
     try:
         return ContextKey(key_id, secret)
     except ValueError:
-        raise DatabaseConfigError(f"{KEY_ID_VARIABLE} is not a valid key id") from None
+        raise DatabaseConfigError(f"{id_variable} is not a valid key id") from None
+
+
+def load_dispatcher_key(
+    environ: Mapping[str, str], api_key_id: str | None = None
+) -> ContextKey | None:
+    """The dispatcher's own signing key. Its id must differ from the API's (pass the API key id: the
+    dispatcher process never needs, and must not hold, the API secret), so each key can be rotated
+    or revoked alone."""
+    key = load_context_key(environ, DISPATCHER_KEY_ID_VARIABLE, DISPATCHER_KEY_VARIABLE)
+    if key is not None and api_key_id is not None and key.kid == api_key_id:
+        raise DatabaseConfigError(
+            f"{DISPATCHER_KEY_ID_VARIABLE} must differ from {KEY_ID_VARIABLE}"
+        )
+    return key
 
 
 def build_directories(

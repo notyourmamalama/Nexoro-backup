@@ -66,12 +66,16 @@ def _b64(raw: bytes) -> str:
 
 
 def _unb64(text: str) -> bytes:
-    if not re.fullmatch(r"[A-Za-z0-9_-]*", text):
+    """Strict, like ``nexoro_sec.verified_principal()``: the canonical unpadded base64url only."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", text):
         raise PrincipalContextRejected
     try:
-        return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+        raw = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
     except (binascii.Error, ValueError):
         raise PrincipalContextRejected from None
+    if _b64(raw) != text:  # non-zero trailing bits: another spelling of the same bytes
+        raise PrincipalContextRejected
+    return raw
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,7 +142,13 @@ def verify_principal_token(
         if len(parts) != 3 or parts[0] != TOKEN_VERSION:
             raise PrincipalContextRejected
         payload = json.loads(_unb64(parts[1]).decode("utf-8"))
-        if not isinstance(payload, dict) or payload.get("kind") != KIND:
+        if not isinstance(payload, dict):
+            raise PrincipalContextRejected
+        if (
+            payload.get("kind") == "tenant"
+        ):  # S3b: a tenant context is "no principal", never an error
+            return None
+        if payload.get("kind") != KIND:
             raise PrincipalContextRejected
         entry = keys.get(str(payload.get("kid")))
         if entry is None or entry[1] not in (KeyStatus.ACTIVE, KeyStatus.RETIRING):

@@ -364,6 +364,7 @@ _STATEMENT_KINDS: tuple[tuple[str, str | None, str], ...] = (
     (r"CREATE TABLE ", "CREATE TABLE", ""),
     (r"ALTER TABLE ", "ALTER TABLE", ""),
     (r"DROP TABLE ", "DROP TABLE", ""),
+    (r"ALTER POLICY ", "ALTER POLICY", ""),
     (r"CREATE POLICY ", "CREATE POLICY", ""),
     (r"DROP POLICY ", "DROP POLICY", ""),
     (r"GRANT [A-Z ]+ ON ", "GRANT", ""),
@@ -373,7 +374,9 @@ _STATEMENT_KINDS: tuple[tuple[str, str | None, str], ...] = (
     (r"ALTER DEFAULT PRIVILEGES ", "ALTER DEFAULT PRIVILEGES", ""),
     (r"CREATE SCHEMA ", "CREATE SCHEMA", ""),
     (r"CREATE (OR REPLACE )?FUNCTION ", "CREATE FUNCTION", ""),
+    (r"CREATE (UNIQUE )?INDEX ", "CREATE INDEX", ""),
     (r"DROP FUNCTION ", "DROP FUNCTION", ""),
+    (r"DROP INDEX ", "DROP INDEX", "fires ddl_command_start/end and sql_drop (PG17 matrix)"),
     (r"DROP OWNED BY ", "DROP OWNED", ""),
 )
 
@@ -402,16 +405,23 @@ def test_policy_tags_match_every_rendered_teardown_statement() -> None:
 
 def test_policy_tags_match_every_rendered_migration_statement() -> None:
     """The T9 gate also guards ``app.db.migrate``: its DDL must be in the reported firing set."""
-    from app.db.migrate import apply_statements, rollback_statements
+    from app.db.migrate import BASE, HEAD, apply_statements, rollback_statements
 
-    # Everything the runner can emit: the apply and the rollback of the reviewed revision.
-    sqls = [s.sql for s in (*apply_statements(), *rollback_statements())]
+    # Everything the runner can emit: a fresh apply to the head and a full rollback to base.
+    sqls = [s.sql for s in (*apply_statements(), *rollback_statements(HEAD, BASE))]
     assert _firing_tags(sqls) == policy.MIGRATION_TAGS_BY_MAJOR[17]
     assert policy.EVENT_TYPES_BY_MAJOR.keys() == policy.MIGRATION_TAGS_BY_MAJOR.keys()
     # every DROP the migrations emit also fires sql_drop: leaving one out would under-report
     # which sql_drop triggers can fire (the unsafe direction)
     emitted = _firing_tags(sqls)
     assert {t for t in emitted if t.startswith("DROP ")} <= policy.DROP_TAGS
+
+
+def test_every_drop_tag_the_migrations_emit_is_reported_for_sql_drop_triggers() -> None:
+    """The failing case that exposed the gap: DROP INDEX (ib1 and the usage migration rollbacks)."""
+    assert "DROP INDEX" in policy.MIGRATION_TAGS_BY_MAJOR[17]
+    assert "DROP INDEX" in policy.DROP_TAGS
+    assert _firing_tags(["DROP INDEX nexoro.x_idx"]) == {"DROP INDEX"}
 
 
 def test_statement_classifier_rejects_unknown_statements() -> None:
@@ -695,16 +705,16 @@ def test_no_approval_is_ok_while_approvals_are_empty() -> None:
         ({"tags": ["CREATE VIEW"]}, "fires for none of them"),
         (
             {"tags": None},
-            "fires for ALTER DEFAULT PRIVILEGES, ALTER TABLE, CREATE FUNCTION, "
-            "CREATE POLICY, "
-            "CREATE SCHEMA, CREATE TABLE, DROP FUNCTION, DROP OWNED, DROP POLICY, "
+            "fires for ALTER DEFAULT PRIVILEGES, ALTER POLICY, ALTER TABLE, CREATE FUNCTION, "
+            "CREATE INDEX, CREATE POLICY, "
+            "CREATE SCHEMA, CREATE TABLE, DROP FUNCTION, DROP INDEX, DROP OWNED, DROP POLICY, "
             "DROP TABLE, GRANT, REVOKE",
         ),
         ({"tags": ["GRANT", "CREATE TABLE"]}, "fires for CREATE TABLE, GRANT"),
         ({"event": "ddl_command_start", "tags": ["DROP OWNED"]}, "fires for DROP OWNED"),
         (
             {"event": "sql_drop", "tags": None},
-            "fires for DROP FUNCTION, DROP OWNED, DROP POLICY, DROP TABLE",
+            "fires for DROP FUNCTION, DROP INDEX, DROP OWNED, DROP POLICY, DROP TABLE",
         ),
         ({"event": "sql_drop", "tags": ["GRANT"]}, "fires for none of them"),
         ({"tags": None, "enabled": "D"}, "(currently disabled)"),

@@ -244,7 +244,7 @@ def test_migration_apply_and_rollback_are_refused_by_the_gate(
     selection: dict[str, Any]
     for runner, answers, selection in (
         (migrate_apply, apply_answers(), {}),
-        (migrate_rollback, rollback_answers(), {}),
+        (migrate_rollback, rollback_answers(), {"from_revision": "ds1_0001"}),
     ):
         conn = FakeConn(answers)
         with pytest.raises(BootstrapError, match="T9"):

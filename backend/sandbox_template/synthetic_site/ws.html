@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Nexoro Synthetic WebSocket</title></head>
+<body>
+<h1>NEXORO-WS-PAGE</h1>
+<p id="events">WS-EVENTS: starting</p>
+<script>
+  // A static host does not speak WebSocket, so a failed connection here proves little on its own:
+  // the live run records what the browser reports and treats "blocked by us" as INCONCLUSIVE unless an
+  // echo endpoint is available. It never reports a mocked result as a live one.
+  var log = [];
+  function show() { document.getElementById("events").textContent = "WS-EVENTS: " + log.join(","); }
+  try {
+    var ws = new WebSocket("wss://" + location.host + "/nexoro-ws");
+    ws.onopen = function () { log.push("open"); show(); };
+    ws.onerror = function () { log.push("error"); show(); };
+    ws.onclose = function (e) { log.push("close:" + e.code); show(); };
+  } catch (e) { log.push("throw"); show(); }
+  setTimeout(show, 1500);
+</script>
+</body>
+</html>

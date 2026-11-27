@@ -1,0 +1,904 @@
+"""Task operations for an authorized tenant principal.
+
+The tenant always comes from the verified ``TenantPrincipal``. Access follows the existing role
+convention (like conversations): owners and members read and change tasks, viewers get 403. A
+missing task, agent, skill or conversation and one of another tenant are the same answer (404); a
+request that clashes with state (a bad transition, a disabled agent, a delegation cycle, a reused
+idempotency key with a different body) is the generic 409.
+
+Delegation gives an agent no power of its own. The caller is always a verified user, the child
+task belongs to the same tenant (the database enforces it too), and the target agent must exist, be
+enabled, hold the pinned skill and not already be part of the delegation chain.
+
+Workers act through ``claim``, ``start_step``, ``complete_step``, ``fail_step``, ``complete`` and
+``fail``. Everything after ``claim`` is fenced by the claim's attempt number and worker name, so a
+stale or duplicate execution gets a conflict and writes nothing. No LLM or tool runs here.
+"""
+
+import hashlib
+import json
+from collections.abc import Callable
+from datetime import datetime
+from typing import Any
+from uuid import UUID, uuid4
+
+from app import telemetry
+from app.agents.models import Agent, AgentVersionOut
+from app.agents.repository import AgentRepository
+from app.agents.service import MANAGE_ROLES
+from app.core.security.contracts import (
+    PermissionDeniedError,
+    TenantNotFoundError,
+    TenantPrincipal,
+    TenantRole,
+)
+from app.core.security.service_identity import ServicePrincipal
+from app.knowledge.retrieval import ContextBuilder
+from app.llm.contracts import Tier
+from app.memory.models import ContextRequest
+from app.memory.service import MemoryService
+from app.skills.errors import ConflictError
+from app.skills.models import SkillVersionOut
+from app.skills.repository import SkillRepository
+from app.tasks.models import (
+    ACTIVE,
+    MAX_DEPTH,
+    TERMINAL,
+    Approval,
+    ApprovalDecision,
+    ApprovalOut,
+    ApprovalStatus,
+    DelegateCreate,
+    Event,
+    EventOut,
+    Origin,
+    Step,
+    StepCreate,
+    StepOut,
+    StepStatus,
+    Task,
+    TaskAssign,
+    TaskCancel,
+    TaskContext,
+    TaskCreate,
+    TaskOut,
+    TaskStatus,
+)
+from app.tasks.repository import NewStep, NewTask, TaskRepository
+
+# The only tools a service identity may ever put in a task's scope (see create_for_connector).
+SERVICE_TASK_TOOLS = frozenset({"agentmail.send_message", "gmail.send_message"})
+DEFAULT_LEASE_SECONDS = 60
+MAX_LEASE_SECONDS = 3600
+RETRY_BASE_SECONDS = 30
+RETRY_MAX_SECONDS = 900
+MAX_CLAIM_SKIPS = (
+    10  # tasks of a disabled agent are failed and skipped, at most this many per claim
+)
+# shortcut: a role check, not the ``approvals.decide`` permission SECURITY_PLAN AGT-C3 names. The
+# frozen ``Permission`` registry has one entry (docs/PHASE2_CONTRACT.md); move this into
+# ``app.policy`` once the director amends the contract. Owners only: never members (the dispatcher's
+# service identity is a member), never viewers, never an agent (agents have no API path at all).
+APPROVER_ROLES = frozenset({TenantRole.OWNER})
+REASSIGNABLE = frozenset({TaskStatus.PENDING, TaskStatus.QUEUED, TaskStatus.RETRYING})
+
+
+def task_out(task: Task) -> TaskOut:
+    return TaskOut.model_validate(
+        task.model_dump(
+            exclude={"tenant_id", "claimed_by", "claim_expires_at", "request_hash", "created_by"}
+        )
+    )
+
+
+def approval_out(approval: Approval) -> ApprovalOut:
+    return ApprovalOut.model_validate(approval.model_dump(exclude={"tenant_id"}))
+
+
+def step_out(step: Step) -> StepOut:
+    return StepOut.model_validate(step.model_dump(exclude={"tenant_id"}))
+
+
+def event_out(event: Event) -> EventOut:
+    return EventOut.model_validate(event.model_dump(exclude={"tenant_id", "actor_id"}))
+
+
+def _request_hash(body: TaskCreate, parent_id: UUID | None) -> str:
+    canonical = body.model_dump(mode="json", exclude={"idempotency_key"})
+    text = json.dumps([canonical, str(parent_id)], sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+class TaskService:
+    def __init__(
+        self,
+        repository: TaskRepository,
+        agents: AgentRepository,
+        skills: SkillRepository,
+        memory: MemoryService,
+        context: ContextBuilder | None = None,
+        on_failed: Callable[[TenantPrincipal, Task, str], None] | None = None,
+    ) -> None:
+        self._context = context
+        self._on_failed = on_failed
+        self._repo = repository
+        self._agents = agents
+        self._skills = skills
+        self._memory = memory
+
+    # ------------------------------------------------------------------ checks
+
+    @staticmethod
+    def _require_manage(principal: TenantPrincipal) -> None:
+        if principal.tenant.role not in MANAGE_ROLES:
+            raise PermissionDeniedError
+
+    def _task(self, principal: TenantPrincipal, task_id: UUID) -> Task:
+        task = self._repo.get_task(principal, task_id)
+        if task is None:
+            raise TenantNotFoundError
+        return task
+
+    def _usable_agent(self, principal: TenantPrincipal, agent_id: UUID) -> Agent:
+        agent = self._agents.get(principal, agent_id)
+        if agent is None:
+            raise TenantNotFoundError
+        if not agent.enabled:
+            raise ConflictError
+        return agent
+
+    def _pin(self, principal: TenantPrincipal, agent_id: UUID) -> int:
+        """The agent's CURRENT published version, or a 409 when it has none: a task is never
+        pinned to an unpublished or arbitrary version."""
+        current = self._agents.current_version(principal, agent_id)
+        if current is None:
+            raise ConflictError
+        return current.version
+
+    def agent_tier(self, principal: TenantPrincipal, agent_id: UUID) -> Tier:
+        """The tier of an agent's CURRENT published version (what a new task would be pinned to)."""
+        self._require_manage(principal)
+        self._usable_agent(principal, agent_id)
+        current = self._agents.current_version(principal, agent_id)
+        if current is None:
+            raise ConflictError
+        return current.tier
+
+    def now(self, principal: TenantPrincipal) -> datetime:
+        """The store's current time (deadlines compare with the clock that stamped the rows)."""
+        return self._repo.now(principal)
+
+    def agent_skills(self, principal: TenantPrincipal, agent_id: UUID) -> list[str]:
+        """Names of the skills assigned to an agent (what a coordinator picks a specialist by)."""
+        self._require_manage(principal)
+        return sorted(a.skill_name for a in self._skills.list_assignments(principal, agent_id))
+
+    def is_coordinator(self, principal: TenantPrincipal, agent_id: UUID) -> bool:
+        """Read live, so a changed designation applies to the very next task or model turn."""
+        agent = self._agents.get(principal, agent_id)
+        return agent is not None and agent.enabled and agent.coordinator
+
+    def workforce(
+        self,
+        principal: TenantPrincipal,
+        exclude: UUID | None = None,
+        coordinators: bool | None = None,
+    ) -> list[dict[str, Any]]:
+        """The tenant's ENABLED agents with a published version (the only ones a task can be pinned
+        to), read from the tenant-scoped repository: an agent of another tenant never appears.
+        ``coordinators`` True/False keeps only the coordinators / only the specialists."""
+        self._require_manage(principal)
+        out: list[dict[str, Any]] = []
+        for agent in self._agents.list(principal):
+            if coordinators is not None and agent.coordinator != coordinators:
+                continue
+            current = self._agents.current_version(principal, agent.id)
+            if agent.enabled and current is not None and agent.id != exclude:
+                out.append(
+                    {
+                        "id": str(agent.id),
+                        "name": agent.name,
+                        "description": agent.description,
+                        "tier": current.tier,
+                    }
+                )
+        return out
+
+    def _require_skill(
+        self,
+        principal: TenantPrincipal,
+        skill_id: UUID | None,
+        version: int | None,
+        agent_id: UUID | None,
+    ) -> None:
+        if skill_id is None or version is None:
+            return
+        skill = self._skills.get_skill(principal, skill_id)
+        if skill is None or self._skills.get_version(principal, skill_id, version) is None:
+            raise TenantNotFoundError
+        if not skill.enabled:
+            raise ConflictError
+        if agent_id is not None and not any(
+            a.skill_id == skill_id and a.skill.version == version
+            for a in self._skills.list_assignments(principal, agent_id)
+        ):
+            raise ConflictError  # the agent does not hold this pinned version
+
+    def _lineage_agents(self, principal: TenantPrincipal, task: Task | None) -> set[UUID]:
+        """Agents already working on this task or any ancestor of it."""
+        seen: set[UUID] = set()
+        for _ in range(MAX_DEPTH + 1):
+            if task is None:
+                break
+            seen |= {a for a in (task.agent_id, task.delegated_by_agent_id) if a is not None}
+            task = (
+                self._repo.get_task(principal, task.parent_task_id) if task.parent_task_id else None
+            )
+        return seen
+
+    # ------------------------------------------------------------------ create and delegate
+
+    def create(self, principal: TenantPrincipal, data: TaskCreate) -> Task:
+        self._require_manage(principal)
+        return self._create(principal, data, parent=None, origin=Origin.API)
+
+    def create_for_connector(
+        self,
+        service: ServicePrincipal,
+        *,
+        agent_id: UUID,
+        title: str,
+        description: str,
+        input: dict[str, Any],  # noqa: A002 - the task's own field name
+        steps: list[StepCreate],
+        idempotency_key: str,
+        tool_scope: tuple[str, ...] = (),
+        max_attempts: int = 2,
+    ) -> Task:
+        """The ONE way an unattended connector event becomes a task: for a named agent of the
+        service identity's own tenant, origin ``connector``, with an idempotency key so a retry
+        returns the same task. The tool scope is empty (deny by default: an inbound message can
+        never grant tool access) unless the platform itself names tools from ``SERVICE_TASK_TOOLS``,
+        the short fixed list a service identity may ever scope a task to (today: sending one
+        approved reply). Even then a human approval of the exact payload gates every call."""
+        if not set(tool_scope) <= SERVICE_TASK_TOOLS:
+            raise PermissionDeniedError
+        return self._create(
+            service.principal,
+            TaskCreate(
+                title=title,
+                description=description,
+                input=input,
+                agent_id=agent_id,
+                steps=steps,
+                idempotency_key=idempotency_key,
+                max_attempts=max_attempts,
+                tool_scope=list(tool_scope),
+            ),
+            parent=None,
+            origin=Origin.CONNECTOR,
+        )
+
+    def completed_inbound_tasks(
+        self, service: ServicePrincipal, limit: int = 100
+    ) -> list[tuple[Task, str]]:
+        """(task, the model's final text) of this tenant's COMPLETED inbound-email tasks: the
+        proposed replies waiting to be turned into reviewable records. Read-only, own tenant."""
+        done = self._repo.list_tasks(
+            service.principal,
+            status=TaskStatus.COMPLETED,
+            agent_id=None,
+            parent_task_id=None,
+            limit=limit,
+        )
+
+        def final_text(task: Task) -> tuple[str, bool]:
+            """(the last model text, whether the task handed work to specialists)."""
+            text, delegated = "", False
+            for step in self._repo.list_steps(service.principal, task.id):
+                if step.output and isinstance(step.output.get("text"), str):
+                    text = step.output["text"]
+                delegated = delegated or bool(step.output and "delegation" in step.output)
+            return text, delegated
+
+        consolidated = {
+            t.input["synthesis_of"]: t for t in done if isinstance(t.input.get("synthesis_of"), str)
+        }
+        found: list[tuple[Task, str]] = []
+        for task in done:
+            if task.origin is not Origin.CONNECTOR or "inbound" not in task.input:
+                continue
+            text, delegated = final_text(task)
+            if delegated:  # the Lead delegated: the reply is the consolidation
+                later = consolidated.get(str(task.id))
+                if later is None:
+                    continue  # not finished yet: nothing to propose, try again next pass
+                text = final_text(later)[0]
+            found.append((task, text))
+        return found
+
+    def connector_task_outcome(
+        self, service: ServicePrincipal, task_id: UUID
+    ) -> tuple[Task, dict[str, Any]] | None:
+        """A connector task and its last tool-call result (None if absent or another tenant's)."""
+        task = self._repo.get_task(service.principal, task_id)
+        if task is None or task.origin is not Origin.CONNECTOR:
+            return None
+        result: dict[str, Any] = {}
+        for step in self._repo.list_steps(service.principal, task_id):
+            if step.output and isinstance(step.output.get("result"), dict):
+                result = step.output["result"]
+        return task, result
+
+    def delegate(self, principal: TenantPrincipal, parent_id: UUID, data: DelegateCreate) -> Task:
+        """The parent's agent hands work to ANOTHER agent of the same tenant as a child task."""
+        self._require_manage(principal)
+        parent = self._task(principal, parent_id)
+        if parent.status not in ACTIVE or parent.agent_id is None or parent.depth >= MAX_DEPTH:
+            raise ConflictError
+        if data.agent_id in self._lineage_agents(principal, parent):
+            raise ConflictError  # itself, or an agent further up the chain: a delegation cycle
+        if not set(data.tool_scope) <= set(parent.tool_scope):
+            raise ConflictError  # a child can never be allowed more than its parent (PIB-1)
+        return self._create(principal, data, parent=parent, origin=Origin.DELEGATION)
+
+    def _create(
+        self, principal: TenantPrincipal, data: TaskCreate, *, parent: Task | None, origin: Origin
+    ) -> Task:
+        pinned: int | None = None
+        if data.agent_id is not None:
+            self._usable_agent(principal, data.agent_id)
+            pinned = self._pin(principal, data.agent_id)  # a delegate gets ITS current version now
+        self._require_skill(principal, data.skill_id, data.skill_version, data.agent_id)
+        if data.conversation_id is not None:
+            self._memory.get_conversation(principal, data.conversation_id)  # 404 unless its own
+        digest = _request_hash(data, parent.id if parent else None)
+        if data.idempotency_key is not None:
+            existing = self._repo.find_by_key(principal, data.idempotency_key)
+            if existing is not None:
+                return self._replay(existing, digest)
+        new = NewTask(
+            id=uuid4(),
+            title=data.title,
+            description=data.description,
+            input=data.input,
+            priority=data.priority,
+            status=TaskStatus.QUEUED if data.agent_id else TaskStatus.PENDING,
+            agent_id=data.agent_id,
+            agent_version=pinned,
+            skill_id=data.skill_id,
+            skill_version=data.skill_version,
+            subject_ref=data.subject_ref,
+            conversation_id=data.conversation_id,
+            parent_task_id=parent.id if parent else None,
+            delegated_by_agent_id=parent.agent_id if parent else None,
+            depth=parent.depth + 1 if parent else 0,
+            origin=origin,
+            max_attempts=data.max_attempts,
+            tool_scope=list(data.tool_scope),
+            idempotency_key=data.idempotency_key,
+            request_hash=digest,
+        )
+        steps = [
+            NewStep(uuid4(), i, s.title, None, s.input) for i, s in enumerate(data.steps, start=1)
+        ]
+        try:
+            return self._created(principal, self._repo.insert_task(principal, new, steps))
+        except ConflictError:
+            if data.idempotency_key is None:
+                raise
+            raced = self._repo.find_by_key(
+                principal, data.idempotency_key
+            )  # a parallel request won
+            if raced is None:
+                raise
+            return self._replay(raced, digest)
+
+    @staticmethod
+    def _created(principal: TenantPrincipal, task: Task) -> Task:
+        telemetry.count("nexoro.tasks.created", origin=task.origin)
+        telemetry.log(
+            "task.created",
+            tenant_id=principal.tenant.tenant_id,
+            task_id=task.id,
+            agent_id=task.agent_id,
+            origin=task.origin,
+        )
+        return task
+
+    @staticmethod
+    def _replay(existing: Task, digest: str) -> Task:
+        if existing.request_hash != digest:
+            raise ConflictError  # the key was used for a different request
+        return existing
+
+    # ------------------------------------------------------------------ read
+
+    def find_by_idempotency_key(self, principal: TenantPrincipal, key: str) -> Task | None:
+        """The tenant's task created with this idempotency key, if any."""
+        self._require_manage(principal)
+        return self._repo.find_by_key(principal, key)
+
+    def get(self, principal: TenantPrincipal, task_id: UUID) -> Task:
+        self._require_manage(principal)
+        return self._task(principal, task_id)
+
+    def list_tasks(
+        self,
+        principal: TenantPrincipal,
+        *,
+        status: TaskStatus | None = None,
+        agent_id: UUID | None = None,
+        parent_task_id: UUID | None = None,
+        limit: int = 50,
+    ) -> list[Task]:
+        self._require_manage(principal)
+        return self._repo.list_tasks(
+            principal, status=status, agent_id=agent_id, parent_task_id=parent_task_id, limit=limit
+        )
+
+    def steps(self, principal: TenantPrincipal, task_id: UUID) -> list[Step]:
+        self._require_manage(principal)
+        self._task(principal, task_id)
+        return self._repo.list_steps(principal, task_id)
+
+    def events(
+        self, principal: TenantPrincipal, task_id: UUID, *, after_seq: int = 0, limit: int = 100
+    ) -> list[Event]:
+        self._require_manage(principal)
+        self._task(principal, task_id)
+        return self._repo.list_events(principal, task_id, after_seq=after_seq, limit=limit)
+
+    def resolve(self, principal: TenantPrincipal, task_id: UUID) -> TaskContext:
+        """What a worker needs, read from the services that own it: the PINNED skill version and
+        the memory context for the task's subject and conversation. Nothing is copied."""
+        self._require_manage(principal)
+        task = self._task(principal, task_id)
+        skill: SkillVersionOut | None = None
+        if task.skill_id is not None and task.skill_version is not None:
+            version = self._skills.get_version(principal, task.skill_id, task.skill_version)
+            if version is not None:
+                skill = SkillVersionOut.model_validate(version.model_dump(exclude={"tenant_id"}))
+        memory = self._memory.context(
+            principal,
+            ContextRequest(
+                agent_id=task.agent_id,
+                conversation_id=task.conversation_id,
+                subject_ref=task.subject_ref,
+            ),
+        )
+        agent: AgentVersionOut | None = None
+        if task.agent_id is not None:
+            if task.agent_version is None:
+                raise TenantNotFoundError  # an unpinned task is never run against another version
+            pinned = self._agents.get_version(principal, task.agent_id, task.agent_version)
+            if pinned is None:
+                raise TenantNotFoundError
+            agent = AgentVersionOut(
+                agent_id=pinned.agent_id,
+                version=pinned.version,
+                instructions=pinned.instructions,
+                tier=pinned.tier,
+                created_at=pinned.created_at,
+                current=False,  # the pin, not necessarily the current version
+            )
+        knowledge = (
+            self._context.build(
+                principal,
+                f"{task.title} {task.description}",
+                subject_ref=task.subject_ref,
+                conversation_id=task.conversation_id,
+                task_id=task.id,
+                identity=agent,
+            )
+            if self._context is not None
+            else None
+        )
+        return TaskContext(
+            task=task_out(task), agent=agent, skill=skill, memory=memory, knowledge=knowledge
+        )
+
+    # ------------------------------------------------------------------ assign and cancel
+
+    def assign(self, principal: TenantPrincipal, task_id: UUID, data: TaskAssign) -> Task:
+        self._require_manage(principal)
+        task = self._task(principal, task_id)
+        if task.status not in REASSIGNABLE:
+            raise ConflictError  # a running task is not moved under its worker
+        self._usable_agent(principal, data.agent_id)
+        self._require_skill(principal, task.skill_id, task.skill_version, data.agent_id)
+        parent = (
+            self._repo.get_task(principal, task.parent_task_id) if task.parent_task_id else None
+        )
+        if data.agent_id in self._lineage_agents(principal, parent):
+            raise ConflictError  # a child may not go back to an agent above it
+        # the same agent keeps its pin; a different agent is pinned to ITS current version
+        keep = data.agent_id == task.agent_id and task.agent_version is not None
+        pinned = task.agent_version if keep else self._pin(principal, data.agent_id)
+        assigned = self._repo.assign(principal, task_id, data.agent_id, pinned)
+        if assigned is None:
+            raise ConflictError  # it moved on (claimed or cancelled) while we were looking
+        return assigned
+
+    def cancel(self, principal: TenantPrincipal, task_id: UUID, data: TaskCancel) -> Task:
+        self._require_manage(principal)
+        task = self._task(principal, task_id)
+        if task.status in TERMINAL:
+            raise ConflictError
+        cancelled = {t.id: t for t in self._repo.cancel_tree(principal, task_id, data.reason)}
+        if task_id not in cancelled:
+            raise ConflictError  # it ended while we were looking
+        telemetry.count("nexoro.tasks.finished", outcome="cancelled")
+        return cancelled[task_id]
+
+    # ------------------------------------------------------------------ workers
+
+    def _notify_failed(self, principal: TenantPrincipal, tasks: list[Task]) -> None:
+        """Tell the failure observer about tasks that just ended FAILED; never raises."""
+        for task in tasks:
+            if task.status is TaskStatus.FAILED and self._on_failed is not None:
+                try:
+                    self._on_failed(principal, task, task.error_code or "task_failed")
+                except Exception:  # best effort: never break the claim
+                    telemetry.count("nexoro.tasks.failure_hook_failed")
+
+    def _tasks_of(self, principal: TenantPrincipal, task_id: UUID) -> list[Task]:
+        task = self._repo.get_task(principal, task_id)
+        return [task] if task is not None else []
+
+    def settle_expired(self, principal: TenantPrincipal) -> int:
+        """Settle claims whose lease lapsed (retry while attempts remain, else failed) without
+        taking a task: what ``claim`` does first, for a caller that needs only that."""
+        self._require_manage(principal)
+        expired = self._repo.expire_leases(principal)
+        self._notify_failed(principal, expired)
+        return len(expired)
+
+    def claim(
+        self,
+        principal: TenantPrincipal,
+        worker: str,
+        lease_seconds: int = DEFAULT_LEASE_SECONDS,
+    ) -> Task | None:
+        """Take the next runnable task of this tenant, or None. Lapsed claims are settled first.
+        A task whose agent is missing or disabled is failed (not retried) and skipped."""
+        self._require_manage(principal)
+        if not worker or not 1 <= lease_seconds <= MAX_LEASE_SECONDS:
+            raise ValueError("a worker name and a lease of 1 to 3600 seconds are required")
+        self._notify_failed(principal, self._repo.expire_leases(principal))
+        # a waiting task whose approval lapsed fails
+        self._notify_failed(principal, self._repo.expire_approvals(principal))
+        for _ in range(MAX_CLAIM_SKIPS):
+            task = self._repo.claim_next(principal, worker, lease_seconds)
+            if task is None or task.agent_id is None:
+                return task
+            agent = self._agents.get(principal, task.agent_id)
+            pinned_ok = (
+                task.agent_version is not None
+                and self._agents.get_version(principal, task.agent_id, task.agent_version)
+                is not None
+            )
+            if agent is not None and agent.enabled and not pinned_ok:
+                gone = self._repo.finish(
+                    principal,
+                    task.id,
+                    attempt=task.attempts,
+                    worker=worker,
+                    new=TaskStatus.FAILED,
+                    output=None,
+                    error_code="agent_version_unavailable",
+                    error_message="the pinned agent version is missing",
+                    retry_in=None,
+                )
+                self._notify_failed(principal, [gone] if gone is not None else [])
+                continue  # never run it against another version
+            if agent is not None and agent.enabled:
+                telemetry.count("nexoro.tasks.claimed")
+                telemetry.log(
+                    "task.claimed",
+                    tenant_id=principal.tenant.tenant_id,
+                    task_id=task.id,
+                    agent_id=task.agent_id,
+                    attempt=task.attempts,
+                    worker=worker,
+                )
+                return task
+            unavailable = self._repo.finish(
+                principal,
+                task.id,
+                attempt=task.attempts,
+                worker=worker,
+                new=TaskStatus.FAILED,
+                output=None,
+                error_code="agent_unavailable",
+                error_message="the assigned agent is missing or disabled",
+                retry_in=None,
+            )
+            self._notify_failed(principal, [unavailable] if unavailable is not None else [])
+        return None
+
+    def renew_lease(
+        self,
+        principal: TenantPrincipal,
+        task_id: UUID,
+        *,
+        attempt: int,
+        worker: str,
+        lease_seconds: int = DEFAULT_LEASE_SECONDS,
+    ) -> bool:
+        """Heartbeat: extend this worker's live claim. False: it is no longer the holder."""
+        self._require_manage(principal)
+        if not worker or not 1 <= lease_seconds <= MAX_LEASE_SECONDS:
+            raise ValueError("a worker name and a lease of 1 to 3600 seconds are required")
+        return self._repo.renew_lease(
+            principal, task_id, attempt=attempt, worker=worker, lease_seconds=lease_seconds
+        )
+
+    def await_approval(
+        self,
+        principal: TenantPrincipal,
+        task_id: UUID,
+        *,
+        attempt: int,
+        worker: str,
+        approval_id: UUID,
+    ) -> str:
+        """Pause the claimed task before its protected action ("paused"), unless the approval was
+        decided meanwhile ("approved", "rejected", "stale"). A lost claim is a conflict."""
+        self._require_manage(principal)
+        outcome = self._repo.pause_for_approval(
+            principal, task_id, attempt=attempt, worker=worker, approval_id=approval_id
+        )
+        if outcome is None:
+            raise ConflictError
+        return outcome
+
+    # ------------------------------------------------------------------ approvals (PIB-5)
+
+    def list_approvals(
+        self,
+        principal: TenantPrincipal,
+        *,
+        status: ApprovalStatus | None = None,
+        task_id: UUID | None = None,
+        limit: int = 50,
+    ) -> list[Approval]:
+        self._require_manage(principal)
+        return self._repo.list_approvals(principal, status=status, task_id=task_id, limit=limit)
+
+    def get_approval(self, principal: TenantPrincipal, approval_id: UUID) -> Approval:
+        self._require_manage(principal)
+        approval = self._repo.get_approval(principal, approval_id)
+        if approval is None:
+            raise TenantNotFoundError
+        return approval
+
+    def approve(
+        self, principal: TenantPrincipal, approval_id: UUID, data: ApprovalDecision
+    ) -> Approval:
+        return self._decide(principal, approval_id, data, approve=True)
+
+    def reject(
+        self, principal: TenantPrincipal, approval_id: UUID, data: ApprovalDecision
+    ) -> Approval:
+        return self._decide(principal, approval_id, data, approve=False)
+
+    def _decide(
+        self,
+        principal: TenantPrincipal,
+        approval_id: UUID,
+        data: ApprovalDecision,
+        *,
+        approve: bool,
+    ) -> Approval:
+        """Only a human owner of the SAME tenant (AGT-C3, AGT-T4), never the one whose call it is,
+        and only for the exact payload they were shown. A second, late, expired, revoked or stale
+        decision is a conflict that changes nothing."""
+        if principal.tenant.role not in APPROVER_ROLES:
+            raise PermissionDeniedError
+        approval = self._repo.get_approval(principal, approval_id)
+        if approval is None:
+            raise TenantNotFoundError
+        if approval.requested_by == principal.user_id:
+            raise PermissionDeniedError  # nobody approves their own restricted action
+        if data.payload_digest != approval.payload_digest:
+            raise ConflictError  # a decision about some other payload (AGT-T5)
+        decided = self._repo.decide_approval(
+            principal, approval_id, approve=approve, reason=data.reason
+        )
+        if decided is None or not approve:
+            # a rejection fails the task, and a decision that found the approval LAPSED failed it
+            # on the way: either way its conversation must hear of it (the event is idempotent)
+            self._notify_failed(principal, self._tasks_of(principal, approval.task_id))
+        if decided is None:
+            raise ConflictError
+        decision = "approved" if approve else "rejected"
+        telemetry.count("nexoro.approvals.decided", decision=decision, tool_id=decided.tool_id)
+        if decided.decided_at is not None:  # how long the human took, by the store's clock
+            waited = (decided.decided_at - decided.created_at).total_seconds() * 1000
+            telemetry.observe("nexoro.approval.wait_ms", waited, decision=decision)
+        telemetry.log(
+            "approval.decided",
+            tenant_id=principal.tenant.tenant_id,
+            task_id=decided.task_id,
+            approval_id=decided.id,
+            decision=decision,
+        )
+        return decided
+
+    def revoke_approval(self, principal: TenantPrincipal, approval_id: UUID) -> Approval:
+        """Withdraw consent that was given but not yet used."""
+        if principal.tenant.role not in APPROVER_ROLES:
+            raise PermissionDeniedError
+        if self._repo.get_approval(principal, approval_id) is None:
+            raise TenantNotFoundError
+        revoked = self._repo.revoke_approval(principal, approval_id)
+        if revoked is None:
+            raise ConflictError
+        return revoked
+
+    def start_step(
+        self, principal: TenantPrincipal, task_id: UUID, step_id: UUID, *, attempt: int, worker: str
+    ) -> Step:
+        self._require_manage(principal)
+        steps = self._repo.list_steps(principal, task_id)
+        step = next((s for s in steps if s.id == step_id), None)
+        if step is None:
+            raise TenantNotFoundError
+        if any(
+            s.step_order < step.step_order and s.status is not StepStatus.COMPLETED for s in steps
+        ):
+            raise ConflictError  # steps run in order
+        return self._move_step(
+            principal, task_id, step_id, attempt, worker, StepStatus.PENDING, StepStatus.RUNNING
+        )
+
+    def complete_step(
+        self,
+        principal: TenantPrincipal,
+        task_id: UUID,
+        step_id: UUID,
+        *,
+        attempt: int,
+        worker: str,
+        output: dict[str, Any],
+    ) -> Step:
+        self._require_manage(principal)
+        return self._move_step(
+            principal,
+            task_id,
+            step_id,
+            attempt,
+            worker,
+            StepStatus.RUNNING,
+            StepStatus.COMPLETED,
+            output=output,
+        )
+
+    def fail_step(
+        self,
+        principal: TenantPrincipal,
+        task_id: UUID,
+        step_id: UUID,
+        *,
+        attempt: int,
+        worker: str,
+        error_code: str,
+        error_message: str,
+    ) -> Step:
+        self._require_manage(principal)
+        return self._move_step(
+            principal,
+            task_id,
+            step_id,
+            attempt,
+            worker,
+            StepStatus.RUNNING,
+            StepStatus.FAILED,
+            error_code=error_code,
+            error_message=error_message,
+        )
+
+    def _move_step(
+        self,
+        principal: TenantPrincipal,
+        task_id: UUID,
+        step_id: UUID,
+        attempt: int,
+        worker: str,
+        expected: StepStatus,
+        new: StepStatus,
+        *,
+        output: dict[str, Any] | None = None,
+        error_code: str | None = None,
+        error_message: str | None = None,
+    ) -> Step:
+        moved = self._repo.move_step(
+            principal,
+            task_id,
+            step_id,
+            attempt=attempt,
+            worker=worker,
+            expected=expected,
+            new=new,
+            output=output,
+            error_code=error_code,
+            error_message=error_message,
+        )
+        if moved is None:
+            raise ConflictError  # not running under this claim, or the step is not in that state
+        return moved
+
+    def complete(
+        self,
+        principal: TenantPrincipal,
+        task_id: UUID,
+        *,
+        attempt: int,
+        worker: str,
+        output: dict[str, Any],
+    ) -> Task:
+        self._require_manage(principal)
+        self._task(principal, task_id)
+        if any(
+            s.status is not StepStatus.COMPLETED for s in self._repo.list_steps(principal, task_id)
+        ):
+            raise ConflictError  # every step must have finished
+        return self._finish(
+            principal, task_id, attempt, worker, TaskStatus.COMPLETED, output=output
+        )
+
+    def fail(
+        self,
+        principal: TenantPrincipal,
+        task_id: UUID,
+        *,
+        attempt: int,
+        worker: str,
+        error_code: str,
+        error_message: str,
+        retryable: bool = True,
+    ) -> Task:
+        """Record a failed attempt: retrying with backoff while attempts remain, else failed."""
+        self._require_manage(principal)
+        task = self._task(principal, task_id)
+        retry = retryable and attempt < task.max_attempts
+        delay = min(RETRY_BASE_SECONDS * 2 ** max(attempt - 1, 0), RETRY_MAX_SECONDS)
+        return self._finish(
+            principal,
+            task_id,
+            attempt,
+            worker,
+            TaskStatus.RETRYING if retry else TaskStatus.FAILED,
+            error_code=error_code,
+            error_message=error_message,
+            retry_in=delay if retry else None,
+        )
+
+    def _finish(
+        self,
+        principal: TenantPrincipal,
+        task_id: UUID,
+        attempt: int,
+        worker: str,
+        new: TaskStatus,
+        *,
+        output: dict[str, Any] | None = None,
+        error_code: str | None = None,
+        error_message: str | None = None,
+        retry_in: int | None = None,
+    ) -> Task:
+        finished = self._repo.finish(
+            principal,
+            task_id,
+            attempt=attempt,
+            worker=worker,
+            new=new,
+            output=output,
+            error_code=error_code,
+            error_message=error_message,
+            retry_in=retry_in,
+        )
+        if finished is None:
+            raise ConflictError  # cancelled, timed out or claimed by another worker: no write
+        return finished

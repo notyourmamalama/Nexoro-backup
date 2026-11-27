@@ -387,6 +387,20 @@ class SigningKeyStore:
                 return self._stale_or_raise(kid, now, failure.reason)
             return self._find(kid)
 
+    def ensure_loaded(self) -> None:
+        """Readiness: raise ``InfrastructureUnavailableError`` unless usable keys are held now.
+        A fresh cache answers at once; otherwise one cooldown-limited fetch is made, so a probe
+        never hammers the issuer."""
+        with self._lock:
+            now = self._monotonic()
+            if self._keys is not None and now - self._loaded_at < self._ttl:
+                return
+            if self._in_cooldown(now) and self._last_failure is not None:
+                if self._keys is not None and now - self._loaded_at < self._ttl + self._max_stale:
+                    return
+                raise _unavailable(self._last_failure)
+            self._refresh(now)
+
     def _in_cooldown(self, now: float) -> bool:
         return self._last_attempt is not None and now - self._last_attempt < self._cooldown
 

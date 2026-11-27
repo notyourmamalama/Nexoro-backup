@@ -129,7 +129,6 @@ def test_a_token_signed_with_another_key_or_unknown_kid_is_refused() -> None:
 @pytest.mark.parametrize(
     "payload",
     [
-        good_payload(kind="tenant"),
         good_payload(kind="platform_admin"),
         good_payload(kind=None),
         good_payload(user_id="not-a-uuid"),
@@ -148,10 +147,10 @@ def test_a_correctly_signed_but_malformed_payload_is_refused(payload: dict[str, 
         verify(forge(payload))
 
 
-def test_a_token_that_is_valid_for_a_tenant_context_kind_cannot_be_replayed() -> None:
-    # Same key, same transaction, correct signature: only ``kind`` differs.
-    with pytest.raises(PrincipalContextRejected):
-        verify(forge(good_payload(kind="tenant")))
+def test_a_tenant_context_is_no_principal_and_grants_nothing() -> None:
+    # S3b: same key, same transaction, correct signature, but ``kind`` is tenant. Both verifiers run
+    # in the policies of one role, so the other kind is "not mine" (NULL: zero rows), not an error.
+    assert verify(forge(good_payload(kind="tenant"))) is None
 
 
 def test_the_user_cannot_be_swapped_without_the_key() -> None:
@@ -230,3 +229,13 @@ def test_the_signer_rejects_a_non_positive_transaction_id() -> None:
     for txid in (0, -1):
         with pytest.raises(ValueError, match="txid"):
             signer().sign(USER, txid)
+
+
+def test_the_reference_verifier_accepts_only_the_canonical_spelling() -> None:
+    """Parity with the SQL verifier: no padding, no standard alphabet, no spare trailing bits."""
+    from app.db.principal_context import PrincipalContextRejected, _unb64
+
+    assert _unb64("AQID") == b"\x01\x02\x03" and _unb64("AQI") == b"\x01\x02"
+    for bad in ("", "AQI=", "AQID=", "A+ID", "A/ID", "AQ ID", "AQI\n", "AQJ", "A", "AQIDB"):
+        with pytest.raises(PrincipalContextRejected):
+            _unb64(bad)  # "AQJ" decodes like "AQI" but has non-zero spare bits

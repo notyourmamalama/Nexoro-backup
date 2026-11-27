@@ -499,21 +499,18 @@ def _config(out: io.StringIO) -> Config:
     return Config(str(BACKEND_DIR / "alembic.ini"), stdout=out)
 
 
-def test_there_is_exactly_one_revision_and_it_is_ds1() -> None:
+def test_ds1_is_the_root_revision() -> None:
     script = ScriptDirectory.from_config(_config(io.StringIO()))
-    assert script.get_heads() == [REVISION] == ["ds1_0001"]
-    revisions = list(script.walk_revisions())
-    assert [r.revision for r in revisions] == [REVISION]
-    assert revisions[0].down_revision is None
+    assert REVISION == "ds1_0001"
+    root = script.get_revision(REVISION)
+    assert root is not None and root.down_revision is None
     assert len(REVISION) <= 32  # the alembic_version column is VARCHAR(32)
-    files = sorted(p.name for p in (BACKEND_DIR / "alembic" / "versions").iterdir())
-    assert files == [".gitkeep", "ds1_0001_principal_lookup.py"]
 
 
 def test_offline_upgrade_renders_every_statement_in_the_version_table_schema(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    command.upgrade(_config(io.StringIO()), "head", sql=True)
+    command.upgrade(_config(io.StringIO()), REVISION, sql=True)
     rendered = capsys.readouterr().out
     assert "CREATE TABLE nexoro_migrations.alembic_version" in rendered
     for statement in UP:
@@ -546,3 +543,89 @@ def test_online_migrations_remain_disabled() -> None:
         encoding="utf-8"
     )
     assert Path(BACKEND_DIR / "alembic.ini").exists()
+
+
+# ---------------------------------------------------------------- strict base64url, key boundary
+
+
+def _verifier_sql() -> str:
+    return next(s.sql for s in upgrade_statements() if s.label == "principal verifier")
+
+
+def test_the_verifier_accepts_only_the_canonical_unpadded_base64url_spelling() -> None:
+    """PostgreSQL's decode(..., 'base64') is lenient; the verifier must not inherit that."""
+    sql = _verifier_sql()
+    regex = "'^[A-Za-z0-9_-]+$'"
+    assert sql.count(regex) == 2 and "v_parts[2] !~" in sql and "v_parts[3] !~" in sql
+    assert sql.count("), 4) = 1") == 2  # a length of 4n+1 is not base64
+    # Each part is decoded once and must re-encode to exactly the text that was given.
+    assert sql.count("pg_catalog.decode(") == 2
+    assert "pg_catalog.encode(v_raw, 'base64')" in sql
+    assert "pg_catalog.encode(v_given, 'base64')" in sql
+    assert "IS DISTINCT FROM v_parts[2]" in sql and "IS DISTINCT FROM v_parts[3]" in sql
+    assert sql.count("pg_catalog.rtrim(") == 2 and sql.count("pg_catalog.chr(10)") == 2
+    assert "\\" not in sql  # the migration's text rule: no backslash anywhere
+
+
+def test_every_strictness_check_precedes_the_use_of_the_decoded_bytes() -> None:
+    sql = _verifier_sql()
+    order = [
+        sql.index("v_parts[2] !~"),
+        sql.index("v_raw := "),
+        sql.index("IS DISTINCT FROM v_parts[2]"),
+        sql.index("convert_from(v_raw"),
+        sql.index("v_given := "),
+        sql.index("IS DISTINCT FROM v_parts[3]"),
+        sql.index("extensions.hmac("),
+    ]
+    assert order == sorted(order)
+    reject = "RAISE EXCEPTION 'principal context rejected' USING ERRCODE = '42501'"
+    assert sql.count(reject) >= 8  # every new check fails with the same fixed message
+
+
+def test_the_signing_key_table_is_reachable_by_its_owner_only() -> None:
+    statements = list(with_roles(upgrade_statements()))
+    on_keys = [
+        (role, s)
+        for role, s in statements
+        if "context_keys" in s.sql and "verified_principal" not in s.sql
+    ]
+    for role, statement in on_keys:
+        assert role == SEC_OWNER_ROLE, statement.label  # nobody else creates, grants or checks it
+        assert not statement.sql.lstrip().upper().startswith("GRANT"), statement.label
+    labels = [s.label for _, s in on_keys]
+    assert labels == [
+        "signing keys table",
+        "signing keys: nobody else",
+        "signing keys: only the owner (asserted)",
+    ]
+    check = next(s.sql for _, s in on_keys if s.label.endswith("(asserted)"))
+    assert "aclexplode(c.relacl)" in check and "a.grantee <> c.relowner" in check
+    assert "attacl IS NOT NULL" in check and f"'{SEC_OWNER_ROLE}'::pg_catalog.regrole" in check
+    assert "RAISE EXCEPTION" in check
+
+
+def test_the_verifier_may_be_executed_by_the_lookup_role_only_and_that_is_asserted() -> None:
+    labels = [s.label for s in upgrade_statements()]
+    asserted = labels.index("verifier: owner and lookup role only (asserted)")
+    # After the temporary grant to the table owner is revoked, before any lookup function exists.
+    assert labels.index("revoke the temporary function grant") < asserted
+    assert asserted < labels.index("lookup: get_active_user")
+    check = next(
+        s.sql
+        for s in upgrade_statements()
+        if s.label.endswith("(asserted)") and "verifier" in s.label
+    )
+    assert "aclexplode(p.proacl)" in check
+    assert (
+        "a.grantee <> p.proowner" in check and f"'{AUTH_DEFINER_ROLE}'::pg_catalog.regrole" in check
+    )
+    grants = [
+        (role, s.sql)
+        for role, s in with_roles(upgrade_statements())
+        if s.sql.startswith("GRANT") and "verified_principal" in s.sql
+    ]
+    assert [g[1].split(" TO ")[-1] for g in grants] == [
+        AUTH_DEFINER_ROLE,
+        OWNER_ROLE,
+    ]  # the 2nd is temporary

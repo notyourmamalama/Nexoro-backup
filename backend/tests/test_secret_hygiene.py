@@ -43,7 +43,10 @@ KEY_FILE = re.compile(
 )
 # Synthetic values that redaction tests use on purpose, pinned by file AND exact text so a real
 # secret added to the same file is still found. Built from parts so this file does not hold them.
-SYNTHETIC: set[tuple[str, str]] = set()  # (file, text); no synthetic secret exists at this stage
+SYNTHETIC = {
+    ("backend/tests/test_connection_lifecycle.py", "-----BEGIN " + "PRIVATE KEY-----"),
+    ("backend/tests/test_orchestration.py", "nvapi-" + "TOPSECRET-0123456789abcdef"),
+}
 BINARY = (".png", ".jpg", ".ico", ".lock")  # .pem is scanned: a private key may be committed as one
 
 

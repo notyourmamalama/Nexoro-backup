@@ -785,6 +785,61 @@ _FUNCTION_KEYWORDS = (
 )
 
 
+def evaluate_bootstrap_preconditions(
+    version_num: object,
+    existing_roles: QueryResult,
+    existing_schemas: QueryResult,
+) -> list[Finding]:
+    """The same conditions ``bootstrap apply`` refuses on, read without changing anything: the
+    server major version the DDL-hook gate reviewed, the Supabase roles bootstrap needs, and no
+    Nexoro role or schema yet."""
+    s = "bootstrap preconditions"
+    major = server_major(version_num)
+    findings = [
+        Finding(
+            s,
+            "PostgreSQL major version",
+            "OK" if major in ROLE_SEMANTICS_REVIEWED_MAJORS else "ATTENTION",
+            f"major={major}; reviewed={sorted(ROLE_SEMANTICS_REVIEWED_MAJORS)}",
+        )
+    ]
+    if isinstance(existing_roles, Unavailable):
+        findings.append(_unavailable(s, "roles", existing_roles))
+    else:
+        present = {str(r.get("rolname")) for r in existing_roles}
+        needed = {BOOTSTRAP_ROLE, *SUPABASE_API_ROLES}
+        missing, taken = sorted(needed - present), sorted(present & set(ALL_NEXORO_ROLES))
+        findings.append(
+            Finding(
+                s,
+                "required Supabase roles exist",
+                "OK" if not missing else "ATTENTION",
+                f"missing={missing}",
+            )
+        )
+        findings.append(
+            Finding(
+                s,
+                "no Nexoro role exists yet",
+                "OK" if not taken else "ATTENTION",
+                f"existing={taken}",
+            )
+        )
+    if isinstance(existing_schemas, Unavailable):
+        findings.append(_unavailable(s, "schemas", existing_schemas))
+    else:
+        taken_schemas = sorted(str(r.get("nspname")) for r in existing_schemas)
+        findings.append(
+            Finding(
+                s,
+                "no Nexoro schema exists yet",
+                "OK" if not taken_schemas else "ATTENTION",
+                f"existing={taken_schemas}",
+            )
+        )
+    return findings
+
+
 def server_major(version_num: object) -> int | None:
     """Major version from ``server_version_num`` (``'170011'`` -> 17); None when not plausible."""
     if isinstance(version_num, bool) or not isinstance(version_num, str | int):

@@ -28,6 +28,8 @@ from app.db.bootstrap_sql import (
 )
 from app.db.errors import TestIsolationError
 from app.db.migrate import (
+    BASE,
+    HEAD,
     PRECHECK_VERSION_TABLE,
     PRECHECK_VERSIONS,
     apply,
@@ -51,6 +53,8 @@ from tests.test_bootstrap_tool import (  # noqa: F401 - fixtures and fakes share
     backend_dir,
 )
 
+pytestmark = pytest.mark.registry
+
 
 def apply_answers(**overrides: Any) -> dict[str, Any]:
     return {
@@ -63,8 +67,10 @@ def apply_answers(**overrides: Any) -> dict[str, Any]:
 
 
 def rollback_answers(**overrides: Any) -> dict[str, Any]:
+    # A recorded revision means the schemas hold its objects: not empty, unless a test says so.
+    state = {"objects": 7, "functions": 4, **overrides}
     return {
-        **apply_answers(**overrides),
+        **apply_answers(**state),
         PRECHECK_VERSION_TABLE: overrides.get("table_exists", True),
         PRECHECK_VERSIONS: overrides.get("versions", [REVISION]),
     }
@@ -84,13 +90,15 @@ def run_apply(backend_dir: Path, conn: FakeConn, **kwargs: Any) -> tuple[int, Fa
 
 
 def test_render_is_the_reviewed_migration_plus_the_version_record_and_reads_nothing() -> None:
-    lines = render()  # no argument: no env file, no connection (psycopg.connect is patched to fail)
+    lines = render(
+        to_revision=REVISION
+    )  # no argument: no env file, no connection (psycopg.connect is patched to fail)
     pin = [s.redacted() for s in pin_search_path()]
     assert lines[: len(pin)] == pin  # M2: the pin comes first, then the reviewed migration
     lines = lines[len(pin) :]
     reviewed = [s.redacted() for s in upgrade_statements()]
     assert lines[: len(reviewed)] == reviewed
-    assert lines[len(reviewed) :] == [s.redacted() for s in stamp_statements()]
+    assert lines[len(reviewed) :] == [s.redacted() for s in stamp_statements(to_revision=REVISION)]
     assert any("CREATE POLICY" in line for line in lines)
     assert any(f"VALUES ('{REVISION}')" in line for line in lines)
 
@@ -101,16 +109,16 @@ def test_the_runner_runs_exactly_the_statements_of_the_revision_file() -> None:
     )
     assert "upgrade_statements()" in source and "downgrade_statements()" in source
     skip = len(pin_search_path())  # the M2 pin precedes the revision's own statements
-    assert [s.sql for s in apply_statements()][skip:][: len(upgrade_statements())] == [
-        s.sql for s in upgrade_statements()
-    ]
-    assert [s.sql for s in rollback_statements()][skip:][: len(downgrade_statements())] == [
+    assert [s.sql for s in apply_statements(to_revision=REVISION)][skip:][
+        : len(upgrade_statements())
+    ] == [s.sql for s in upgrade_statements()]
+    assert [s.sql for s in rollback_statements(REVISION)][skip:][: len(downgrade_statements())] == [
         s.sql for s in downgrade_statements()
     ]
 
 
 def test_the_version_record_matches_what_alembic_writes_and_uses_the_owner_role() -> None:
-    sql = [s.sql for s in stamp_statements()]
+    sql = [s.sql for s in stamp_statements(to_revision=REVISION)]
     assert sql[0] == "SET LOCAL ROLE nexoro_owner" and sql[-1] == "RESET ROLE"
     assert (
         "CREATE TABLE nexoro_migrations.alembic_version (version_num VARCHAR(32) NOT NULL" in sql[1]
@@ -120,7 +128,7 @@ def test_the_version_record_matches_what_alembic_writes_and_uses_the_owner_role(
         sql[2]
         == f"INSERT INTO nexoro_migrations.alembic_version (version_num) VALUES ('{REVISION}')"
     )
-    assert [s.sql for s in rollback_statements()][
+    assert [s.sql for s in rollback_statements(REVISION)][
         -2
     ] == "DROP TABLE nexoro_migrations.alembic_version"
 
@@ -137,9 +145,11 @@ def test_offline_alembic_rendering_still_works(capsys: pytest.CaptureFixture[str
 # ------------------------------------------------------------------- targeting
 
 
-@pytest.mark.parametrize("env", ["dev", "development", "prod", "production", "staging", "", "TEST"])
+@pytest.mark.parametrize(
+    "env", ["dev", "development", "prod", "production", "Staging", "stage", "", "TEST"]
+)
 @pytest.mark.parametrize("command_name", ["render", "apply", "rollback"])
-def test_only_test_can_be_named_on_the_command_line(
+def test_only_test_and_staging_can_be_named_on_the_command_line(
     env: str, command_name: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     argv = [command_name, "--env", env]
@@ -306,8 +316,13 @@ def test_rollback_runs_the_reviewed_downgrade_then_removes_the_version_table(
 ) -> None:
     conn = FakeConn(rollback_answers())
     engine = FakeEngine(conn)
-    count = rollback(confirm_ref=TEST_REF, backend_dir=backend_dir, engine_factory=_factory(engine))
-    assert count == len(rollback_statements())
+    count = rollback(
+        confirm_ref=TEST_REF,
+        from_revision=REVISION,
+        backend_dir=backend_dir,
+        engine_factory=_factory(engine),
+    )
+    assert count == len(rollback_statements(REVISION))
     assert conn.events == ["begin", "commit"] and engine.disposed
     ran = _sql_executed(conn)
     assert ran.index("DROP TABLE nexoro_migrations.alembic_version") > ran.index(
@@ -324,6 +339,7 @@ def test_rollback_prechecks_touch_the_migration_schema_only_as_its_owner(backend
         try:
             rollback(
                 confirm_ref=TEST_REF,
+                from_revision=REVISION,
                 backend_dir=backend_dir,
                 engine_factory=_factory(FakeEngine(conn)),
             )
@@ -356,6 +372,7 @@ def test_rollback_prechecks_refuse_and_change_nothing(
     with pytest.raises(BootstrapError, match=message):
         rollback(
             confirm_ref=TEST_REF,
+            from_revision=REVISION,
             backend_dir=backend_dir,
             engine_factory=_factory(FakeEngine(conn)),
         )
@@ -368,6 +385,7 @@ def test_a_failing_rollback_is_not_partial(backend_dir: Path) -> None:
     with pytest.raises(BootstrapError, match="rolled back"):
         rollback(
             confirm_ref=TEST_REF,
+            from_revision=REVISION,
             backend_dir=backend_dir,
             engine_factory=_factory(FakeEngine(conn)),
         )
@@ -423,13 +441,19 @@ def test_the_real_engine_is_pinned_to_one_resolved_address(
 # ---------------------------------------------------------------- M2: the search_path pin (apply, rollback)
 
 PIN = "SET LOCAL search_path = pg_catalog, pg_temp"
-PLANS = {"apply": apply_statements, "rollback": rollback_statements}
+SELECTIONS = {
+    "apply from base": lambda: apply_statements(),
+    "apply from ds1": lambda: apply_statements(REVISION, HEAD),
+    "apply one revision": lambda: apply_statements(to_revision=REVISION),
+    "rollback one step": lambda: rollback_statements(),
+    "rollback everything": lambda: rollback_statements(HEAD, BASE),
+}
 
 
-@pytest.mark.parametrize("name", list(PLANS))
+@pytest.mark.parametrize("name", list(SELECTIONS))
 def test_every_apply_and_rollback_plan_pins_the_search_path_first_and_only_once(name: str) -> None:
-    sql = [s.sql for s in PLANS[name]()]
-    assert sql[0] == PIN  # before the first statement of the revision
+    sql = [s.sql for s in SELECTIONS[name]()]
+    assert sql[0] == PIN  # before the first statement of any revision
     assert sql.count(PIN) == 1
     assert [s for s in sql if s.startswith("SET ") and "search_path" in s] == [
         PIN
@@ -447,10 +471,14 @@ def test_the_runners_execute_exactly_their_plan_starting_with_the_pin(backend_di
     rollback_conn = FakeConn(rollback_answers())
     rollback(
         confirm_ref=TEST_REF,
+        from_revision=REVISION,
         backend_dir=backend_dir,
         engine_factory=_factory(FakeEngine(rollback_conn)),
     )
-    for conn, plan in ((apply_conn, apply_statements()), (rollback_conn, rollback_statements())):
+    for conn, plan in (
+        (apply_conn, apply_statements()),
+        (rollback_conn, rollback_statements(REVISION)),
+    ):
         ran = _sql_executed(conn)
         # the pre-checks and the T9 gate come first; from the pin on, the runner runs the whole plan
         assert ran[ran.index(PIN) :] == [s.sql for s in plan]

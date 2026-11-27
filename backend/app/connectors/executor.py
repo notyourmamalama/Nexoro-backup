@@ -1,0 +1,540 @@
+"""The tool execution boundary: the ONLY place a credential is opened and a provider called.
+
+``ToolExecutor.invoke`` runs one registered tool for one agent, after these checks, in this order.
+A refusal never opens a credential and is recorded as ``denied`` with a fixed reason code:
+
+1. the caller is an owner or member of the tenant (the verified principal);
+2. the tool is registered (else 404) and the agent, connection and task exist in THIS tenant
+   (else 404: another tenant's ids look like missing ones, so a connection can never be borrowed);
+3. the agent is enabled and holds a GRANT on this very connection (deny by default, SEC-T6);
+4. the named skill is pinned on the agent and its pinned version lists the tool in
+   ``required_tools`` (a skill is data: nothing in it is ever executed);
+5. the tool is enabled;
+6. the connection is active, belongs to the tool's connector and holds every scope the tool needs;
+7. a task is named, it is the agent's own and non-terminal, and (PIB-1) the tool is in the
+   task's declared ``tool_scope``: the agent's effective permission is its standing grants
+   INTERSECTED with that scope, deny by default, gone when the task ends;
+8. the input validates against the tool's input schema.
+
+Then the provider is called with a short-lived token, and the output must validate against the
+output schema or it is withheld. The execution record keeps ids, status, a fixed error code,
+duration, a digest of the input and the size of the output: never a payload, never a credential.
+Logs carry the same fixed fields.
+
+NOT built, deliberately: an HTTP route to invoke, a worker that runs tasks, any cross-tenant
+identity. ``invoke`` is a service call that a future, separately approved worker identity can use;
+today nothing calls it outside tests.
+"""
+
+import hashlib
+import json
+import logging
+import re
+import time
+from collections.abc import Callable, Iterable, Mapping
+from typing import Any
+from uuid import UUID, uuid4
+
+import jsonschema
+
+from app import telemetry
+from app.agents.repository import AgentRepository
+from app.agents.service import MANAGE_ROLES
+from app.connectors.crypto import CredentialError
+from app.connectors.models import (
+    AgentToolAccess,
+    Connection,
+    ConnectionStatus,
+    ExecutionStatus,
+    InvokeRequest,
+    InvokeResult,
+    ToolDefinition,
+    ToolRisk,
+)
+from app.connectors.provider import EnvironmentProvider, ProviderError, ToolRegistry
+from app.connectors.repository import ConnectorRepository, NewExecution
+from app.connectors.service import ConnectionService
+from app.core.security.contracts import (
+    PermissionDeniedError,
+    TenantNotFoundError,
+    TenantPrincipal,
+)
+from app.sandbox.context import ActiveSandboxes, SandboxContext, SandboxViolation
+from app.sandbox.egress import EgressPolicyError
+from app.sandbox.isolation import strongest
+from app.skills.repository import SkillRepository
+from app.tasks.models import TERMINAL, ApprovalStatus, Task, TaskStatus
+from app.tasks.repository import NewApproval, TaskRepository
+from app.usage.service import UsageService, record_quietly
+
+logger = logging.getLogger("nexoro.connectors")
+_TOOL_ID = re.compile(r"[a-z][a-z0-9_.-]{0,63}")  # an exact id: no wildcard can match
+
+
+class ResourceDenied(Exception):  # noqa: N818 - a refusal, carried as a fixed code
+    """A resource guard refuses the call. ``code`` is recorded as the denial reason."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+# A connector may own resources an agent is authorized for one by one (an agent's own mailbox). Its
+# guard runs after the generic checks and BEFORE any approval or credential: it returns the input
+# with the resolved resource filled in, or raises ``ResourceDenied``.
+ResourceGuard = Callable[
+    [TenantPrincipal, UUID, Connection, ToolDefinition, dict[str, Any]], dict[str, Any]
+]
+
+
+def _valid(schema: dict[str, Any], instance: object) -> bool:
+    validator = jsonschema.Draft202012Validator(schema)
+    return next(iter(validator.iter_errors(instance)), None) is None
+
+
+DEFAULT_APPROVAL_TTL_SECONDS = 86_400  # unresolved in SECURITY_PLAN ("approval expiry durations")
+
+
+def approval_digest(
+    tool: ToolDefinition, agent_id: UUID, connection_id: UUID, task_id: UUID, payload: object
+) -> str:
+    """AGT-C2: bind tool and version, agent, connection, task AND the exact payload."""
+    parts = [tool.id, tool.version, str(agent_id), str(connection_id), str(task_id), payload]
+    return _digest(parts)
+
+
+def _digest(value: object) -> str:
+    text = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+class ToolExecutor:
+    def __init__(
+        self,
+        repository: ConnectorRepository,
+        registry: ToolRegistry,
+        connections: ConnectionService,
+        agents: AgentRepository,
+        skills: SkillRepository,
+        tasks: TaskRepository | None = None,
+        timer: Callable[[], float] = time.perf_counter,
+        approval_ttl_seconds: int = DEFAULT_APPROVAL_TTL_SECONDS,
+        usage: UsageService | None = None,
+        sandboxes: ActiveSandboxes | None = None,
+        resource_guards: Mapping[str, ResourceGuard] | None = None,
+    ) -> None:
+        self._guards = dict(resource_guards or {})
+        self._usage = usage
+        self.sandboxes = sandboxes
+        self._approval_ttl = approval_ttl_seconds
+        self._repo = repository
+        self._registry = registry
+        self._connections = connections
+        self._agents = agents
+        self._skills = skills
+        self._tasks = tasks
+        self._timer = timer
+
+    def tool_definition(self, tool_id: str) -> ToolDefinition | None:
+        """The registered definition, for describing a tool to a model."""
+        return self._registry.tool(tool_id)
+
+    # ------------------------------------------------------------------ what an agent may use
+
+    def agent_tools(self, principal: TenantPrincipal, agent_id: UUID) -> list[AgentToolAccess]:
+        """For every tool a skill pinned on the agent names: usable today, and if not, why not."""
+        if principal.tenant.role not in MANAGE_ROLES:
+            raise PermissionDeniedError
+        if self._agents.get(principal, agent_id) is None:
+            raise TenantNotFoundError
+        live = [
+            c
+            for c in (
+                self._connections.refresh_status(principal, x)  # an expiry now due is applied
+                for x in self._repo.list_connections(
+                    principal, status=ConnectionStatus.ACTIVE, connector_id=None, limit=200
+                )
+            )
+            if c.status is ConnectionStatus.ACTIVE
+        ]
+        granted = {
+            g.connection_id
+            for g in self._repo.list_grants(principal, connection_id=None, agent_id=agent_id)
+        }
+        out: list[AgentToolAccess] = []
+        for assigned in self._skills.list_assignments(principal, agent_id):
+            for ref in assigned.skill.required_tools:
+                tool = self._registry.tool(ref.name)
+                matching: list[Connection] = []
+                if tool is None:
+                    reason = "tool_not_registered"
+                elif not tool.enabled:
+                    reason = "tool_disabled"
+                else:
+                    same = [c for c in live if c.connector_id == tool.connector_id]
+                    mine = [c for c in same if c.id in granted]  # no grant, no use
+                    matching = [c for c in mine if set(tool.required_scopes) <= set(c.scopes)]
+                    reason = (
+                        "ok"
+                        if matching
+                        else "insufficient_scopes"
+                        if mine
+                        else "connection_not_granted"
+                        if same
+                        else "no_connection"
+                    )
+                out.append(
+                    AgentToolAccess(
+                        tool_id=ref.name,
+                        skill_id=assigned.skill_id,
+                        skill_version=assigned.skill.version,
+                        available=reason == "ok",
+                        reason=reason,
+                        connection_ids=[c.id for c in matching],
+                    )
+                )
+        return out
+
+    # ------------------------------------------------------------------ invoke
+
+    @property
+    def enforcing(self) -> bool:
+        """True when this executor only runs tool calls that carry a valid, active sandbox context.
+        An executor built without a registry is a unit-test double and is never accepted by the
+        production wiring (see ``SandboxManager.assert_ready``)."""
+        return self.sandboxes is not None
+
+    def required_isolation(self, tool_ids: Iterable[str]) -> str:
+        """The strongest isolation any tool in ``tool_ids`` demands (``logical`` when none)."""
+        return strongest(t.isolation for i in tool_ids if (t := self._registry.tool(i)) is not None)
+
+    def needs_egress(self, tool_ids: Iterable[str]) -> bool:
+        return any(t.egress for i in tool_ids if (t := self._registry.tool(i)) is not None)
+
+    def egress_source(
+        self, principal: TenantPrincipal, task: Task
+    ) -> tuple[UUID, str | None] | None:
+        """(connection, its ``allowed_domains`` text) for the ONE active connection of a networked
+        connector that this task's agent is granted; None when there is none. Two or more is
+        ambiguous about whose domain list applies, so it raises: fail closed, never pick one."""
+        if task.agent_id is None:
+            return None
+        connectors = {
+            t.connector_id
+            for i in task.tool_scope
+            if (t := self._registry.tool(i)) is not None and t.egress
+        }
+        live = self._repo.list_connections(
+            principal, status=ConnectionStatus.ACTIVE, connector_id=None, limit=200
+        )
+        granted = {
+            g.connection_id
+            for g in self._repo.list_grants(principal, connection_id=None, agent_id=task.agent_id)
+        }
+        mine = [c for c in live if c.connector_id in connectors and c.id in granted]
+        if len(mine) > 1:
+            raise EgressPolicyError("egress_connection_ambiguous")
+        return (mine[0].id, mine[0].metadata.get("allowed_domains")) if mine else None
+
+    def _admit(
+        self, principal: TenantPrincipal, request: InvokeRequest, context: SandboxContext | None
+    ) -> SandboxContext | None:
+        """Independent of the runner: the context must be the registered, active one (when this
+        executor enforces), and the call must match its tenant, task, agent, tool set and budget."""
+        if self.sandboxes is not None:
+            context = self.sandboxes.require(context)
+        if context is not None:
+            context.authorize_call(
+                tenant_id=principal.tenant.tenant_id,
+                task_id=request.task_id,
+                agent_id=request.agent_id,
+            )
+        return context
+
+    @staticmethod
+    def _claim_held(task: Task | None, context: SandboxContext) -> None:
+        if (
+            task is None
+            or task.status is not TaskStatus.RUNNING
+            or task.claimed_by != context.worker
+            or task.attempts != context.attempt
+            or task.agent_version != context.agent_version
+        ):
+            raise SandboxViolation("claim_not_held")  # the claim or the pinned version moved
+
+    def invoke(
+        self,
+        principal: TenantPrincipal,
+        request: InvokeRequest,
+        context: SandboxContext | None = None,
+    ) -> InvokeResult:
+        """One tool call through every control (see the module docstring). Instrumented: a span per
+        call (child of the step span when one is open) and low-cardinality metrics, carrying ids,
+        statuses and fixed codes only, never the input, the output or a credential."""
+        context = self._admit(principal, request, context)
+        with telemetry.span(
+            "nexoro.tool.invoke",
+            tenant_id=principal.tenant.tenant_id,
+            task_id=request.task_id,
+            step_id=request.step_id,
+            agent_id=request.agent_id,
+            connection_id=request.connection_id,
+            tool_id=request.tool_id,
+        ) as sp:
+            result = self._invoke(principal, request, context)
+            record = result.execution
+            sp.set("execution_id", record.id)
+            sp.set("status", record.status)
+            sp.set("approval_id", result.approval_id)
+            sp.set("tool_version", record.tool_version)
+            if record.error_code is not None:
+                sp.set("error_code", record.error_code)
+                if record.status is ExecutionStatus.FAILED:
+                    sp.error(record.error_code)
+            tool = self._registry.tool(record.tool_id)
+            record_quietly(  # optional accounting: never changes how the call ended
+                self._usage,
+                "record_tool_execution",
+                principal,
+                record,
+                tool.connector_id if tool else None,
+            )
+            risk = tool.risk if tool else None
+            telemetry.count(
+                "nexoro.tool.invocations",
+                tool_id=record.tool_id,
+                outcome=record.status,
+                error_code=record.error_code,
+                risk=risk,
+            )
+            telemetry.observe(
+                "nexoro.tool.duration_ms",
+                record.duration_ms,
+                tool_id=record.tool_id,
+                outcome=record.status,
+            )
+            telemetry.log(
+                "tool.invoked",
+                tenant_id=principal.tenant.tenant_id,
+                task_id=request.task_id,
+                agent_id=request.agent_id,
+                execution_id=record.id,
+                tool_id=record.tool_id,
+                outcome=record.status,
+                error_code=record.error_code,
+            )
+            if context is not None:
+                context.account_result(result.output, record.status is ExecutionStatus.DENIED)
+            return result
+
+    def _invoke(
+        self, principal: TenantPrincipal, request: InvokeRequest, context: SandboxContext | None
+    ) -> InvokeResult:
+        if principal.tenant.role not in MANAGE_ROLES:
+            raise PermissionDeniedError
+        tool = self._registry.tool(request.tool_id)
+        agent = self._agents.get(principal, request.agent_id)
+        connection = self._repo.get_connection(principal, request.connection_id)
+        if connection is not None:  # an expiry that has come due is applied first
+            connection = self._connections.refresh_status(principal, connection)
+        task = (
+            self._tasks.get_task(principal, request.task_id)
+            if self._tasks and request.task_id
+            else None
+        )
+        if (
+            tool is None
+            or agent is None
+            or connection is None
+            or (request.task_id and task is None)
+        ):
+            raise TenantNotFoundError
+        if context is not None:
+            self._claim_held(task, context)
+        started = self._timer()
+
+        def record(
+            status: ExecutionStatus,
+            code: str | None = None,
+            *,
+            skill: tuple[UUID, int] | None = None,
+            output: dict[str, Any] | None = None,
+            approval_id: UUID | None = None,
+        ) -> InvokeResult:
+            size = len(json.dumps(output, default=str)) if output is not None else None
+            execution = self._repo.insert_execution(
+                principal,
+                NewExecution(
+                    id=uuid4(),
+                    tool_id=tool.id,
+                    tool_version=tool.version,
+                    connection_id=connection.id,
+                    agent_id=agent.id,
+                    skill_id=skill[0] if skill else None,
+                    skill_version=skill[1] if skill else None,
+                    task_id=request.task_id,
+                    status=status,
+                    error_code=code,
+                    duration_ms=int((self._timer() - started) * 1000),
+                    input_digest=_digest(request.input),
+                    output_bytes=size,
+                ),
+            )
+            logger.info(
+                "tool execution tool=%s status=%s code=%s ms=%d",
+                tool.id,
+                status.value,
+                code,
+                execution.duration_ms,
+            )
+            return InvokeResult(
+                execution=execution,
+                output=output if status is ExecutionStatus.SUCCEEDED else None,
+                approval_id=approval_id,
+            )
+
+        denial = self._denial(principal, request, tool, connection, agent.enabled, task, context)
+        if denial is not None:
+            return record(ExecutionStatus.DENIED, denial[0], skill=denial[1])
+        pinned = self._pinned(principal, request)
+        if pinned is None:  # unreachable after _denial; kept so the types and the refusal agree
+            return record(ExecutionStatus.DENIED, "skill_not_assigned")
+        if not _valid(tool.input_schema, request.input):
+            return record(ExecutionStatus.FAILED, "invalid_input", skill=pinned)
+        provider = self._registry.provider(tool.connector_id)
+        if provider is None:
+            return record(ExecutionStatus.FAILED, "provider_missing", skill=pinned)
+        guard = self._guards.get(tool.id) or self._guards.get(tool.connector_id)
+        if guard is not None:  # the resource (an inbox) must be THIS agent's; fixed into the input
+            try:
+                resolved = guard(principal, request.agent_id, connection, tool, dict(request.input))
+            except ResourceDenied as denied:
+                return record(ExecutionStatus.DENIED, denied.code, skill=pinned)
+            except Exception:  # a guard bug fails closed, with a fixed code
+                return record(ExecutionStatus.DENIED, "resource_check_failed", skill=pinned)
+            request = request.model_copy(update={"input": resolved})
+        if tool.risk is ToolRisk.SENSITIVE:  # PIB-5: before any credential is opened
+            gate = self._approval_gate(principal, request, tool)
+            if gate is not None:
+                return record(ExecutionStatus.DENIED, gate[0], skill=pinned, approval_id=gate[1])
+        try:
+            if isinstance(provider, EnvironmentProvider):
+                if context is None:
+                    raise ProviderError("environment_required")
+                output = provider.execute_in_environment(context, tool.id, request.input)
+            else:
+                token = self._connections.access_token(principal, connection)
+                output = provider.execute(tool.id, request.input, token)
+        except CredentialError:
+            return record(ExecutionStatus.FAILED, "credential_unavailable", skill=pinned)
+        except ProviderError as error:
+            return record(ExecutionStatus.FAILED, error.code, skill=pinned)
+        except Exception:  # a provider bug must not leak: record a fixed code and move on
+            return record(ExecutionStatus.FAILED, "provider_error", skill=pinned)
+        if not _valid(tool.output_schema, output):
+            return record(ExecutionStatus.FAILED, "invalid_output", skill=pinned)  # data withheld
+        return record(ExecutionStatus.SUCCEEDED, skill=pinned, output=output)
+
+    # ------------------------------------------------------------------ approvals (PIB-5)
+
+    def _approval_gate(
+        self, principal: TenantPrincipal, request: InvokeRequest, tool: ToolDefinition
+    ) -> tuple[str, UUID | None] | None:
+        """None only when a human-approved approval of EXACTLY this call was just consumed (single
+        use, atomically). Otherwise the fixed reason, and the approval that was asked for."""
+        if self._tasks is None or request.task_id is None:
+            return "approval_unavailable", None  # fail closed: nowhere to record or find one
+        digest = approval_digest(
+            tool, request.agent_id, request.connection_id, request.task_id, request.input
+        )
+        for _ in range(2):  # a decision can land between our consume and our request
+            if self._tasks.consume_approval(principal, request.task_id, digest) is not None:
+                return None
+            asked = self._tasks.request_approval(
+                principal,
+                request.task_id,
+                NewApproval(
+                    step_id=request.step_id,
+                    agent_id=request.agent_id,
+                    tool_id=tool.id,
+                    tool_version=tool.version,
+                    connection_id=request.connection_id,
+                    payload=request.input,
+                    payload_digest=digest,
+                    ttl_seconds=self._approval_ttl,
+                ),
+            )
+            if asked is None:
+                return "approval_unavailable", None
+            approval = asked[0]
+            if asked[1]:
+                telemetry.count("nexoro.approvals.requested", tool_id=tool.id, risk=tool.risk)
+            if approval.status is ApprovalStatus.REJECTED:
+                return "approval_rejected", approval.id
+            if approval.status is ApprovalStatus.PENDING:
+                return "approval_required", approval.id
+        return "approval_required", approval.id
+
+    # ------------------------------------------------------------------ helpers
+
+    def _pinned(
+        self, principal: TenantPrincipal, request: InvokeRequest
+    ) -> tuple[UUID, int] | None:
+        for assigned in self._skills.list_assignments(principal, request.agent_id):
+            if assigned.skill_id == request.skill_id:
+                return assigned.skill_id, assigned.skill.version
+        return None
+
+    def _denial(
+        self,
+        principal: TenantPrincipal,
+        request: InvokeRequest,
+        tool: ToolDefinition,
+        connection: Connection,
+        agent_enabled: bool,
+        task: Any,
+        context: SandboxContext | None = None,
+    ) -> tuple[str, tuple[UUID, int] | None] | None:
+        """(reason code, the skill pin if one is proven) for the first failed check, or None."""
+        if not agent_enabled:
+            return "agent_disabled", None
+        grants = self._repo.list_grants(
+            principal, connection_id=connection.id, agent_id=request.agent_id
+        )
+        if not grants:  # same tenant and enough scopes is not enough: the agent must be granted
+            return "connection_not_granted", None
+        pinned = self._pinned(principal, request)
+        if pinned is None:
+            return "skill_not_assigned", None
+        required = {
+            ref.name
+            for a in self._skills.list_assignments(principal, request.agent_id)
+            if a.skill_id == request.skill_id
+            for ref in a.skill.required_tools
+        }
+        if tool.id not in required:
+            return "tool_not_required_by_skill", pinned
+        if not tool.enabled:
+            return "tool_disabled", pinned
+        if (
+            connection.status is not ConnectionStatus.ACTIVE
+            or connection.connector_id != tool.connector_id
+        ):
+            return "connection_unusable", pinned
+        if not set(tool.required_scopes) <= set(connection.scopes):
+            return "insufficient_scopes", pinned
+        if task is not None and (task.agent_id != request.agent_id or task.status in TERMINAL):
+            return "task_mismatch", pinned
+        # PIB-1: the standing grant above is necessary, not sufficient. The current task must
+        # itself declare this tool; no task, an empty or a malformed scope all fail closed.
+        if task is None or not task.tool_scope:
+            return "task_scope_missing", pinned
+        if not all(_TOOL_ID.fullmatch(entry) for entry in task.tool_scope):
+            return "task_scope_invalid", pinned
+        if tool.id not in task.tool_scope:
+            return "tool_outside_task_scope", pinned
+        if context is not None and tool.id not in context.tools:
+            return "tool_outside_task_scope", pinned  # the sandbox's own capability set agrees
+        if tool.egress and context is not None and context.egress_source != connection.id:
+            return "connection_not_bound", pinned  # the policy belongs to one connection
+        return None

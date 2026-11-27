@@ -10,6 +10,11 @@ class DatabaseConfigError(ValueError):
     """Invalid or unsafe database configuration."""
 
 
+class StagingIsolationError(RuntimeError):
+    """A staging database operation refused: the target is not provably the dedicated staging
+    project (missing, ambiguous or colliding configuration). Messages never contain values."""
+
+
 class TestIsolationError(RuntimeError):
     """Database tests refused: the configuration is not provably the isolated test project."""
 

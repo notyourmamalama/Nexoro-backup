@@ -22,6 +22,8 @@ from alembic.script import ScriptDirectory
 from alembic import command
 from app.core.env_files import BACKEND_DIR
 
+pytestmark = pytest.mark.registry
+
 INI = BACKEND_DIR / "alembic.ini"
 
 
@@ -43,16 +45,68 @@ def test_imports_are_anchored_to_the_ini_directory() -> None:
     assert parser.get("alembic", "prepend_sys_path") == "%(here)s"
 
 
-def test_only_the_reviewed_ds1_revision_exists() -> None:
+def test_only_the_reviewed_revisions_exist() -> None:
     """Stage 1.1 had no revisions. DS-1 adds exactly one, reviewed in ``test_principal_sql.py``;
     online migrations stay disabled, so it can only be rendered (``--sql``), never applied."""
     script = ScriptDirectory.from_config(_config())
-    assert script.get_heads() == ["ds1_0001"]
-    assert [r.revision for r in script.walk_revisions()] == ["ds1_0001"]
+    assert script.get_heads() == ["bg2_0001"]
+    assert [r.revision for r in script.walk_revisions()] == [
+        "bg2_0001",
+        "cm1_0001",
+        "rp1_0001",
+        "ib1_0001",
+        "ai1_0001",
+        "co1_0001",
+        "bg1_0001",
+        "cv1_0001",
+        "tr1_0001",
+        "sb1_0001",
+        "us1_0001",
+        "st1_0001",
+        "av2_0001",
+        "av1_0001",
+        "kn1_0001",
+        "ev1_0001",
+        "ap1_0001",
+        "tsk2_0001",
+        "cn2_0001",
+        "cn1_0001",
+        "tsk1_0001",
+        "mem1_0001",
+        "sk1_0001",
+        "ag1_0001",
+        "tc1_0001",
+        "ds1_0001",
+    ]
     versions = BACKEND_DIR / "alembic" / "versions"
     assert sorted(p.name for p in versions.iterdir()) == [
         ".gitkeep",
+        "ag1_0001_agents.py",
+        "ai1_0001_agent_identity_channels.py",
+        "ap1_0001_approvals.py",
+        "av1_0001_agent_versions.py",
+        "av2_0001_agent_version_backfill.py",
+        "bg1_0001_token_budgets.py",
+        "bg2_0001_platform_counters.py",
+        "cm1_0001_connection_lifecycle.py",
+        "cn1_0001_connectors.py",
+        "cn2_0001_connection_grants.py",
+        "co1_0001_agent_coordinator.py",
+        "cv1_0001_conversation_events.py",
         "ds1_0001_principal_lookup.py",
+        "ev1_0001_evaluations.py",
+        "ib1_0001_inbound_event_processing.py",
+        "kn1_0001_knowledge.py",
+        "mem1_0001_memory.py",
+        "rp1_0001_reply_proposals.py",
+        "sb1_0001_sandbox_executions.py",
+        "sk1_0001_skills.py",
+        "st1_0001_task_handovers.py",
+        "tc1_0001_tenant_context.py",
+        "tr1_0001_agent_version_tier.py",
+        "tsk1_0001_tasks.py",
+        "tsk2_0001_task_tool_scope.py",
+        "us1_0001_usage_accounting.py",
     ]
 
 

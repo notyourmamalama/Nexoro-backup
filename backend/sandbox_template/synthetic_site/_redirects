@@ -1,0 +1,2 @@
+/redirect-in   /second.html            302
+/redirect-out  https://example.org/    302

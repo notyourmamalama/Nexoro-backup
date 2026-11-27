@@ -9,6 +9,7 @@
 """
 
 import os
+import tempfile
 
 os.environ["NEXORO_DISABLE_DOTENV"] = "1"
 
@@ -18,6 +19,8 @@ from app.db.errors import TestIsolationError  # noqa: E402
 from app.db.guard import require_test_database  # noqa: E402
 from app.db.settings import DatabaseSettings  # noqa: E402
 
+REAL_TEMP = tempfile.gettempdir()  # captured at import, before any test patches it
+
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
@@ -26,15 +29,41 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default=False,
         help="Run database tests against nexoro-test (requires backend/.env.test; guarded).",
     )
+    parser.addoption(
+        "--run-e2b-live",
+        action="store_true",
+        default=False,
+        help="Run the LIVE E2B validation (real provider calls; needs the live gate too).",
+    )
 
 
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line(
         "markers", "db: needs the isolated nexoro-test database (run with --run-db)"
     )
+    config.addinivalue_line(
+        "markers",
+        "pgreal: runs against a disposable real PostgreSQL (needs NEXORO_IT_PG_BIN; else skipped)",
+    )
+    config.addinivalue_line(
+        "markers",
+        "registry: migration-registry group, run when REVISIONS or registration changes "
+        "(python tools/registry_check.py)",
+    )
+    config.addinivalue_line(
+        "markers",
+        "e2b_live: real E2B provider calls; skipped unless --run-e2b-live and the live gate pass",
+    )
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if not config.getoption("--run-e2b-live"):  # live provider calls need an explicit flag, always
+        skip_live = pytest.mark.skip(
+            reason="live E2B test: run with --run-e2b-live (and the live gate)"
+        )
+        for item in items:
+            if item.get_closest_marker("e2b_live") is not None:
+                item.add_marker(skip_live)
     if config.getoption("--run-db"):
         try:
             require_test_database()
@@ -60,3 +89,52 @@ def test_database_settings(request: pytest.FixtureRequest) -> DatabaseSettings:
     if not request.config.getoption("--run-db"):
         pytest.fail("test_database_settings requires --run-db")
     return require_test_database()
+
+
+class OfflineE2BCall(BaseException):  # noqa: N818 - not an Exception: no SDK ``except Exception`` can swallow it
+    """An offline test reached for the real E2B service."""
+
+
+@pytest.fixture(autouse=True)
+def no_real_e2b_in_offline_tests(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An offline test can never reach E2B: every place the SDK builds its API client raises
+    ``OfflineE2BCall``. Tests marked ``e2b_live`` (skipped without the flag) are the exception."""
+    if request.node.get_closest_marker("e2b_live") is not None:
+        return
+    try:
+        import e2b  # noqa: F401
+        import e2b.sandbox_sync.sandbox_api  # noqa: F401
+        import e2b.template_sync.main  # noqa: F401
+    except ImportError:  # the SDK is optional for most suites
+        return
+    import sys
+
+    def blocked(*args: object, **kwargs: object) -> None:
+        raise OfflineE2BCall("an offline test tried to call E2B (the SDK built an API client)")
+
+    for name, module in list(sys.modules.items()):
+        if name.startswith("e2b.") and hasattr(module, "get_api_client"):
+            monkeypatch.setattr(module, "get_api_client", blocked)
+
+
+def redirect_temp(node: pytest.Item, folder: object, monkeypatch: pytest.MonkeyPatch) -> bool:
+    """Point ``tempfile.gettempdir()`` at ``folder`` for one test, unless it is a live E2B
+    test (those write the real evidence files). Returns whether it redirected."""
+    if node.get_closest_marker("e2b_live") is not None:
+        return False
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(folder))
+    return True
+
+
+@pytest.fixture(autouse=True)
+def offline_tests_never_write_the_real_temp_folder(
+    request: pytest.FixtureRequest,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Live evidence (results, events and worker files) lives in the real temp folder.
+    An offline test that wrote there overwrote a real run's evidence once, so every
+    offline test gets a private temp folder. A test may still patch gettempdir itself."""
+    redirect_temp(request.node, tmp_path_factory.mktemp("system-temp"), monkeypatch)

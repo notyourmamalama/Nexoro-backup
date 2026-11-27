@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Nexoro Synthetic Runaway</title></head>
+<body>
+<h1>NEXORO-RUNAWAY-PAGE</h1>
+<p>After half a second this page's script never yields. It exists to prove a runaway page is bounded.</p>
+<script>
+  setTimeout(function () { while (true) { } }, 500);
+</script>
+</body>
+</html>

@@ -402,11 +402,15 @@ def test_the_dependency_provider_shares_one_verifier_and_fails_closed_when_unset
 BACKEND = Path(__file__).resolve().parent.parent
 
 
-def test_the_manifest_pins_pyjwt_with_crypto_and_adds_no_runtime_http_client() -> None:
+def test_the_manifest_pins_pyjwt_with_crypto_and_allows_only_the_approved_http_client() -> None:
     text = (BACKEND / "pyproject.toml").read_text(encoding="utf-8")
     runtime, _, dev = text.partition("[dependency-groups]")
     assert '"pyjwt[crypto]==2.15.1"' in runtime
-    assert "httpx" not in runtime and "requests" not in runtime and "aiohttp" not in runtime
+    # httpx is the one approved runtime HTTP client (connector and model-provider adapters, which
+    # already import it); no other client may appear. The security code still uses none: the next
+    # test forbids any HTTP client import under app/core/security.
+    assert '"httpx>=0.28.1"' in runtime and "httpx" not in dev
+    assert "requests" not in runtime and "aiohttp" not in runtime
     assert jwt.__version__ == "2.15.1"
 
 

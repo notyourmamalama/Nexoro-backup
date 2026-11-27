@@ -85,11 +85,28 @@ _B64URL_TO_BYTEA = (
     "pg_catalog.mod(4 - pg_catalog.mod(pg_catalog.length({text}), 4), 4)), 'base64')"
 )
 
+# The canonical unpadded base64url form of a bytea. PostgreSQL's decode(.., 'base64') is lenient: it
+# skips whitespace, accepts '+', '/' and '=' and ignores non-zero trailing bits, so one token could
+# have many spellings. The verifier decodes, re-encodes with this expression and requires the exact
+# text it was given back (chr(10): encode() wraps long output; no backslash may appear in this SQL).
+_B64URL_ENCODE = (
+    "pg_catalog.rtrim(pg_catalog.translate(pg_catalog.replace("
+    "pg_catalog.encode({raw}, 'base64'), pg_catalog.chr(10), ''), '+/', '-_'), '=')"
+)
+
+# Only the unpadded base64url alphabet, and a length that base64 can have (4n+1 is impossible).
+_STRICT_PARTS = """IF v_parts[2] !~ '^[A-Za-z0-9_-]+$' OR v_parts[3] !~ '^[A-Za-z0-9_-]+$'
+     OR pg_catalog.mod(pg_catalog.length(v_parts[2]), 4) = 1
+     OR pg_catalog.mod(pg_catalog.length(v_parts[3]), 4) = 1 THEN
+    RAISE EXCEPTION 'principal context rejected' USING ERRCODE = '42501';
+  END IF;"""
+
 _VERIFIED_PRINCIPAL_FN = f"""CREATE FUNCTION {_VERIFIER} RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
 DECLARE
   v_token text;
   v_parts text[];
+  v_raw bytea;
   v_payload jsonb;
   v_key bytea;
   v_given bytea;
@@ -105,7 +122,12 @@ BEGIN
   IF pg_catalog.array_length(v_parts, 1) IS DISTINCT FROM 3 OR v_parts[1] <> 'v1' THEN
     RAISE EXCEPTION 'principal context rejected' USING ERRCODE = '42501';
   END IF;
-  v_payload := pg_catalog.convert_from({_B64URL_TO_BYTEA.format(text="v_parts[2]")}, 'UTF8')::jsonb;
+  {_STRICT_PARTS}
+  v_raw := {_B64URL_TO_BYTEA.format(text="v_parts[2]")};
+  IF {_B64URL_ENCODE.format(raw="v_raw")} IS DISTINCT FROM v_parts[2] THEN
+    RAISE EXCEPTION 'principal context rejected' USING ERRCODE = '42501';
+  END IF;
+  v_payload := pg_catalog.convert_from(v_raw, 'UTF8')::jsonb;
   IF v_payload->>'kind' IS DISTINCT FROM 'principal' THEN
     RAISE EXCEPTION 'principal context rejected' USING ERRCODE = '42501';
   END IF;
@@ -115,6 +137,9 @@ BEGIN
     RAISE EXCEPTION 'principal context rejected' USING ERRCODE = '42501';
   END IF;
   v_given := {_B64URL_TO_BYTEA.format(text="v_parts[3]")};
+  IF {_B64URL_ENCODE.format(raw="v_given")} IS DISTINCT FROM v_parts[3] THEN
+    RAISE EXCEPTION 'principal context rejected' USING ERRCODE = '42501';
+  END IF;
   v_blind := pg_catalog.uuid_send(pg_catalog.gen_random_uuid());
   IF {EXTENSIONS_SCHEMA}.hmac(
        {EXTENSIONS_SCHEMA}.hmac(pg_catalog.convert_to(v_parts[1] || '.' || v_parts[2], 'UTF8'),
@@ -213,6 +238,45 @@ BEGIN
 END
 $do$"""
 
+# The signing keys are readable by their owner (``nexoro_sec_owner``: the SECURITY DEFINER verifier
+# and the key loader) and by NOBODY else: no table or column privilege for any other role, PUBLIC
+# included (aclexplode grantee 0). Asserted after the REVOKE so that a Supabase default privilege
+# cannot widen the access silently.
+_KEYS_BOUNDARY_CHECK = f"""DO $do$
+BEGIN
+  IF EXISTS (
+       SELECT 1 FROM pg_catalog.pg_class AS c
+       CROSS JOIN LATERAL pg_catalog.aclexplode(c.relacl) AS a
+       WHERE c.oid = '{_KEYS}'::pg_catalog.regclass AND a.grantee <> c.relowner)
+     OR EXISTS (
+       SELECT 1 FROM pg_catalog.pg_attribute AS t
+       WHERE t.attrelid = '{_KEYS}'::pg_catalog.regclass AND t.attacl IS NOT NULL)
+     OR (SELECT c.relowner FROM pg_catalog.pg_class AS c
+         WHERE c.oid = '{_KEYS}'::pg_catalog.regclass)
+        <> '{SEC_OWNER_ROLE}'::pg_catalog.regrole THEN
+    RAISE EXCEPTION 'DS-1 invariant: {_KEYS} must be reachable by {SEC_OWNER_ROLE} only';
+  END IF;
+END
+$do$"""
+
+# The verifier may be executed by its owner and the lookup role only (checked after the temporary
+# grant to the table owner is revoked again).
+_VERIFIER_ACL_CHECK = f"""DO $do$
+BEGIN
+  IF EXISTS (
+       SELECT 1 FROM pg_catalog.pg_proc AS p
+       CROSS JOIN LATERAL pg_catalog.aclexplode(p.proacl) AS a
+       WHERE p.oid = '{_VERIFIER}'::pg_catalog.regprocedure
+         AND a.grantee <> p.proowner
+         AND a.grantee <> '{AUTH_DEFINER_ROLE}'::pg_catalog.regrole)
+     OR (SELECT p.proowner FROM pg_catalog.pg_proc AS p
+         WHERE p.oid = '{_VERIFIER}'::pg_catalog.regprocedure)
+        <> '{SEC_OWNER_ROLE}'::pg_catalog.regrole THEN
+    RAISE EXCEPTION 'DS-1 invariant: {_VERIFIER} must be executable by {AUTH_DEFINER_ROLE} only';
+  END IF;
+END
+$do$"""
+
 _NO_DATA_IDENTITY = f"""DO $do$
 BEGIN
   IF EXISTS (SELECT 1 FROM {_USERS}) OR EXISTS (SELECT 1 FROM {_TENANTS})
@@ -272,6 +336,7 @@ def upgrade_statements() -> list[Statement]:
             ")",
         ),
         _s("signing keys: nobody else", f"REVOKE ALL ON TABLE {_KEYS} FROM {_NOBODY}"),
+        _s("signing keys: only the owner (asserted)", _KEYS_BOUNDARY_CHECK),
         _s("principal verifier", _VERIFIED_PRINCIPAL_FN),
         _s("verifier: nobody by default", f"REVOKE ALL ON FUNCTION {_VERIFIER} FROM {_NOBODY}"),
         _s(
@@ -374,6 +439,7 @@ def upgrade_statements() -> list[Statement]:
             "revoke the temporary function grant",
             f"REVOKE EXECUTE ON FUNCTION {_VERIFIER} FROM {OWNER_ROLE}",
         ),
+        _s("verifier: owner and lookup role only (asserted)", _VERIFIER_ACL_CHECK),
     )
     lookups = (
         _s("lookup: get_active_user", _GET_USER_FN),

@@ -1,0 +1,472 @@
+# ruff: noqa: E501
+"""Sandbox sessions, and the manager that OWNS their whole lifecycle.
+
+``SandboxManager.run`` is the one place a sandbox is opened, used and closed. The runner hands it the
+claimed task and a body; the manager
+
+1. validates the claimed task and agent version from STORED records,
+2. opens the sandbox with the live claim (fenced in the same transaction as the audit insert),
+3. creates the task-bound ``SandboxContext`` and registers it as the only active one for that task,
+4. runs the body,
+5. ALWAYS closes: the context is deactivated, the backend environment destroyed, and the outcome
+   recorded, whatever the body did (including an exception),
+6. returns the body's own result, so the execution outcome and the audit row agree.
+
+The session handed to the body is a capability gateway, not a handle to the system: it carries no
+credential or repository, and every tool call goes through ``ToolExecutor`` with its context, which
+the executor validates independently (see ``context``). The deadline is the smaller of the wall limit
+and 90 percent of the task lease, so an execution cannot outlive the claim that authorises it.
+
+Audit persistence is best effort once the sandbox is open: if the closing record cannot be saved the
+failure is counted and the task outcome is unchanged. The open record is a precondition (no open
+record, no execution), but nothing here can promise a row exists if the database fails afterwards.
+
+shortcut: limits are checked between calls, not by interrupting one (a provider call has its own HTTP
+timeout); a backend with a real process boundary can kill the environment. See ``backend``."""
+
+import time
+from collections.abc import Callable, Iterable
+from datetime import UTC, datetime, timedelta
+from typing import Any, Literal
+from uuid import UUID
+
+from app import telemetry
+from app.agents.service import MANAGE_ROLES
+from app.connectors.executor import ToolExecutor
+from app.connectors.models import InvokeRequest, InvokeResult
+from app.core.security.contracts import PermissionDeniedError, TenantNotFoundError, TenantPrincipal
+from app.core.security.infrastructure import InfrastructureUnavailableError
+from app.memory.repository import ClaimFence, StaleClaimError
+from app.sandbox.backend import RecoverableBackend, SandboxBackend
+from app.sandbox.context import (
+    ActiveSandboxes,
+    LimitError,
+    SandboxConfigurationError,
+    SandboxContext,
+    SandboxViolation,
+)
+from app.sandbox.egress import EgressPolicy, parse_hosts, resolve_policy
+from app.sandbox.environment import Environment, EnvironmentBackend
+from app.sandbox.isolation import IsolationUnavailableError, meets
+from app.sandbox.models import Limits, SandboxExecution, SandboxSpec, SandboxStatus
+from app.sandbox.repository import NewSandbox, SandboxClose, SandboxRepository
+from app.skills.errors import ConflictError
+from app.tasks.models import Task
+
+LEASE_SHARE = 0.9  # the deadline is at most this share of the task lease
+
+__all__ = ["LimitError", "SandboxManager", "SandboxOpenError", "SandboxSession", "list_executions"]
+
+
+class SandboxOpenError(Exception):
+    """The sandbox could not be opened; the body never ran. ``cause`` says why."""
+
+    def __init__(self, cause: Exception) -> None:
+        super().__init__(type(cause).__name__)
+        self.cause = cause
+
+
+def _status_for(outcome: str, code: str | None) -> SandboxStatus:
+    if outcome == "completed":
+        return SandboxStatus.COMPLETED
+    if outcome == "awaiting_approval":
+        return SandboxStatus.PAUSED
+    if outcome == "lost_claim":
+        return SandboxStatus.LOST_CLAIM
+    return SandboxStatus.TIMED_OUT if code == "sandbox_timeout" else SandboxStatus.FAILED
+
+
+class SandboxSession:
+    def __init__(
+        self,
+        *,
+        context: SandboxContext,
+        execution: SandboxExecution,
+        principal: TenantPrincipal,
+        executor: ToolExecutor,
+        backend: SandboxBackend,
+        handle: str,
+        repository: SandboxRepository,
+        registry: ActiveSandboxes,
+        clock: Callable[[], float],
+        started: float,
+    ) -> None:
+        self.id = execution.id
+        self.isolation = execution.isolation
+        self.context = context
+        self._principal = principal
+        self._executor = executor
+        self._backend = backend
+        self._handle = handle
+        self._repo = repository
+        self._registry = registry
+        self._clock = clock
+        self._started = started
+        self._closed = False
+
+    def __repr__(self) -> str:  # nothing sensitive to show, and nothing is shown
+        return f"<SandboxSession {self.id} {'closed' if self._closed else 'open'}>"
+
+    @property
+    def active(self) -> bool:
+        return not self._closed and self.context.active
+
+    def require_active(self) -> None:
+        """A runtime check that work is really happening inside a live sandbox."""
+        if not self.active:
+            raise SandboxViolation("sandbox_inactive")
+        self.context.require_live()
+
+    def begin_step(self) -> None:
+        self.require_active()
+        self.context.begin_step()
+
+    def invoke(
+        self,
+        *,
+        tool: str,
+        connection_id: UUID,
+        skill_id: UUID,
+        step_id: UUID,
+        input: dict[str, Any],
+    ) -> InvokeResult:
+        """One tool call. Identities come from the context, never from the caller; the executor
+        validates the context and applies the capability, budget and output limits itself."""
+        self.require_active()
+        ctx = self.context
+        request = InvokeRequest(
+            tool_id=tool, connection_id=connection_id, agent_id=ctx.agent_id, skill_id=skill_id,
+            task_id=ctx.task_id, step_id=step_id, input=input,
+        )  # fmt: skip
+        return self._executor.invoke(self._principal, request, ctx)
+
+    # ------------------------------------------------------------------ lifecycle (manager-owned)
+
+    def _close(self, outcome: str, code: str | None = None) -> SandboxExecution | None:
+        """End the execution: deactivate the context, destroy the environment, record how it went.
+        Idempotent; never raises. Called by the manager only."""
+        if self._closed:
+            return None
+        self._closed = True
+        self._registry.release(self.context)
+        cleanup: Any = "done"
+        try:
+            self._backend.destroy(self._handle)
+        except Exception:  # noqa: BLE001 - recorded as a failed cleanup, not propagated
+            cleanup = "failed"
+            telemetry.count("nexoro.sandbox.cleanup_failed", backend=self._backend.name)
+        status = _status_for(outcome, code)
+        ctx = self.context
+        try:
+            saved = self._repo.close(
+                self._principal, self.id,
+                SandboxClose(
+                    status=status, outcome_code=code, wall_ms=int((self._clock() - self._started) * 1000),
+                    steps_run=ctx.steps, tool_calls=ctx.calls, denied_calls=ctx.denied,
+                    output_bytes=ctx.output_bytes, cleanup=cleanup,
+                ),
+            )  # fmt: skip
+        except (
+            InfrastructureUnavailableError,
+            ConflictError,
+            PermissionDeniedError,
+            TenantNotFoundError,
+        ):
+            telemetry.count("nexoro.sandbox.audit_failed")
+            return None
+        telemetry.count("nexoro.sandbox.closed", status=status.value, cleanup=cleanup)
+        return saved
+
+
+def list_executions(
+    repository: SandboxRepository, principal: TenantPrincipal, task_id: UUID | None, limit: int = 50
+) -> list[SandboxExecution]:
+    """The audit history (owners and members); the API reads it through this."""
+    if principal.tenant.role not in MANAGE_ROLES:
+        raise PermissionDeniedError
+    return repository.list_executions(principal, task_id, limit)
+
+
+class SandboxManager:
+    def __init__(
+        self,
+        repository: SandboxRepository,
+        executor: ToolExecutor,
+        backend: SandboxBackend,
+        limits: Limits | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        registry: ActiveSandboxes | None = None,
+        enabled: bool = True,
+        environment_key: bytes | None = None,
+        platform_egress: Iterable[str] = (),
+    ) -> None:
+        self._platform_egress = parse_hosts(platform_egress)  # malformed: refuse to start
+        self._environment_key = environment_key  # the master key; an environment never holds it
+        self._repo = repository
+        self._executor = executor
+        self._backend = backend
+        self._limits = limits or Limits()
+        self._clock = clock
+        self.registry = registry if registry is not None else ActiveSandboxes()
+        self.enabled = enabled
+
+    @staticmethod
+    def _require_manage(principal: TenantPrincipal) -> None:
+        if principal.tenant.role not in MANAGE_ROLES:
+            raise PermissionDeniedError
+
+    # ------------------------------------------------------------------ configuration checks
+
+    @property
+    def production_capable(self) -> bool:
+        """Only a production-profile backend with a durable audit store qualifies: a test double or a
+        local profile is never accepted as the production security boundary."""
+        return bool(self._backend.profile == "production" and getattr(self._repo, "durable", False))
+
+    def assert_ready(self, executor: ToolExecutor, *, production: bool) -> None:
+        """Raise ``SandboxConfigurationError`` unless the boundary is complete: enabled, the
+        executor is this manager's own and enforces contexts from this manager's registry, and (for
+        production) the backend and audit store are production-grade."""
+        if not self.enabled:
+            raise SandboxConfigurationError("sandbox_disabled")
+        if (
+            executor is not self._executor
+            or not executor.enforcing
+            or executor.sandboxes is not self.registry
+        ):
+            raise SandboxConfigurationError("executor_not_enforcing")
+        if production and not self.production_capable:
+            raise SandboxConfigurationError("sandbox_not_production_capable")
+
+    # ------------------------------------------------------------------ lifecycle
+
+    def run[T](
+        self,
+        principal: TenantPrincipal,
+        task: Task,
+        worker: str,
+        lease_seconds: int,
+        body: Callable[[SandboxSession], T],
+        outcome_of: Callable[[T], tuple[str, str | None]],
+    ) -> T:
+        """Open the sandbox, run ``body`` inside it and always close it. ``SandboxOpenError`` means
+        the body never ran. Whatever the body does, the environment is destroyed and the outcome
+        recorded; an exception from the body is re-raised after the close."""
+        try:
+            session = self.open(principal, task, worker, lease_seconds)
+        except Exception as error:
+            raise SandboxOpenError(error) from error
+        outcome: tuple[str, str | None] = ("failed", "internal_error")
+        try:
+            result = body(session)
+            outcome = outcome_of(result)
+            return result
+        finally:
+            session._close(*outcome)
+
+    def open(
+        self, principal: TenantPrincipal, task: Task, worker: str, lease_seconds: int
+    ) -> SandboxSession:
+        """Open the sandbox for the claimed attempt, or raise. StaleClaimError: the claim is no
+        longer this worker's. ConflictError: no pinned agent version, or the attempt already has one.
+        Whatever fails after the environment exists destroys it again."""
+        self._require_manage(principal)
+        if not self.enabled:
+            raise SandboxConfigurationError("sandbox_disabled")
+        if task.tenant_id != principal.tenant.tenant_id:
+            raise TenantNotFoundError
+        if task.agent_id is None or task.agent_version is None:
+            raise ConflictError  # no agent identity, no execution
+        required = self._executor.required_isolation(task.tool_scope)
+        if not meets(
+            self._backend.isolation, required
+        ):  # never a weaker boundary: nothing is provisioned
+            telemetry.count(
+                "nexoro.sandbox.isolation_refused",
+                required=required,
+                actual=self._backend.isolation,
+            )
+            raise IsolationUnavailableError(required, self._backend.isolation)
+        self.recover_earlier_attempts(
+            principal, task
+        )  # an expired earlier attempt must not leak its environment
+        policy, source = self._egress(principal, task)  # fail closed: a bad policy opens nothing
+        limits = self._limits.model_copy(
+            update={
+                "wall_seconds": max(
+                    1, min(self._limits.wall_seconds, int(lease_seconds * LEASE_SHARE))
+                )
+            }
+        )
+        spec = SandboxSpec(
+            tenant_id=task.tenant_id, task_id=task.id, attempt=task.attempts, agent_id=task.agent_id,
+            agent_version=task.agent_version, tools=tuple(task.tool_scope), limits=limits,
+            isolation_required=required,
+            egress_allow=policy.hosts if policy else (), egress_digest=policy.digest if policy else "",
+        )  # fmt: skip
+        # The audit record comes FIRST: no row, no provider call. A crash after this line leaves a row that
+        # another process can find and clean up (``recover_orphans``); a lost claim provisions nothing.
+        stored = self._repo.open(
+            principal,
+            NewSandbox(
+                task_id=task.id, attempt=task.attempts, worker=worker, agent_id=task.agent_id,
+                agent_version=task.agent_version, backend=self._backend.name,
+                isolation=self._backend.isolation, limits=limits,
+            ),
+            ClaimFence(task_id=task.id, worker=worker, attempt=task.attempts),
+        )  # fmt: skip
+        if stored is None:
+            raise StaleClaimError
+        handle: str | None = None
+        try:
+            handle = self._backend.provision(spec)
+            started = self._clock()
+            context = SandboxContext(
+                execution_id=stored.id, tenant_id=task.tenant_id, task_id=task.id, agent_id=task.agent_id,
+                agent_version=task.agent_version, worker=worker, attempt=task.attempts,
+                tools=frozenset(spec.tools), limits=limits, deadline=started + limits.wall_seconds, clock=self._clock,
+                egress=policy, egress_source=source,
+            )  # fmt: skip
+            if self._environment_key is not None and isinstance(self._backend, EnvironmentBackend):
+                context.environment = Environment(
+                    self._backend, handle, self._environment_key, tenant=task.tenant_id,
+                    agent=task.agent_id, task=task.id, attempt=task.attempts, live=context.require_live,
+                    policy=policy.digest if policy else "",
+                )  # fmt: skip
+            self.registry.register(context)
+        except BaseException:
+            cleanup = self._cleanup_failed_open(handle, task)  # never leaves an environment behind
+            self._repo.close(
+                principal,
+                stored.id,
+                SandboxClose(
+                    status=SandboxStatus.FAILED,
+                    outcome_code="sandbox_open_failed",
+                    wall_ms=0,
+                    steps_run=0,
+                    tool_calls=0,
+                    denied_calls=0,
+                    output_bytes=0,
+                    cleanup=cleanup,
+                ),
+            )
+            raise
+        telemetry.count(
+            "nexoro.sandbox.opened", backend=self._backend.name, isolation=self._backend.isolation
+        )
+        return SandboxSession(
+            context=context, execution=stored, principal=principal, executor=self._executor,
+            backend=self._backend, handle=handle, repository=self._repo, registry=self.registry,
+            clock=self._clock, started=started,
+        )  # fmt: skip
+
+    def _egress(
+        self, principal: TenantPrincipal, task: Task
+    ) -> tuple[EgressPolicy | None, UUID | None]:
+        """(policy, the connection it came from) when a tool in scope reaches the network, else (None, None).
+        No granted connection, or an empty list, is deny-all; ambiguity or a malformed list raises."""
+        if not self._executor.needs_egress(task.tool_scope):
+            return None, None
+        found = self._executor.egress_source(principal, task)
+        if found is None:
+            return EgressPolicy(), None
+        return resolve_policy(found[1], self._platform_egress), found[0]
+
+    def _cleanup_failed_open(self, handle: str | None, task: Task) -> Literal["done", "failed"]:
+        """Destroy what a failed open may have left. With a handle: that environment. Without one (the provider
+        call itself failed or was interrupted, so a sandbox may exist that we never heard about): everything
+        of this task up to this attempt, found by identity. ``failed`` whenever it could not be done."""
+        try:
+            if handle is not None:
+                self._backend.destroy(handle)
+            elif isinstance(self._backend, RecoverableBackend):
+                self._backend.destroy_task(task.id, task.attempts + 1)
+            return "done"
+        except Exception:  # noqa: BLE001 - recorded as a failed cleanup; the open error is the one raised
+            telemetry.count("nexoro.sandbox.cleanup_failed", backend=self._backend.name)
+            return "failed"
+
+    def _abandon(
+        self,
+        principal: TenantPrincipal,
+        rows: list[SandboxExecution],
+        attempts_before: dict[UUID, int],
+    ) -> int:
+        """Destroy the environments of ``rows`` (found by task identity, not by a handle in memory) and close
+        each still-running row as ABANDONED, ``cleanup`` ``done`` only when the destroy succeeded."""
+        closed = 0
+        failed_tasks: set[UUID] = set()
+        for task_id, before in attempts_before.items():
+            try:
+                if isinstance(self._backend, RecoverableBackend):
+                    self._backend.destroy_task(task_id, before)
+                else:
+                    failed_tasks.add(
+                        task_id
+                    )  # this backend cannot be asked: say so, never claim done
+            except Exception:  # noqa: BLE001 - the row records the failure
+                failed_tasks.add(task_id)
+                telemetry.count("nexoro.sandbox.cleanup_failed", backend=self._backend.name)
+        for row in rows:
+            saved = self._repo.close(
+                principal,
+                row.id,
+                SandboxClose(
+                    status=SandboxStatus.ABANDONED, outcome_code="worker_lost", wall_ms=0,
+                    steps_run=row.steps_run, tool_calls=row.tool_calls, denied_calls=row.denied_calls,
+                    output_bytes=row.output_bytes,
+                    cleanup="failed" if row.task_id in failed_tasks else "done",
+                ),
+            )  # fmt: skip
+            closed += saved is not None
+        if closed:
+            telemetry.count("nexoro.sandbox.recovered", n=closed)
+        return closed
+
+    def recover_earlier_attempts(self, principal: TenantPrincipal, task: Task) -> int:
+        """The attempt that held this task before is gone (its lease lapsed): destroy its environment and close
+        its record. Safe because only the current claim holder can act (every call checks the live claim), so
+        the old worker cannot use what it left. Best effort: it never blocks the new attempt."""
+        try:
+            rows = [
+                r
+                for r in self._repo.list_executions(principal, task.id, 50)
+                if r.status is SandboxStatus.RUNNING and r.attempt < task.attempts
+            ]
+            return self._abandon(principal, rows, {task.id: task.attempts}) if rows else 0
+        except Exception:  # noqa: BLE001
+            telemetry.count("nexoro.sandbox.recovery_failed")
+            return 0
+
+    def recover_orphans(
+        self,
+        principal: TenantPrincipal,
+        task_is_live: Callable[[UUID, int], bool],
+        older_than_seconds: float = 60.0,
+        limit: int = 50,
+        now: datetime | None = None,
+    ) -> int:
+        """Executions still ``running`` whose task attempt is no longer the live one (a worker died and nothing
+        re-claimed the task): destroy and close them. ``task_is_live`` must answer True when unsure."""
+        self._require_manage(principal)
+        cutoff = (now or datetime.now(UTC)) - timedelta(seconds=older_than_seconds)
+        orphans = [
+            r
+            for r in self._repo.list_running(principal, cutoff, limit)
+            if not task_is_live(r.task_id, r.attempt)
+        ]
+        by_task = {
+            r.task_id: max(x.attempt for x in orphans if x.task_id == r.task_id) + 1
+            for r in orphans
+        }
+        return self._abandon(principal, orphans, by_task) if orphans else 0
+
+    def reap(self, principal: TenantPrincipal, opened_before: datetime) -> int:
+        """Mark executions that were never closed (a crashed worker) as abandoned."""
+        self._require_manage(principal)
+        return self._repo.reap(principal, opened_before)
+
+    def list_executions(
+        self, principal: TenantPrincipal, task_id: UUID | None, limit: int = 50
+    ) -> list[SandboxExecution]:
+        return list_executions(self._repo, principal, task_id, limit)

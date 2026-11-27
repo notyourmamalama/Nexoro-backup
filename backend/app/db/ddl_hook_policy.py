@@ -52,15 +52,18 @@ BOOTSTRAP_TAGS_BY_MAJOR: Final[dict[int, frozenset[str]]] = {
     ),
 }
 TEARDOWN_TAGS_BY_MAJOR: Final[dict[int, frozenset[str]]] = {17: frozenset({"DROP OWNED"})}
-# The migrations (``app.db.migrate`` apply and rollback) also run DDL under the same
+# The migrations (``app.db.migrate`` apply and rollback, the whole chain to its head) also run DDL under the same
 # hooks, and the T9 gate (``app.db.hook_gate``) guards it, so the firing report must cover it too.
 # ``tests/test_inspection_event_triggers.py`` maps every rendered migration statement to this set.
 MIGRATION_TAGS_BY_MAJOR: Final[dict[int, frozenset[str]]] = {
     17: frozenset(
         {
             "CREATE TABLE",
+            "CREATE INDEX",
+            "DROP INDEX",  # rollbacks of ib1 and the usage migration; fires ddl_command_*, sql_drop (PG17 matrix)
             "ALTER TABLE",
             "DROP TABLE",
+            "ALTER POLICY",
             "CREATE POLICY",
             "DROP POLICY",
             "CREATE FUNCTION",
@@ -71,7 +74,9 @@ MIGRATION_TAGS_BY_MAJOR: Final[dict[int, frozenset[str]]] = {
     ),
 }
 # Of those, the ones that also fire sql_drop (over-reporting here is the safe direction).
-DROP_TAGS: Final = frozenset({"DROP FUNCTION", "DROP OWNED", "DROP TABLE", "DROP POLICY"})
+DROP_TAGS: Final = frozenset(
+    {"DROP FUNCTION", "DROP INDEX", "DROP OWNED", "DROP TABLE", "DROP POLICY"}
+)
 
 # Major versions whose role-membership semantics (per-grant INHERIT / SET / ADMIN options,
 # pg_has_role 'SET', CREATEROLE limited to roles it administers) were reviewed (R3, R5).

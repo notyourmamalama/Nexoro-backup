@@ -64,6 +64,10 @@ class JwtSignatureVerifier:
         self._keys = keys
         self._algorithms = allowed
 
+    def ready(self) -> None:
+        """Raise unless the signing keys can be had right now."""
+        self._keys.ensure_loaded()
+
     def verified_claims(self, token: str) -> Mapping[str, object]:
         if not isinstance(token, str) or not token or len(token) > MAX_TOKEN_LENGTH:
             raise _fail(AuthFailure.MALFORMED)

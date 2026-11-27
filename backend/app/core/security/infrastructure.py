@@ -30,6 +30,7 @@ class InfrastructureReason(StrEnum):
     DIRECTORY = "directory_unavailable"
     PRINCIPAL_REJECTED = "principal_context_rejected"  # the database refused our signed context
     DATABASE = "database_unavailable"
+    CONNECTOR_NOT_CONFIGURED = "connector_not_configured"  # no credential key or OAuth app set
 
 
 class InfrastructureUnavailableError(Exception):

@@ -2,7 +2,31 @@
 
 from fastapi import APIRouter
 
-from app.api.client import tenant_me
+from app.api.client import (
+    agents,
+    channels,
+    connectors,
+    knowledge,
+    memory,
+    monitoring,
+    sandbox,
+    skills,
+    tasks,
+    tenant_me,
+    turns,
+    usage,
+)
 
 router = APIRouter()
 router.include_router(tenant_me.router)
+router.include_router(agents.router)
+router.include_router(skills.router)
+router.include_router(memory.router)
+router.include_router(tasks.router)
+router.include_router(connectors.router)
+router.include_router(channels.router)
+router.include_router(monitoring.router)
+router.include_router(knowledge.router)
+router.include_router(usage.router)
+router.include_router(sandbox.router)
+router.include_router(turns.router)
