@@ -2,7 +2,7 @@
 
 `run.py` re-introduces specific, named security flaws (one per mutation) into a **temporary copy** of
 `backend/` and runs only the tests that are supposed to catch each one. The repository is never
-modified. Specifications: `stage_1_1.py`, `stage_1_2a.py`, `stage_1_2b.py`, `stage_1_2c.py` (data only; 1.2c covers the T9 hook gate, unfilled-record validation and the definition fingerprint).
+modified. Specifications: `stage_1_1.py`, `stage_1_2a.py`, `stage_1_2b.py`, `stage_1_2c.py` (data only; 1.2c covers the T9 hook gate, unfilled-record validation and the definition fingerprint). `stage_1_2d.py` covers migration `bg2_0001` (the platform token counters) and runs against a real local PostgreSQL: set `NEXORO_IT_PG_BIN`.
 
 ```
 python tools/mutation/run.py                 # all stages

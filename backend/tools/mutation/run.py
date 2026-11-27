@@ -4,7 +4,7 @@ Each mutation re-introduces one guarded flaw into a TEMPORARY COPY of ``backend/
 tests named for it. The repository itself is never modified.
 
     python tools/mutation/run.py                    # all stages
-    python tools/mutation/run.py --stage 1.2c       # one stage (1.1, 1.2a, 1.2b, 1.2c)
+    python tools/mutation/run.py --stage 1.2c       # one stage (1.1, 1.2a, 1.2b, 1.2c, 1.2d)
     python tools/mutation/run.py --only "M1 "       # label prefix filter
 
 Verdicts (from pytest's JUnit report, not the exit code alone):
@@ -43,6 +43,7 @@ STAGES = {
     "1.2a": "stage_1_2a.py",
     "1.2b": "stage_1_2b.py",
     "1.2c": "stage_1_2c.py",
+    "1.2d": "stage_1_2d.py",
 }
 COPY_DIRS = ("app", "tests", "alembic", "certs")
 COPY_FILES = ("alembic.ini", "pyproject.toml", ".env.example")

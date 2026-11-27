@@ -182,6 +182,81 @@ MUTATIONS: list[tuple[str, list[tuple[str, str, str]], str]] = [
         "tests/test_engine_connection_budget.py::test_the_pooled_engine_fresh_and_pre_pinged_checks_share_one_login",
     ),
     (
+        "signing keys: role not reset before the hook gate",
+        [
+            (
+                "app/db/context_keys.py",
+                '        conn.exec_driver_sql("RESET ROLE")  # the hook gate and the statements start as postgres\n',
+                "",
+            )
+        ],
+        "tests/test_context_keys.py::test_role_switches_are_paired_and_the_gate_runs_as_the_bootstrap_role",
+    ),
+    (
+        "signing keys: table lock removed",
+        [("app/db/context_keys.py", "        conn.exec_driver_sql(LOCK_KEYS)\n", "")],
+        "tests/test_context_keys.py::test_the_table_is_locked_and_a_checked_row_is_locked",
+    ),
+    (
+        "signing keys: row lock removed",
+        [("app/db/context_keys.py", 'WHERE kid = %s FOR UPDATE"', 'WHERE kid = %s"')],
+        "tests/test_context_keys.py::test_the_table_is_locked_and_a_checked_row_is_locked",
+    ),
+    (
+        "signing keys: a non-active key can be retired",
+        [("app/db/context_keys.py", '        if status != "active":', "        if False:")],
+        "tests/test_context_keys.py::test_every_unsafe_state_is_refused_before_any_write",
+    ),
+    (
+        "signing keys: a non-retiring key can be revoked",
+        [("app/db/context_keys.py", '    if status != "retiring":', "    if False:")],
+        "tests/test_context_keys.py::test_every_unsafe_state_is_refused_before_any_write",
+    ),
+    (
+        "signing keys: the only active key can be retired",
+        [
+            (
+                "app/db/context_keys.py",
+                "        if _count(conn, COUNT_OTHER_ACTIVE, kid) < 1:",
+                "        if False:",
+            )
+        ],
+        "tests/test_context_keys.py::test_every_unsafe_state_is_refused_before_any_write",
+    ),
+    (
+        "signing keys: a secret already stored can be loaded again",
+        [
+            (
+                "app/db/context_keys.py",
+                "        if _count(conn, COUNT_SECRET, secret_hex) != 0:",
+                "        if False:",
+            )
+        ],
+        "tests/test_context_keys.py::test_every_unsafe_state_is_refused_before_any_write",
+    ),
+    (
+        "signing keys: no limit on live keys",
+        [
+            (
+                "app/db/context_keys.py",
+                "        if _count(conn, COUNT_LIVE) >= MAX_LIVE_KEYS:",
+                "        if False:",
+            )
+        ],
+        "tests/test_context_keys.py::test_every_unsafe_state_is_refused_before_any_write",
+    ),
+    (
+        "signing keys: --env accepts dev",
+        [
+            (
+                "app/db/context_keys.py",
+                "choices=ENV_CHOICES, required=True)  # explicit",
+                'choices=(*ENV_CHOICES, "dev"), required=True)  # explicit',
+            )
+        ],
+        "tests/test_context_keys.py::test_authorization_is_test_only_and_precedes_any_engine",
+    ),
+    (
         "canary: connection not pinned to one address (a second login is possible)",
         [
             (

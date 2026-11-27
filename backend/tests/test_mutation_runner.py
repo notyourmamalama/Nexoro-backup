@@ -150,7 +150,7 @@ def test_unreviewed_version_mutation_reaches_an_observable_ok_without_crashing()
 
 
 def test_expected_mutation_counts() -> None:
-    assert [len(run.load_stage(s)) for s in ("1.1", "1.2a", "1.2b", "1.2c")] == [13, 51, 161, 23]
+    assert [len(run.load_stage(s)) for s in ("1.1", "1.2a", "1.2b", "1.2c")] == [13, 51, 161, 32]
     retired = "L-3 SCRAM-only check does not set require_auth"  # superseded (L-3 Phase 2)
     assert retired not in {label for label, _, _ in run.load_stage("1.2b")}
 

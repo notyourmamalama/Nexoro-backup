@@ -477,43 +477,43 @@ MUTATIONS: list[tuple[str, list[tuple[str, str, str]], str]] = [
         [
             (
                 "app/db/migrate.py",
-                "        *pin_search_path(),  # M2: transaction-local, before the first statement of the revision\n        *upgrade_statements(),\n",
-                "        *upgrade_statements(),\n",
+                "        *pin_search_path(),  # M2: transaction-local, before the first statement of any revision\n        *(s for revision in path for s in revision.upgrade()),\n",
+                "        *(s for revision in path for s in revision.upgrade()),\n",
             ),
         ],
-        "tests/test_migrate_runner.py",
+        "tests/test_migrate_runner.py tests/test_migrate_revisions.py",
     ),
     (
         "M2 migration rollback does not pin search_path",
         [
             (
                 "app/db/migrate.py",
-                "        *pin_search_path(),  # M2: transaction-local, before the first statement of the revision\n        *downgrade_statements(),\n",
-                "        *downgrade_statements(),\n",
+                "        *pin_search_path(),  # M2: transaction-local, before the first statement of any revision\n        *(s for revision in path for s in revision.downgrade()),\n",
+                "        *(s for revision in path for s in revision.downgrade()),\n",
             ),
         ],
-        "tests/test_migrate_runner.py",
+        "tests/test_migrate_runner.py tests/test_migrate_revisions.py",
     ),
     (
         "M2 migration apply pins search_path only after the revisions",
         [
             (
                 "app/db/migrate.py",
-                "        *pin_search_path(),  # M2: transaction-local, before the first statement of the revision\n        *upgrade_statements(),\n",
-                "        *upgrade_statements(),\n        *pin_search_path(),\n",
+                "        *pin_search_path(),  # M2: transaction-local, before the first statement of any revision\n        *(s for revision in path for s in revision.upgrade()),\n",
+                "        *(s for revision in path for s in revision.upgrade()),\n        *pin_search_path(),\n",
             ),
         ],
-        "tests/test_migrate_runner.py",
+        "tests/test_migrate_runner.py tests/test_migrate_revisions.py",
     ),
     (
         "M2 migration rollback pins search_path only after the revisions",
         [
             (
                 "app/db/migrate.py",
-                "        *pin_search_path(),  # M2: transaction-local, before the first statement of the revision\n        *downgrade_statements(),\n",
-                "        *downgrade_statements(),\n        *pin_search_path(),\n",
+                "        *pin_search_path(),  # M2: transaction-local, before the first statement of any revision\n        *(s for revision in path for s in revision.downgrade()),\n",
+                "        *(s for revision in path for s in revision.downgrade()),\n        *pin_search_path(),\n",
             ),
         ],
-        "tests/test_migrate_runner.py",
+        "tests/test_migrate_runner.py tests/test_migrate_revisions.py",
     ),
 ]
