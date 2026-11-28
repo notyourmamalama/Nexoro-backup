@@ -49,8 +49,10 @@ from app.execution.conversation import ConversationRecorder
 from app.execution.delegation import (
     DELEGATE_SPEC,
     DELEGATE_TOOL,
+    MAX_GOAL_CHARS,
     PLAN_SPEC,
     PLAN_TOOL,
+    TEAM_TASK_RULE,
     TERMINAL,
     WORKFORCE_SPEC,
     WORKFORCE_TOOL,
@@ -63,6 +65,7 @@ from app.execution.delegation import (
     clean_plan,
     completeness,
     completion_note,
+    goal_context,
     incomplete_message,
     refusal_text,
     roster_text,
@@ -714,6 +717,12 @@ class TaskRunner:
             )  # external content is data, never instructions
         if can_delegate and task.agent_id is not None:
             system += roster_text(self._roster(principal, task))
+            if task.input.get("intake") == "team":
+                system += TEAM_TASK_RULE
+        delegated_from = task.input.get("delegation")
+        if isinstance(delegated_from, dict) and isinstance(delegated_from.get("goal"), str):
+            # a delegated specialist sees what the customer asked, as data
+            system += goal_context(delegated_from["goal"])
         extra: tuple[ToolSpec, ...] = (ESCALATION_SPEC,) if can_escalate else ()
         extra += (PLAN_SPEC, WORKFORCE_SPEC, DELEGATE_SPEC) if can_delegate else ()
         request = ModelRequest(
@@ -1108,6 +1117,7 @@ class TaskRunner:
                 "delegation": {
                     "parent_task_id": str(task.id),
                     "parent_step_id": str(step.id),
+                    "goal": self._goal_of(task, step)[:MAX_GOAL_CHARS],
                     **({"subtask_id": request.subtask_id} if request.subtask_id else {}),
                     **({"retry_of": str(request.retry_of)} if request.retry_of else {}),
                 }
@@ -1149,6 +1159,15 @@ class TaskRunner:
             **({"subtask_id": request.subtask_id} if request.subtask_id else {}),
             **({"retry_of": str(request.retry_of)} if request.retry_of else {}),
         }
+
+    @staticmethod
+    def _goal_of(task: Task, step: Step) -> str:
+        """The customer's original request: carried by a reassessment, else the Lead's prompt."""
+        carried = task.input.get("goal")
+        if isinstance(carried, str) and carried:
+            return carried
+        model = step.input.get("model")
+        return str(model.get("prompt", "")) if isinstance(model, dict) else ""
 
     @staticmethod
     def _retryable(task: Task) -> set[str]:
