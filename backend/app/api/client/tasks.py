@@ -12,6 +12,7 @@ from app.api.client.agents import get_agent_repository
 from app.api.client.connectors import (
     get_connection_service,
     get_connector_repository,
+    get_tool_executor,
     get_tool_registry,
 )
 from app.api.client.memory import get_memory_repository, get_memory_service
@@ -141,8 +142,7 @@ def get_executor_if_available(request: Request) -> ToolExecutor | None:
         return None
     registry = get_tool_registry(request)
     connections = get_connection_service(repository, registry, agents, request)
-    tasks = getattr(request.app.state, "task_repository", None)
-    return ToolExecutor(repository, registry, connections, agents, skills, tasks)
+    return get_tool_executor(repository, registry, connections, agents, skills, request)
 
 
 @router.post("/tasks/{task_id}/assign", response_model=TaskOut)
