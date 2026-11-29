@@ -265,6 +265,39 @@ the dev or test env file behind the Part C guard) and no key-loading script for 
 - `GRANT USAGE ON SCHEMA extensions` and `EXECUTE ON extensions.hmac` to `nexoro_sec_owner` touch a
   Supabase-managed schema; whether `postgres` may grant them is untested (V11).
 
+### S3b - Tenant context in SQL (Stage 1.4; amends S3; director-approved 2026-11-16; offline only, NOT applied anywhere)
+**Decision.** S3 left open which role performs the in-database membership re-check, because the identity
+tables are forced-RLS and only `nexoro_auth_definer` can read them (S3a). Option B is approved: the roles stay
+separate and neither gains the other's access.
+1. `nexoro_sec.verified_tenant_claims()` (owner `nexoro_sec_owner`, the only reader of the keys): verifies a
+   `tenant` context (HMAC, `txid`, 30 s expiry, strict base64url, as S3a) and returns `(user_id, tenant_id)`.
+   No context, or a `principal` context, is zero rows; any other invalid context raises `42501`. EXECUTE:
+   `nexoro_auth_definer` only.
+2. `nexoro_auth.confirm_tenant_member(user, tenant)` (owner `nexoro_auth_definer`): true only for an active
+   user, an active tenant and an active membership. Three new `SELECT` policies for `nexoro_auth_definer`
+   expose only the rows of the VERIFIED claims, so a wrong argument is just `false`. EXECUTE: `nexoro_sec_owner`
+   only (which therefore gets USAGE on schema `nexoro_auth`, and nothing else).
+3. `nexoro_sec.current_tenant_id()` (owner `nexoro_sec_owner`): NULL with no context, `42501` when the
+   re-check fails, otherwise the tenant. EXECUTE: `nexoro_app` (it appears in tenant-table policies).
+4. **One change to DS-1:** `nexoro_sec.verified_principal()` now returns NULL for a `tenant` context instead
+   of raising. Both verifiers are evaluated by the policies of one role, so each must treat the other kind as
+   "not mine"; NULL means zero rows and grants nothing. The rest of it is byte for byte DS-1; rollback restores
+   the DS-1 text. Any other unknown kind still raises.
+5. **Not broadened:** `nexoro_sec_owner` gets no table privilege and no policy on identity tables;
+   `nexoro_auth_definer` gets no access to `context_keys`; `nexoro_app` gets no access to either. The key-table
+   boundary assertion is repeated at the end of the migration.
+6. **First tenant table, `nexoro.agents` (migration `ag1_0001`):** `ENABLE` + `FORCE` RLS; policies for
+   `nexoro_app` only, `tenant_id = (SELECT nexoro_sec.current_tenant_id())` (SELECT using; INSERT with check;
+   UPDATE using and with check); grants exactly SELECT, INSERT on six named columns and UPDATE on five, no
+   DELETE, nothing for PUBLIC, `anon`, `authenticated` or `service_role`; asserted inside the migration.
+7. **Python:** `app.db.tenant_context.TenantContextSigner` signs the context for the verified user and tenant
+   per transaction; `PostgresAgentRepository` runs `txid_current()`, `set_config('app.ctx', token, true)`, then
+   one statement, as `nexoro_app`, and answers any database failure with the generic 503.
+8. **Unchanged and still open:** `admin_tenant` (DS-14), the frozen Phase 2 permission registry (agent writes
+   are gated by role in the service until a contract amendment adds permissions), V6 and V8 (cost,
+   Stage 1.4 verification), and the Supabase facts of S3a. **Nothing here has run on any database**: the
+   offline tests check the SQL's structure and the signer against a reference verifier; the first real
+   evidence is the live run on nexoro-test.
 ### S4 — Restricted cross-tenant admin functions (CONDITIONAL — binding checklist APPROVED)
 **Binding implementation condition:** every cross-tenant admin function implements this checklist and
 passes its tests before it is used. Implementation and verification belong to Phase 1.

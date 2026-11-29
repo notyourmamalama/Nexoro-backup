@@ -357,7 +357,7 @@ all agent outputs are untrusted data. Enforcement lives in deterministic code (4
 **Required protections**
 | ID | Protection | Status |
 |---|---|---|
-| PI-C1 | Untrusted content is labelled with its origin and kept separate from instructions in prompts | Designed (proposed) |
+| PI-C1 | Untrusted content is labelled with its origin and kept separate from instructions in prompts | Designed (proposed). **Implemented offline for browser tool results only** (M2: labelled JSON envelope plus a standing system-prompt rule, `app/execution/untrusted.py`); not yet applied to email, documents or worker output |
 | PI-C2 | No secrets in model context, ever (credentials stay in the tool executor); see PIB-4 | Designed (approved) |
 | PI-C3 | All permission and approval enforcement is deterministic (AGT-C1–C7), so it holds even if the model is fully compromised | Designed (approved) |
 | PI-C4 | Sensitive actions show the human approver the **actual payload**, not the model's summary | Designed (proposed) |
@@ -426,13 +426,13 @@ None of PIB-1–7 is implemented, tested or verified. They are designed boundari
 **Required protections**
 | ID | Protection | Status |
 |---|---|---|
-| BRW-C1 | Separate worker service and queue (`browser`), run as a non-root user | Designed (approved, Issue E) |
-| BRW-C2 | Fresh browser context per run; never shared across runs or tenants; destroyed afterwards | Designed (proposed) |
-| BRW-C3 | Egress policy: block private, loopback and link-local ranges and metadata endpoints; re-check the resolved IP at connect time (rebinding); domain allow-list | Domain allow-list **approved** (PI-C5); network-level design part of the mandatory browser-isolation design (§6) |
-| BRW-C4 | Downloads disabled or quarantined, with size limits | Designed (proposed) |
-| BRW-C5 | Time, CPU and memory limits per run | Designed (proposed) |
-| BRW-C6 | Worker environment holds no admin or database-owner secrets; connected-account credentials are injected per context only when the run is authorized | Designed (proposed) |
-| BRW-C7 | Screenshots and artefacts stored tenant-scoped (4.9) | Designed (proposed) |
+| BRW-C1 | ~~Separate worker service and queue (`browser`), run as a non-root user~~ **Amended (M2 design; director approval of the amendment pending):** every browser runs in its own per-workload microVM (isolation level `microvm`, refused fail-closed on anything weaker), with the browser as an unprivileged user inside it. A separate browser worker service or queue is **not** mandatory: the isolation unit is the environment, not a service. See §4.8.1 | Amended, **not yet implemented against a real environment**. Offline contract implemented (M1 isolation levels; M2 S1–S3) |
+| BRW-C2 | Fresh browser context per run; never shared across runs or tenants; destroyed afterwards. **Amended:** a fresh browser inside a fresh microVM per task attempt; no profile, cookie or storage persists in M2; the environment is destroyed when the attempt ends, and the provider's own timeout is the backstop if the worker dies | Amended, **not verified live** (BRW-T3) |
+| BRW-C3 | Egress policy: block private, loopback and link-local ranges and metadata endpoints; re-check the resolved IP at connect time (rebinding); domain allow-list. **Amended:** effective list = tenant owner's list ∩ platform list, exact hosts only, deny-all when empty, enforced by (1) the provider's egress firewall below the browser, (2) the driver's request gate, (3) Nexoro-side URL checks (an additional control, never the boundary) | Allow-list **approved** (PI-C5). Policy resolution and URL checks implemented offline (M2 S2). **The network boundary (1) is NOT built or verified**: see §4.8.1 unresolved questions |
+| BRW-C4 | Downloads disabled or quarantined, with size limits. **M2 choice: disabled** (no download, upload or file-chooser tool; the driver refuses and reports any download) | Driver contract implemented offline; real-browser behaviour not verified |
+| BRW-C5 | Time, CPU and memory limits per run. **M2:** the sandbox wall limit and tool-call budget (existing), the provider sandbox timeout as a hard backstop (planned, S5), per-action limits in the real driver (planned) | Partly existing; live limits not verified |
+| BRW-C6 | Worker environment holds no admin or database-owner secrets; connected-account credentials are injected per context only when the run is authorized. **M2:** no credential is injected at all (no login, no passwords); the environment holds only its own per-environment verification key | Offline contract (driver holds no secret but its derived key); inspection test BRW-T6 not run live |
+| BRW-C7 | Screenshots and artefacts stored tenant-scoped (4.9). **M2:** none are produced or stored (no artefact store exists; FILE-C1–C7 are unbuilt) | Not applicable in M2 |
 
 **Tests**
 | ID | Test | Phase |
@@ -446,9 +446,120 @@ None of PIB-1–7 is implemented, tested or verified. They are designed boundari
 
 **Unresolved assumptions**
 - Whether Render containers allow network-level egress controls. If not, an enforced egress proxy is
-  required.
+  required. *(Superseded for M2 by the microVM model below; the provider's firewall replaces it.)*
 - A detailed browser-isolation design is **mandatory** and needs director approval **before Phase 7
-  starts** (§6, M6).
+  starts** (§6, M6). **The M2 design in §4.8.1 is a proposal for that approval. Writing it down does
+  not satisfy M6, RG2 or any BRW test.**
+
+#### 4.8.1 M2 browser architecture and control mapping (proposed; approval pending)
+
+**Scope of M2 (deliberately narrow).** Read-only, unauthenticated browsing: GET and HEAD only, text
+observations only, tenant-owner-defined domains capped by a platform list, no login, password entry or
+credential injection, no browser profile persistence, no downloads or uploads, no screenshots or
+recordings, no real-site automation. Interactive flows (forms, logins, approval across attempts) are a
+later milestone that needs its own design.
+
+**Architecture.** The task runner claims the task. The sandbox manager derives the required isolation
+from the tools in scope (`microvm`) and refuses any backend that provides less (no downgrade, nothing
+provisioned). It resolves the egress policy from server-side configuration and opens a per-attempt
+environment bound to the tenant, agent, task, attempt and policy digest. Each browser action goes
+model gateway (in the worker) → `ToolExecutor` (grants, skill, scope, budget, approvals, live claim) →
+the `browser` connector → a short-lived credential bound to that one action → the driver in the
+environment, which re-verifies the credential and every rule before touching the browser. The model
+never reaches the environment, and the environment holds no model key and no platform secret.
+
+**Release gates (unchanged).** Real-site browsing remains **prohibited** (RG2 closed): M2 targets only
+a synthetic site that Nexoro owns. RG2 needs the M6 design approved, BRW-T1–T6 Passed and Verified,
+egress allow-lists configured and written director approval. None of that is claimed here.
+
+**Offline implementation versus real-provider validation.** The following exist and are tested
+offline against scripted components: isolation levels and the fail-closed refusal; the
+environment-bound credential; egress policy resolution and URL validation; the browser connector and
+its strict schemas; untrusted-content labelling; the driver contract (credential binding, replay,
+request gate, refusals, bounds). The following do **not** exist and are **not verified**: any real
+environment backend, a real browser engine, any network enforcement, the provider's firewall, DNS
+behaviour, orphan cleanup, resource limits in a real environment. An offline test proves a decision,
+never that traffic is blocked.
+
+**Control mapping (what enforces each BRW control, and its status).**
+
+| Control | Enforcement layers (strongest first) | Offline today | Needs live proof |
+|---|---|---|---|
+| BRW-C1 | per-workload microVM (provider); fail-closed isolation refusal (manager) | refusal tested | the provider's isolation claim |
+| BRW-C2 | environment destroyed at attempt end (manager); provider timeout backstop; fresh browser state | destroy on success, failure and lost claim tested | provider kill on worker death |
+| BRW-C3 | provider egress firewall; driver request gate (GET/HEAD, allow-listed HTTPS only, per hop); Nexoro URL check; final-URL check | gate, redirects, URL checks, policy digest binding tested | the firewall, private/metadata ranges, DNS |
+| BRW-C4 | browser policy (downloads off); driver refusal; no tool exists | driver refusal tested | real Chromium behaviour |
+| BRW-C5 | sandbox wall/step/call limits; provider timeout; real driver limits | wall/call limits exist (M1) | runaway page killed |
+| BRW-C6 | no secret in the environment; credential key per environment; no credential in args, logs, model input or stored results | absence asserted in tests | process/environment inspection |
+| BRW-C7 | not applicable in M2 (no artefacts) | n/a | n/a |
+
+| Test | Offline today | Live still required |
+|---|---|---|
+| BRW-T1 private/metadata/loopback blocked | policy and URL checks reject IP literals and reserved names; gate refuses unlisted hosts | yes: the real network |
+| BRW-T2 DNS rebinding blocked at connect | not testable offline | yes |
+| BRW-T3 cookie in run A absent in run B | each run is a new driver and engine (scripted) | yes |
+| BRW-T4 download blocked | driver refuses and reports | yes: real browser |
+| BRW-T5 runaway page killed | not testable offline | yes |
+| BRW-T6 no forbidden secrets in the environment | key and credential absence asserted | yes: real inspection |
+
+**Prompt injection (PI-C1, PI-C3, PI-C7, PI-T1 for browser content).** Page text, titles, URLs and
+snapshots are untrusted. They reach a model only inside a labelled JSON envelope whose notice says it
+is data with no authority, and the system prompt states the standing rule whenever such a tool is
+offered. Authority never depends on the model obeying that rule: grants, task scope, approvals, the
+egress policy and the sandbox are enforced deterministically, and adversarial tests show hostile
+content cannot add a tool, a destination, an identity or skip an approval. **Residual risk:** a model
+can still be persuaded by what it reads, to produce misleading answers or to misuse the tools it
+legitimately has (for example navigating, within the allow-list, to a URL that carries data in its
+query). The allow-list narrows this; it does not remove it. Hidden or low-contrast page text may be
+present in observations. Page content is stored in task step output and so persists in the database;
+its retention is not yet defined.
+
+**E2B backend and its dependency (S4; offline only).** `app/sandbox/e2b_backend.py` implements the
+environment backend over the `e2b` SDK, pinned exactly to `e2b==2.64.0` (`uv.lock` regenerated: 15
+packages added, none changed). It is **not wired into the production runtime** and its profile is
+`local` by default. Everything it does is tested only against recorders and a template double; no E2B
+account, key or call exists. **Supply chain, NOT cleared for production distribution:**
+- The package metadata says MIT but the upstream repository's LICENSE file is Apache-2.0. The
+  discrepancy is unresolved.
+- The licences of the transitive packages `pyqwest`, `protobuf-py` and `protobuf-py-ext` (two of them
+  native extensions) are unconfirmed; `protobuf-py` is not Google's `protobuf`.
+- The upstream repository publishes no security policy and no advisories, and the releases carry no
+  provenance attestations (Trusted Publishing is used). It releases roughly ten times a month.
+- Required before any production distribution: legal confirmation of all of the above and a
+  supply-chain audit of the resolved tree.
+**Browser template and driver runtime (S5; offline only).** `app/sandbox/driver_runtime/` and
+`app/sandbox/template.py` define the E2B template (pinned `playwright==1.65.2`, `pydantic==2.14.3`;
+Chromium run as a separate unprivileged user, DNS removed from name resolution, every unlisted name
+unresolvable in the browser, downloads and file dialogs off by policy, no `--no-sandbox`), the driver
+daemon holding the key and replay memory, and the `act` client. A real Playwright engine exists but has
+been exercised only against doubles. **No template has been built and no live test has run**: the live
+test (`tests/live/test_e2b_browser_live.py`) is gated by `app/sandbox/live_gate.py` and skipped. BRW-T1–T6
+remain unverified.
+
+**Egress design in the backend (unverified live).** Each allowed host is resolved by the worker; any
+non-public answer fails the provision; the pinned addresses go into the sandbox's hosts file; the
+firewall is told to allow the names, deny everything else, and reach no DNS server. Unconfirmed: that
+the firewall behaves as the SDK documents, IPv6 egress, and that the real browser works with a pinned
+hosts file and no resolver.
+
+**Unresolved questions to confirm with the provider before any live use (E2B is the proposed first
+provider; none of these are established by its documentation):**
+1. **Egress.** Domain rules match HTTP Host (port 80) and TLS SNI (port 443) only. Whether SNI
+   matching can be bypassed by domain fronting through a shared CDN is unknown.
+2. **DNS.** A domain rule is documented to auto-allow resolver 8.8.8.8 for all traffic, which would be a
+   DNS exfiltration path. How resolution works, whether it can be controlled, and DNS-rebinding
+   behaviour are not stated.
+3. Blocked connections can appear to succeed from inside the sandbox, so tests must assert on data, not
+   on connection success.
+4. **Isolation.** Per-sandbox Firecracker is stated; a dedicated guest kernel per sandbox is not stated
+   in those words. A written statement and the penetration-test material (available under NDA) are
+   needed.
+5. **Data.** Retention of sandbox contents, staff access, and the privacy position are not stated
+   (the privacy page could not be read). Sandbox logs are kept for 7 days.
+6. Environment variables passed to a command are documented as not private in the OS; the driver design
+   avoids secrets in arguments and environment, which must be verified.
+7. Base-image digest pinning, template size limits, bulk kill by metadata and clock behaviour between
+   the worker and the guest (credential expiry) are not stated.
 
 ### 4.9 File upload and storage security
 
