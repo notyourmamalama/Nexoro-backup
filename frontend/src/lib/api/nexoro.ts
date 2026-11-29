@@ -1,0 +1,137 @@
+/** Typed calls for the customer journey: who am I, my team, a conversation, a task's progress and result. */
+
+import { apiBlob, apiFetch } from "@/lib/api/client";
+import type { FileInfo } from "@/lib/api/files";
+
+export type Membership = { tenant_id: string; role: "owner" | "member" | "viewer" };
+export type Me = { user_id: string; memberships: Membership[] };
+
+export type Agent = {
+  id: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  coordinator: boolean;
+  role?: string;
+  lifecycle?: "active" | "retired";
+  parent_agent_id?: string | null;
+  instructions?: string;
+};
+export type Conversation = {
+  id: string;
+  title: string | null;
+  agent_id: string | null;
+  message_count: number;
+  created_at: string;
+};
+export type Message = {
+  id: string;
+  seq: number;
+  role: "customer" | "staff" | "agent" | "system";
+  agent_id: string | null;
+  content: string;
+  created_at: string;
+  task_id: string | null;
+  attachments?: FileInfo[];
+};
+export type Turn = { message: Message; task_id: string | null; replayed: boolean };
+
+export type TaskStatus =
+  "pending" | "queued" | "running" | "retrying" | "completed" | "failed" | "cancelled";
+export type Phase =
+  "queued" | "planning" | "working" | "consolidating" | "completed" | "failed" | "cancelled";
+
+export type ChildProgress = {
+  task_id: string;
+  agent_name: string | null;
+  title: string;
+  status: TaskStatus;
+  error_code: string | null;
+  attempts: number;
+};
+export type TaskProgress = {
+  schema_version: number;
+  task_id: string;
+  mode: "direct" | "delegated";
+  phase: Phase;
+  status: TaskStatus;
+  error_code: string | null;
+  agent_name: string | null;
+  children: ChildProgress[];
+  updated_at: string;
+};
+export type ChildResult = {
+  task_id: string;
+  agent_name: string | null;
+  title: string;
+  status: TaskStatus;
+  error_code: string | null;
+  text: string | null;
+};
+export type TaskResult = {
+  schema_version: number;
+  task_id: string;
+  state: "pending" | "completed" | "failed" | "cancelled";
+  mode: "direct" | "delegated";
+  answer: string | null;
+  complete: boolean | null;
+  coverage: string | null;
+  reasons: string[];
+  children: ChildResult[];
+  error_code: string | null;
+};
+
+const tenant = (id: string) => `/api/v1/client/tenants/${encodeURIComponent(id)}`;
+
+export const getMe = () => apiFetch<Me>("/api/v1/me");
+export const listAgents = (t: string) => apiFetch<Agent[]>(`${tenant(t)}/agents`);
+export const listConversations = (t: string) =>
+  apiFetch<Conversation[]>(`${tenant(t)}/conversations`);
+export const createConversation = (t: string, agentId: string, title: string) =>
+  apiFetch<Conversation>(`${tenant(t)}/conversations`, {
+    method: "POST",
+    body: { agent_id: agentId, title },
+  });
+export const listMessages = (t: string, c: string) =>
+  apiFetch<Message[]>(`${tenant(t)}/conversations/${c}/messages`);
+export const sendTurn = (
+  t: string,
+  c: string,
+  content: string,
+  key: string,
+  files: string[] = [],
+) =>
+  apiFetch<Turn>(`${tenant(t)}/conversations/${c}/turns`, {
+    method: "POST",
+    body: { content, idempotency_key: key, attachment_ids: files },
+  });
+export const uploadFile = (t: string, c: string, file: File) =>
+  apiFetch<FileInfo>(
+    `${tenant(t)}/conversations/${c}/files?filename=${encodeURIComponent(file.name)}`,
+    {
+      method: "POST",
+      body: file,
+    },
+  );
+export const getFile = (t: string, id: string) => apiFetch<FileInfo>(`${tenant(t)}/files/${id}`);
+export const removeFile = (t: string, id: string) =>
+  apiFetch<FileInfo>(`${tenant(t)}/files/${id}`, { method: "DELETE" });
+export const downloadFile = (t: string, id: string) => apiBlob(`${tenant(t)}/files/${id}/content`);
+export const getProgress = (t: string, task: string) =>
+  apiFetch<TaskProgress>(`${tenant(t)}/tasks/${task}/progress`);
+export const getResult = (t: string, task: string) =>
+  apiFetch<TaskResult>(`${tenant(t)}/tasks/${task}/result`);
+
+export const isFinished = (phase: Phase) =>
+  phase === "completed" || phase === "failed" || phase === "cancelled";
+
+/** What the customer reads for each phase. */
+export const PHASE_TEXT: Record<Phase, string> = {
+  queued: "Waiting for the Lead Agent to pick this up",
+  planning: "The Lead Agent is planning the work",
+  working: "Specialists are working",
+  consolidating: "The Lead Agent is writing the final answer",
+  completed: "Done",
+  failed: "This could not be completed",
+  cancelled: "This was cancelled",
+};

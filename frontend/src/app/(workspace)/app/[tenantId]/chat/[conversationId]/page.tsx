@@ -1,0 +1,193 @@
+"use client";
+
+import Link from "next/link";
+import { useParams, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+
+import { DraftChip, FileCard, useDrafts } from "@/components/attachments";
+import { TurnProgress } from "@/components/turn-progress";
+import { useGuard } from "@/components/use-guard";
+import { listMessages, sendTurn, type Message } from "@/lib/api/nexoro";
+import { ACCEPT, canSend, readyIds } from "@/lib/api/files";
+import { turnTask } from "@/lib/api/timeline";
+
+function Chat() {
+  const { tenantId, conversationId } = useParams<{ tenantId: string; conversationId: string }>();
+  const fresh = useSearchParams().get("task");
+  const { signedOut, explain } = useGuard();
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // A turn just sent whose reply is not stored yet: its task id comes from the send itself.
+  const [pending, setPending] = useState<Record<number, string>>({});
+  const bottom = useRef<HTMLDivElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const { drafts, add, remove, clear } = useDrafts(tenantId, conversationId, signedOut);
+
+  const refresh = useCallback(async () => {
+    try {
+      setMessages(await listMessages(tenantId, conversationId));
+      setLoaded(true);
+    } catch (e) {
+      setError(explain(e, "Could not load this conversation."));
+    }
+  }, [tenantId, conversationId, explain]);
+
+  useEffect(() => {
+    let off = false;
+    listMessages(tenantId, conversationId)
+      .then((list) => {
+        if (off) return;
+        setMessages(list);
+        setLoaded(true);
+      })
+      .catch((e: unknown) => {
+        if (!off) setError(explain(e, "Could not load this conversation."));
+      });
+    return () => {
+      off = true;
+    };
+  }, [tenantId, conversationId, explain]);
+  useEffect(() => {
+    bottom.current?.scrollIntoView?.({ block: "end" });
+  }, [messages, pending]);
+
+  // The conversation was opened from the workspace right after sending: show that turn's progress.
+  const lastStaff = messages.map((m) => m.role).lastIndexOf("staff");
+  const startedHere = fresh && lastStaff >= 0 ? { [messages[lastStaff].seq]: fresh } : {};
+
+  async function send(event: FormEvent) {
+    event.preventDefault();
+    const content = text.trim();
+    if (!canSend(content, drafts)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const turn = await sendTurn(
+        tenantId,
+        conversationId,
+        content,
+        crypto.randomUUID(),
+        readyIds(drafts),
+      );
+      if (turn.task_id) setPending((p) => ({ ...p, [turn.message.seq]: turn.task_id as string }));
+      setText("");
+      clear();
+      await refresh();
+    } catch (e) {
+      setError(explain(e, "Could not send that. Please try again."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-6">
+      <header className="flex items-center justify-between">
+        <Link href={`/app/${tenantId}`} className="text-sm underline">
+          ← Workspace
+        </Link>
+        <h1 className="font-medium">Lead Agent</h1>
+      </header>
+
+      <div className="flex flex-1 flex-col gap-3" aria-live="polite">
+        {!loaded && !error ? <p className="text-sm text-neutral-500">Loading…</p> : null}
+        {messages.map((m, i) => {
+          const mine = m.role === "staff" || m.role === "customer";
+          const task = mine
+            ? (pending[m.seq] ?? startedHere[m.seq] ?? turnTask(messages, i))
+            : null;
+          return (
+            <div key={m.id} className="flex flex-col gap-2">
+              <div
+                data-role={m.role}
+                className={`max-w-[85%] whitespace-pre-wrap rounded-lg px-3 py-2 text-sm ${
+                  mine
+                    ? "self-end bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900"
+                    : "self-start border border-neutral-300 dark:border-neutral-700"
+                }`}
+              >
+                {m.content}
+              </div>
+              {(m.attachments ?? []).map((f) => (
+                <div key={f.id} className={mine ? "self-end" : "self-start"}>
+                  <FileCard file={f} tenantId={tenantId} />
+                </div>
+              ))}
+              {task ? (
+                <TurnProgress
+                  tenantId={tenantId}
+                  taskId={task}
+                  onFinished={refresh}
+                  onSignedOut={signedOut}
+                />
+              ) : null}
+            </div>
+          );
+        })}
+        <div ref={bottom} />
+      </div>
+
+      {error ? (
+        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+          {error}
+        </p>
+      ) : null}
+      {drafts.length > 0 ? (
+        <ul aria-label="Attachments" className="flex flex-wrap gap-2">
+          {drafts.map((d) => (
+            <DraftChip key={d.key} draft={d} onRemove={() => remove(d.key)} />
+          ))}
+        </ul>
+      ) : null}
+      <form onSubmit={send} className="flex gap-2">
+        <input
+          ref={picker}
+          type="file"
+          accept={ACCEPT}
+          multiple
+          hidden
+          aria-label="Attach PDF or text files"
+          onChange={(e) => {
+            if (e.target.files) void add(e.target.files);
+            e.target.value = "";
+          }}
+        />
+        <button
+          type="button"
+          onClick={() => picker.current?.click()}
+          aria-label="Attach a file"
+          title="Attach a PDF or text file"
+          className="rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700"
+        >
+          📎
+        </button>
+        <input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          maxLength={4000}
+          placeholder="Message the Lead Agent…"
+          aria-label="Message the Lead Agent"
+          className="flex-1 rounded-md border border-neutral-300 bg-transparent px-3 py-2 dark:border-neutral-700"
+        />
+        <button
+          type="submit"
+          disabled={busy || !canSend(text, drafts)}
+          className="rounded-md bg-neutral-900 px-4 py-2 text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+        >
+          Send
+        </button>
+      </form>
+    </main>
+  );
+}
+
+export default function ChatPage() {
+  return (
+    <Suspense fallback={<p className="p-8 text-neutral-500">Loading…</p>}>
+      <Chat />
+    </Suspense>
+  );
+}
