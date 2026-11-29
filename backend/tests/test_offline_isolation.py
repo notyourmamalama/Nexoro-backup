@@ -87,7 +87,7 @@ def test_the_gate_is_checked_for_the_sandboxes_this_run_provisions(tmp_path: Pat
     assert single["gate: live validation"].startswith("READY")
     assert (
         single["ledger: provisions remaining for this plan"]
-        == "READY (1 remaining, 1 needed, limit 9)"
+        == "READY (1 remaining, 1 needed, limit 11)"
     )
     assert single[FIRST_ONLY_ENV] == "set"
 

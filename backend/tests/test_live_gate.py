@@ -108,7 +108,7 @@ def test_every_confirmation_is_exactly_yes(name: str, value: str) -> None:
     ("name", "value"),
     [
         ("NEXORO_LIVE_SPEND_CAP_USD", "0"), ("NEXORO_LIVE_SPEND_CAP_USD", "-1"), ("NEXORO_LIVE_SPEND_CAP_USD", "lots"),
-        ("NEXORO_LIVE_MAX_PROVISIONS", "0"), ("NEXORO_LIVE_MAX_PROVISIONS", "10"), ("NEXORO_LIVE_MAX_PROVISIONS", "two"),
+        ("NEXORO_LIVE_MAX_PROVISIONS", "0"), ("NEXORO_LIVE_MAX_PROVISIONS", "12"), ("NEXORO_LIVE_MAX_PROVISIONS", "two"),
         ("NEXORO_LIVE_SANDBOX_TIMEOUT", "30"), ("NEXORO_LIVE_SANDBOX_TIMEOUT", "89"), ("NEXORO_LIVE_SANDBOX_TIMEOUT", "601"), ("NEXORO_LIVE_SANDBOX_TIMEOUT", "x"),
         ("NEXORO_LIVE_BUILD_ALLOWANCE_USD", "-1"), ("NEXORO_LIVE_BUILD_ALLOWANCE_USD", "much"),
     ],
@@ -271,7 +271,7 @@ def test_the_ledger_location_is_fixed_and_cannot_be_redirected_by_the_environmen
 ) -> None:
     monkeypatch.setenv("NEXORO_LIVE_LEDGER", "/tmp/elsewhere.json")  # noqa: S108
     assert Ledger()._path == live_gate.LEDGER_PATH and live_gate.LEDGER_PATH.parent == Path.home()
-    assert MAX_PROVISIONS == 9 and "LEDGER" not in "".join(live_gate.VARIABLES)
+    assert MAX_PROVISIONS == 11 and "LEDGER" not in "".join(live_gate.VARIABLES)
 
 
 def test_the_gate_reads_only_the_environment_it_is_given_never_a_dotenv_file() -> None:
@@ -337,27 +337,29 @@ def test_the_api_key_is_never_a_process_argument_or_in_the_template_build_call()
     )  # passed to the SDK as a parameter, never on a command line
 
 
-def test_the_raised_limit_of_nine_leaves_exactly_one_provision_after_eight_attempts(
+def test_the_raised_limit_of_eleven_leaves_exactly_two_provisions_after_nine_attempts(
     tmp_path: Path,
 ) -> None:
     counter = tmp_path / "ledger.json"
     counter.write_text(
-        json.dumps({"attempts": 8, "at": 0})
+        json.dumps({"attempts": 9, "at": 0})
     )  # a copy of the real state: the real file is untouched
     ledger = Ledger(counter)  # the DEFAULT limit, the constant under test
-    assert MAX_PROVISIONS == 9 and ledger.attempts() == 8 and ledger.remaining() == 1
-    ledger.acquire()  # the one additional provision
-    assert ledger.attempts() == 9 and ledger.remaining() == 0
-    ledger.release()
+    assert MAX_PROVISIONS == 11 and ledger.attempts() == 9 and ledger.remaining() == 2
+    for expected in (10, 11):  # the two additional provisions
+        ledger.acquire()
+        assert ledger.attempts() == expected
+        ledger.release()
+    assert ledger.remaining() == 0
     with pytest.raises(LiveGateError, match="live_attempts_exhausted"):
-        ledger.acquire()  # a tenth is refused, and nothing is counted for it
-    assert ledger.attempts() == 9 and not (tmp_path / "ledger.lock").exists()
+        ledger.acquire()  # a twelfth is refused, and nothing is counted for it
+    assert ledger.attempts() == 11 and not (tmp_path / "ledger.lock").exists()
 
 
-def test_the_gate_accepts_nine_provisions_and_refuses_ten() -> None:
-    assert require({**GOOD, "NEXORO_LIVE_MAX_PROVISIONS": "9"}).max_provisions == 9
+def test_the_gate_accepts_eleven_provisions_and_refuses_twelve() -> None:
+    assert require({**GOOD, "NEXORO_LIVE_MAX_PROVISIONS": "11"}).max_provisions == 11
     with pytest.raises(LiveGateError, match="live_limits_invalid"):
-        require({**GOOD, "NEXORO_LIVE_MAX_PROVISIONS": "10"})
+        require({**GOOD, "NEXORO_LIVE_MAX_PROVISIONS": "12"})
 
 
 # Seen live (2026-11-24): the key variable held a pasted PowerShell command. It was "set", the HTTP layer

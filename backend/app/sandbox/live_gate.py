@@ -47,7 +47,7 @@ RATE_PER_SECOND_USD = (
     2 * 0.000014 + 4 * 0.0000045
 )  # 2 vCPU + 4 GiB at the published per-second rates
 MAX_PROVISIONS = (
-    9  # raised from 8 by the owner (ledger attempts so far: 8): exactly one more provision
+    11  # raised from 9 by the owner (ledger attempts so far: 9): exactly two more provisions
 )
 PLAN_SANDBOXES = 2  # the live validation runs two sandboxes, one after the other
 # NEXORO_LIVE_FIRST_SANDBOX_ONLY=yes runs sandbox 1's checks alone (ONE provision). Unset: the full plan. Any
