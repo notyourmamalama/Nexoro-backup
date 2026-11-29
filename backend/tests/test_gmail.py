@@ -58,6 +58,7 @@ class MockTransport:
         params: Mapping[str, Any] | None = None,
         form: Mapping[str, str] | None = None,
         body: bytes | None = None,
+        timeout: float | None = None,
     ) -> HttpResponse:
         try:
             request = httpx.Request(

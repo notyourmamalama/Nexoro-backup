@@ -60,7 +60,7 @@ from app.core.security.contracts import (
     TenantRole,
 )
 from app.core.security.service_identity import ServicePrincipal
-from app.skills.errors import ConflictError, UpstreamError
+from app.skills.errors import ConflictError, InvalidReferenceError, UpstreamError
 
 logger = logging.getLogger("nexoro.comms")
 
@@ -155,10 +155,21 @@ class ChannelService:
         provider = self._registry.provider(connection.connector_id)
         if provider is None or not isinstance(provider, MailProvider):
             raise ConflictError
+        agent: Agent | None = None
         if agent_id is not None:
-            self._live_agent(principal, agent_id)
+            agent = self._live_agent(principal, agent_id)
         elif can_send:
             raise ConflictError  # a shared channel grants no one anything yet
+        # A provider may declare ONE identity per agent (and its own gate). Then a refused request never
+        # reaches the provider, and an identity this agent already has is returned, not asked for again.
+        single = bool(getattr(provider, "single_identity_per_agent", False))
+        if single:
+            gate = getattr(provider, "allows_provisioning", None)
+            if agent is None or gate is None or not gate(username, agent.name, can_send):
+                raise InvalidReferenceError
+            linked = self._linked_identity(principal, connection, agent.id)
+            if linked is not None:
+                return linked
         raw = f"{principal.tenant.tenant_id}|{connection_id}|{username}"
         try:
             key = self._connections.access_token(principal, connection)
@@ -168,20 +179,68 @@ class ChannelService:
         except (CredentialError, ProviderError) as error:
             logger.warning("channel provisioning failed (%s)", getattr(error, "code", "credential"))
             raise UpstreamError from None
-        channel = self._repo.insert_channel(
-            principal,
-            NewChannel(
-                uuid4(),
-                connection_id,
-                ChannelKind.EMAIL,
-                connection.connector_id,
-                inbox.external_id,
-                inbox.address,
-                shared=agent_id is None,
-            ),
-        )
+        try:
+            channel = self._repo.insert_channel(
+                principal,
+                NewChannel(
+                    uuid4(),
+                    connection_id,
+                    ChannelKind.EMAIL,
+                    connection.connector_id,
+                    inbox.external_id,
+                    inbox.address,
+                    shared=agent_id is None,
+                ),
+            )
+        except ConflictError:
+            if not single or agent_id is None:
+                raise
+            # a concurrent request linked the SAME provider identity first (the same idempotency key
+            # returns the same identity, and the database allows one channel per identity): join it
+            return self._join_linked(principal, connection, inbox.external_id, agent_id)
         if agent_id is not None:
-            self._repo.assign(principal, channel.id, agent_id, can_send)
+            try:
+                self._repo.assign(principal, channel.id, agent_id, can_send)
+            except ConflictError:
+                if not single or agent_id not in self._assigned_agents(principal, channel.id):
+                    raise  # an assignment by the concurrent request that won is not a failure
+        return channel
+
+    def _assigned_agents(self, principal: TenantPrincipal, channel_id: UUID) -> set[UUID]:
+        return {a.agent_id for a in self._repo.list_assignments(principal, channel_id=channel_id)}
+
+    def _linked_identity(
+        self, principal: TenantPrincipal, connection: Connection, agent_id: UUID
+    ) -> Channel | None:
+        """The agent's active DEDICATED channel on THIS connection of this provider, if any. A channel of
+        another agent, another connection or another tenant is never a match."""
+        for assignment in self._repo.list_assignments(principal, agent_id=agent_id):
+            channel = self._repo.get_channel(principal, assignment.channel_id)
+            if (
+                channel is not None
+                and channel.status is ChannelStatus.ACTIVE
+                and not channel.shared
+                and channel.connection_id == connection.id
+                and channel.provider == connection.connector_id
+            ):
+                return channel
+        return None
+
+    def _join_linked(
+        self, principal: TenantPrincipal, connection: Connection, external_id: str, agent_id: UUID
+    ) -> Channel:
+        channel = self._repo.find_by_external(principal, connection.id, external_id)
+        if channel is None or channel.status is not ChannelStatus.ACTIVE or channel.shared:
+            raise ConflictError
+        assigned = self._assigned_agents(principal, channel.id)
+        if assigned and agent_id not in assigned:
+            raise ConflictError  # that identity belongs to another agent
+        if agent_id not in assigned:
+            try:
+                self._repo.assign(principal, channel.id, agent_id, False)
+            except ConflictError:
+                if agent_id not in self._assigned_agents(principal, channel.id):
+                    raise
         return channel
 
     def adopt(
@@ -300,6 +359,56 @@ class ChannelService:
             raise TenantNotFoundError
         return self._repo.list_events(principal, channel_id, min(max(limit, 1), 200))
 
+    # ------------------------------------------------------------------ inbound by pull
+
+    def sync_inbound(
+        self,
+        principal: TenantPrincipal,
+        channel_id: UUID,
+        limit: int = 50,
+    ) -> dict[str, int]:
+        """Pull the channel's mailbox from a provider that offers ``list_inbound`` and store each message
+        once (the provider's message id is the event id, so pulling twice stores nothing new). Owner or
+        member. The stored events then follow the normal inbound path; nothing here acts on content."""
+        self._require_manage(principal)
+        channel = self._repo.get_channel(principal, channel_id)
+        if channel is None:
+            raise TenantNotFoundError  # another tenant's channel looks absent
+        connection = self._connections.get(principal, channel.connection_id)
+        provider = self._registry.provider(channel.provider)
+        pull = getattr(provider, "list_inbound", None)
+        if (
+            channel.status is not ChannelStatus.ACTIVE
+            or connection.status is not ConnectionStatus.ACTIVE
+            or connection.connector_id != channel.provider
+            or pull is None
+        ):
+            raise ConflictError
+        try:
+            key = self._connections.access_token(principal, connection)
+            messages = pull(key, channel.external_id, channel.address, min(max(limit, 1), 50))
+        except (CredentialError, ProviderError) as error:
+            logger.warning("inbound sync failed (%s)", getattr(error, "code", "credential"))
+            raise UpstreamError from None
+        stored = duplicate = 0
+        for message in messages:
+            _, created = self._repo.insert_event(
+                principal,
+                NewChannelEvent(
+                    id=uuid4(),
+                    channel_id=channel.id,
+                    event_id=message.event_id,
+                    message_id=message.message_id,
+                    thread_id=message.thread_id,
+                    sender=message.sender[:MAX_SHORT],
+                    subject=message.subject[:MAX_SHORT],
+                    text=message.text[:MAX_TEXT],
+                    received_at=message.received_at,
+                ),
+            )
+            stored, duplicate = stored + created, duplicate + (not created)
+        return {"stored": stored, "duplicate": duplicate}
+
     # ------------------------------------------------------------------ inbound visibility
 
     def inbound_summary(self, principal: TenantPrincipal) -> dict[str, int]:
@@ -408,7 +517,11 @@ class InboundService:
             raise WebhookRejected
         try:
             secret = self._connections.webhook_secret(principal, connection)
-            verify(secret, headers, body, self._clock())  # authentic and fresh, BEFORE parsing
+            own = getattr(provider, "verify_webhook", None)  # a vendor with its own scheme
+            if own is not None:
+                own(secret, headers, body, self._clock())
+            else:
+                verify(secret, headers, body, self._clock())  # authentic and fresh, BEFORE parsing
             payload = json.loads(body)
         except (CredentialError, WebhookError, ValueError):
             raise WebhookRejected from None

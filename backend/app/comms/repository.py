@@ -12,9 +12,11 @@ from app.comms.models import (
     Channel,
     ChannelEvent,
     ChannelStatus,
+    EventOwner,
     EventStatus,
     NewChannel,
     NewChannelEvent,
+    event_owner,
 )
 from app.core.security.contracts import TenantPrincipal
 from app.skills.errors import ConflictError
@@ -76,11 +78,18 @@ class ChannelRepository(Protocol):
         ...
 
     def claim_pending(
-        self, principal: TenantPrincipal, worker: str, limit: int, lease_seconds: int
+        self,
+        principal: TenantPrincipal,
+        worker: str,
+        limit: int,
+        lease_seconds: int,
+        owner: EventOwner = EventOwner.ROUTER,
+        ignore_backoff: bool = False,
     ) -> list[ChannelEvent]:
-        """Atomically lease up to ``limit`` ELIGIBLE events to ``worker``: ``received`` or ``failed``,
-        past their ``next_attempt_at``, and not held by an unexpired lease. Two workers never get the
-        same event; a crashed worker's events become eligible again when its lease lapses."""
+        """Atomically lease up to ``limit`` ELIGIBLE events of the channels ``owner`` owns to ``worker``:
+        ``received`` or ``failed``, past their ``next_attempt_at`` (unless ``ignore_backoff``: a person
+        asked now), and not held by an unexpired lease. Two workers never get the same event; a crashed
+        worker's events become eligible again when its lease lapses. Another owner's events are never leased."""
         ...
 
     def release_claims(
@@ -332,18 +341,30 @@ class InMemoryChannelRepository:
         return None
 
     def claim_pending(
-        self, principal: TenantPrincipal, worker: str, limit: int, lease_seconds: int
+        self,
+        principal: TenantPrincipal,
+        worker: str,
+        limit: int,
+        lease_seconds: int,
+        owner: EventOwner = EventOwner.ROUTER,
+        ignore_backoff: bool = False,
     ) -> list[ChannelEvent]:
         tenant = principal.tenant.tenant_id
         now = self._clock()
         with self._lock:
+            owned = {
+                c.id
+                for c in self._channels.values()
+                if c.tenant_id == tenant and event_owner(c.provider) is owner
+            }
             eligible = sorted(
                 (
                     (key, e)
                     for key, e in self._events.items()
                     if e.tenant_id == tenant
+                    and e.channel_id in owned
                     and e.status in (EventStatus.RECEIVED, EventStatus.FAILED)
-                    and (e.next_attempt_at is None or e.next_attempt_at <= now)
+                    and (ignore_backoff or e.next_attempt_at is None or e.next_attempt_at <= now)
                     and (e.claim_expires_at is None or e.claim_expires_at <= now)
                 ),
                 key=lambda pair: (pair[1].created_at, str(pair[1].id)),

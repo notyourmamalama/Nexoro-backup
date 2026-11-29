@@ -9,9 +9,15 @@ from fastapi import APIRouter, Depends, Query, Request, status
 
 from app.agents.repository import AgentRepository
 from app.api.client.agents import get_agent_repository
+from app.api.client.connectors import (
+    get_connection_service,
+    get_connector_repository,
+    get_tool_registry,
+)
 from app.api.client.memory import get_memory_repository, get_memory_service
 from app.api.client.skills import get_skill_repository
 from app.api.deps import no_store, parse_tenant_id, require
+from app.connectors.executor import ToolExecutor
 from app.continuity.models import Handover, HandoverOut, HandoverState
 from app.continuity.repository import HandoverRepository
 from app.continuity.service import HandoverService
@@ -21,6 +27,7 @@ from app.knowledge.repository import KnowledgeRepository
 from app.knowledge.retrieval import ContextBuilder
 from app.memory.repository import MemoryRepository
 from app.memory.service import MemoryService
+from app.skills.errors import ConflictError
 from app.skills.repository import SkillRepository
 from app.tasks.models import (
     ApprovalDecision,
@@ -36,6 +43,7 @@ from app.tasks.models import (
     TaskOut,
     TaskStatus,
 )
+from app.tasks.progress import TaskProgress, TaskResult
 from app.tasks.repository import TaskRepository
 from app.tasks.service import TaskService, approval_out, event_out, step_out, task_out
 
@@ -122,8 +130,60 @@ def read_task(task_id: str, principal: Principal, service: Service) -> TaskOut:
     return task_out(service.get(principal, _uuid(task_id)))
 
 
+def get_executor_if_available(request: Request) -> ToolExecutor | None:
+    """The tool executor when connectors, agents and skills are installed, else None (assigning a
+    task must not need them)."""
+    try:
+        repository = get_connector_repository(request)
+        agents = get_agent_repository(request)
+        skills = get_skill_repository(request)
+    except InfrastructureUnavailableError:
+        return None
+    registry = get_tool_registry(request)
+    connections = get_connection_service(repository, registry, agents, request)
+    tasks = getattr(request.app.state, "task_repository", None)
+    return ToolExecutor(repository, registry, connections, agents, skills, tasks)
+
+
 @router.post("/tasks/{task_id}/assign", response_model=TaskOut)
-def assign_task(task_id: str, principal: Principal, service: Service, body: TaskAssign) -> TaskOut:
+def assign_task(
+    task_id: str,
+    principal: Principal,
+    service: Service,
+    body: TaskAssign,
+    request: Request,
+    executor: Annotated[ToolExecutor | None, Depends(get_executor_if_available)],
+) -> TaskOut:
+    task = service.get(principal, _uuid(task_id))
+    intended = task.input.get("intended_agent_id")
+    if intended is not None and intended != str(body.agent_id):
+        # made for one agent, it goes to another only if that agent is assigned to the task's
+        # channel AND has a live grant for its tools. What cannot be checked is refused.
+        inbound = task.input.get("inbound")
+        channel = inbound.get("channel_id") if isinstance(inbound, dict) else None
+        if channel is not None:
+            channels = getattr(request.app.state, "channel_repository", None)
+            try:
+                assigned = (
+                    {
+                        a.agent_id
+                        for a in channels.list_assignments(principal, channel_id=UUID(channel))
+                    }
+                    if channels is not None
+                    else set()
+                )
+            except (ValueError, TypeError):
+                assigned = set()
+            if body.agent_id not in assigned:
+                raise ConflictError
+        if task.tool_scope:
+            usable = (
+                {a.tool_id for a in executor.agent_tools(principal, body.agent_id) if a.available}
+                if executor is not None
+                else set()
+            )
+            if not set(task.tool_scope) <= usable:
+                raise ConflictError
     return task_out(service.assign(principal, _uuid(task_id), body))
 
 
@@ -146,6 +206,16 @@ def delegate_task(
 @router.get("/tasks/{task_id}/steps", response_model=list[StepOut])
 def list_steps(task_id: str, principal: Principal, service: Service) -> list[StepOut]:
     return [step_out(s) for s in service.steps(principal, _uuid(task_id))]
+
+
+@router.get("/tasks/{task_id}/progress", response_model=TaskProgress)
+def task_progress(task_id: str, principal: Principal, service: Service) -> TaskProgress:
+    return service.progress(principal, _uuid(task_id))
+
+
+@router.get("/tasks/{task_id}/result", response_model=TaskResult)
+def task_result(task_id: str, principal: Principal, service: Service) -> TaskResult:
+    return service.result(principal, _uuid(task_id))
 
 
 @router.get("/tasks/{task_id}/events", response_model=list[EventOut])

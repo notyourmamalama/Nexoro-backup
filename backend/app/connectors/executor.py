@@ -32,7 +32,8 @@ import logging
 import re
 import time
 from collections.abc import Callable, Iterable, Mapping
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Literal, Protocol
 from uuid import UUID, uuid4
 
 import jsonschema
@@ -79,6 +80,43 @@ class ResourceDenied(Exception):  # noqa: N818 - a refusal, carried as a fixed c
         self.code = code
 
 
+# Tools whose provider call is journaled when the task is for an inbound email: the attempt is
+# written down BEFORE the provider is asked and its outcome after, so a retry, a crash or a restart
+# can never create a second provider object (a draft) for the same email (``app.comms.drafts``).
+JOURNALED_TOOLS = frozenset({"agentidentity.create_draft"})
+
+
+@dataclass(frozen=True, slots=True)
+class JournalOpening:
+    """``call`` (send ``args``), ``replay`` (return ``output``, no provider call) or ``refuse``."""
+
+    action: Literal["call", "replay", "refuse"]
+    args: dict[str, Any] | None = None
+    output: dict[str, Any] | None = None
+    code: str | None = None
+    claim: Any = None  # the in-process proof the provider boundary demands
+
+
+class ToolJournal(Protocol):
+    def open(
+        self, principal: TenantPrincipal, task: Task, agent_id: UUID, args: dict[str, Any]
+    ) -> JournalOpening: ...
+
+    def done(self, principal: TenantPrincipal, task: Task, output: dict[str, Any]) -> bool: ...
+
+    def failed(
+        self, principal: TenantPrincipal, task: Task, code: str, *, definite: bool
+    ) -> None: ...
+
+
+DRAFT_CLAIM_KEY = "__draft_claim__"  # = ``agentidentity.DRAFT_CLAIM_KEY`` (no import: generic here)
+
+
+def _names_inbound_event(task: Task | None) -> bool:
+    inbound = task.input.get("inbound") if task is not None else None
+    return isinstance(inbound, dict) and "event_id" in inbound
+
+
 # A connector may own resources an agent is authorized for one by one (an agent's own mailbox). Its
 # guard runs after the generic checks and BEFORE any approval or credential: it returns the input
 # with the resolved resource filled in, or raises ``ResourceDenied``.
@@ -122,7 +160,9 @@ class ToolExecutor:
         usage: UsageService | None = None,
         sandboxes: ActiveSandboxes | None = None,
         resource_guards: Mapping[str, ResourceGuard] | None = None,
+        journal: ToolJournal | None = None,
     ) -> None:
+        self._journal = journal
         self._guards = dict(resource_guards or {})
         self._usage = usage
         self.sandboxes = sandboxes
@@ -417,6 +457,32 @@ class ToolExecutor:
             gate = self._approval_gate(principal, request, tool)
             if gate is not None:
                 return record(ExecutionStatus.DENIED, gate[0], skill=pinned, approval_id=gate[1])
+        journaled = tool.id in JOURNALED_TOOLS
+        claim: Any = None
+        if journaled:
+            if self._journal is None:  # no ledger: a draft could be duplicated
+                return record(ExecutionStatus.DENIED, "journal_unavailable", skill=pinned)
+            if task is None or not _names_inbound_event(task):  # a draft answers ONE inbound email
+                return record(ExecutionStatus.DENIED, "draft_requires_inbound_event", skill=pinned)
+            opening = self._journal.open(principal, task, agent.id, dict(request.input))
+            if opening.action == "refuse":
+                return record(
+                    ExecutionStatus.DENIED, opening.code or "journal_refused", skill=pinned
+                )
+            if opening.action == "replay" and opening.output is not None:
+                return record(ExecutionStatus.SUCCEEDED, skill=pinned, output=opening.output)
+            request = request.model_copy(update={"input": opening.args or {}})
+            claim = opening.claim
+
+        def close(code: str, *, definite: bool) -> None:
+            if journaled and self._journal is not None and task is not None:
+                try:
+                    self._journal.failed(principal, task, code, definite=definite)
+                except (
+                    Exception
+                ):  # the row stays ``creating``: refused later, never retried blindly
+                    logger.warning("draft journal could not record a failure (details withheld)")
+
         try:
             if isinstance(provider, EnvironmentProvider):
                 if context is None:
@@ -424,15 +490,33 @@ class ToolExecutor:
                 output = provider.execute_in_environment(context, tool.id, request.input)
             else:
                 token = self._connections.access_token(principal, connection)
-                output = provider.execute(tool.id, request.input, token)
+                call_input = (
+                    {**request.input, DRAFT_CLAIM_KEY: claim} if journaled else request.input
+                )  # the claim rides outside the recorded input (and is never sent)
+                output = provider.execute(tool.id, call_input, token)
         except CredentialError:
+            close("credential_unavailable", definite=True)  # no request was ever sent
             return record(ExecutionStatus.FAILED, "credential_unavailable", skill=pinned)
         except ProviderError as error:
+            sure = getattr(provider, "failure_is_definite", None)
+            close(error.code, definite=bool(sure(error)) if sure is not None else False)
             return record(ExecutionStatus.FAILED, error.code, skill=pinned)
         except Exception:  # a provider bug must not leak: record a fixed code and move on
+            close("provider_error", definite=False)  # whether the provider acted is unknown
             return record(ExecutionStatus.FAILED, "provider_error", skill=pinned)
         if not _valid(tool.output_schema, output):
+            close("invalid_output", definite=False)  # an answer we cannot read: it may exist
             return record(ExecutionStatus.FAILED, "invalid_output", skill=pinned)  # data withheld
+        if journaled and self._journal is not None and task is not None:
+            try:
+                stored = self._journal.done(principal, task, output)
+            except Exception:
+                stored = False
+            if not stored:  # the draft exists but its id is not stored: never report success
+                logger.warning("draft journal could not record the result (details withheld)")
+                return record(
+                    ExecutionStatus.FAILED, "draft_record_failed", skill=pinned
+                )  # row stays uncertain
         return record(ExecutionStatus.SUCCEEDED, skill=pinned, output=output)
 
     # ------------------------------------------------------------------ approvals (PIB-5)

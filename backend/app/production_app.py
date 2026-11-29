@@ -32,6 +32,7 @@ from sqlalchemy.engine import Engine
 
 from app.agents.postgres import PostgresAgentRepository
 from app.api.deps import get_token_verifier
+from app.comms.postgres import PostgresChannelRepository
 from app.connectors.postgres import PostgresConnectorRepository
 from app.continuity.postgres import PostgresHandoverRepository
 from app.core.config import Settings
@@ -54,6 +55,8 @@ from app.execution.runtime import (
     database_check,
     model_keys_check,
 )
+from app.files.postgres import PostgresFileRepository
+from app.files.wiring import settings_from_environ, storage_from_environ
 from app.knowledge.postgres import PostgresKnowledgeRepository
 from app.llm.config import ModelConfigError, load_model_settings
 from app.memory.postgres import PostgresRepository as PostgresMemoryRepository
@@ -125,6 +128,10 @@ def build_api(environ: Mapping[str, str], engine: Engine, settings: Settings) ->
         handovers=PostgresHandoverRepository(engine, signer),
         usage=PostgresUsageRepository(engine, signer),
         sandbox=PostgresSandboxRepository(engine, signer),
+        files=PostgresFileRepository(engine, signer),
+        channels=PostgresChannelRepository(engine, signer),
+        file_storage=storage_from_environ(environ),
+        file_settings=settings_from_environ(environ),
         readiness=checks,
         tier_aliases=models.tier_aliases if models is not None else None,
     )

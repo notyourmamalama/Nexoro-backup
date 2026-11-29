@@ -27,6 +27,8 @@ from pydantic import (
     model_validator,
 )
 
+from app.files.models import FileOut
+
 SUBJECT_PATTERN = r"^[A-Za-z0-9._:@-]{1,128}$"
 MAX_METADATA_BYTES = 4_000
 MAX_CONTENT = 4_000
@@ -259,6 +261,7 @@ class Message(_Strict):
 
 
 class MessageOut(_Strict):
+    attachments: list[FileOut] = []
     id: UUID
     conversation_id: UUID
     seq: int
@@ -278,6 +281,7 @@ class MessageSource(_Strict):
 
 
 class TurnCreate(_Strict):
+    attachment_ids: Annotated[list[UUID], Field(max_length=10)] = []
     content: Annotated[str, StringConstraints(min_length=1, max_length=MAX_MESSAGE)]
     role: Literal["customer", "staff"] = "staff"
     idempotency_key: IdempotencyKey | None = None

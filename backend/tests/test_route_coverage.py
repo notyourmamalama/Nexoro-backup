@@ -64,6 +64,9 @@ MEMORY_PATHS = {
         "/conversations/{conversation_id}",
         "/conversations/{conversation_id}/messages",
         "/conversations/{conversation_id}/summary",
+        "/conversations/{conversation_id}/files",
+        "/files/{file_id}",
+        "/files/{file_id}/content",
         "/context",
     )
 }
@@ -76,6 +79,8 @@ TASK_PATHS = {
         "/tasks/{task_id}/cancel",
         "/tasks/{task_id}/delegate",
         "/tasks/{task_id}/steps",
+        "/tasks/{task_id}/progress",
+        "/tasks/{task_id}/result",
         "/tasks/{task_id}/events",
         "/tasks/{task_id}/context",
         "/approvals",
@@ -138,6 +143,7 @@ CHANNEL_PATHS = {
         "/channels/{channel_id}/assignments",
         "/channels/{channel_id}/assignments/{agent_id}",
         "/channels/{channel_id}/events",
+        "/channels/{channel_id}/sync",
         "/agents/{agent_id}/identity",
         "/replies",
         "/replies/{reply_id}",

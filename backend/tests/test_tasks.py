@@ -951,6 +951,8 @@ ROUTES = [
     ("POST", "/tasks/{id}/cancel", None),
     ("POST", "/tasks/{id}/delegate", {"title": "t", "agent_id": "{agent}"}),
     ("GET", "/tasks/{id}/steps", None),
+    ("GET", "/tasks/{id}/progress", None),
+    ("GET", "/tasks/{id}/result", None),
     ("GET", "/tasks/{id}/events", None),
     ("GET", "/tasks/{id}/context", None),
 ]

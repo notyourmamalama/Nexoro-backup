@@ -14,9 +14,11 @@ from sqlalchemy.engine import Connection as SqlConnection
 from sqlalchemy.engine import Engine
 
 from app.comms.models import (
+    PLANNER_PROVIDERS,
     Assignment,
     Channel,
     ChannelEvent,
+    EventOwner,
     EventStatus,
     NewChannel,
     NewChannelEvent,
@@ -112,7 +114,8 @@ _CLAIM = (
     "WHERE tenant_id = %s AND id IN ("
     "SELECT id FROM nexoro.channel_events WHERE tenant_id = %s "
     "AND status IN ('received', 'failed') "
-    "AND (next_attempt_at IS NULL OR next_attempt_at <= pg_catalog.now()) "
+    "AND (channel_id IN (SELECT id FROM nexoro.channels WHERE tenant_id = %s AND provider = ANY(%s))) = %s "
+    "AND (%s::boolean OR next_attempt_at IS NULL OR next_attempt_at <= pg_catalog.now()) "
     "AND (claim_expires_at IS NULL OR claim_expires_at <= pg_catalog.now()) "
     "ORDER BY created_at, id LIMIT %s FOR UPDATE SKIP LOCKED) "
     f"RETURNING {EVENT}"
@@ -347,12 +350,33 @@ class PostgresChannelRepository:
         return marked
 
     def claim_pending(
-        self, principal: TenantPrincipal, worker: str, limit: int, lease_seconds: int
+        self,
+        principal: TenantPrincipal,
+        worker: str,
+        limit: int,
+        lease_seconds: int,
+        owner: EventOwner = EventOwner.ROUTER,
+        ignore_backoff: bool = False,
     ) -> list[ChannelEvent]:
         tenant = principal.tenant.tenant_id
+        planner = sorted(PLANNER_PROVIDERS)
 
         def work(c: SqlConnection) -> list[ChannelEvent]:
-            rows = _rows(c, _CLAIM, (worker, lease_seconds, tenant, tenant, limit))
+            rows = _rows(
+                c,
+                _CLAIM,
+                (
+                    worker,
+                    lease_seconds,
+                    tenant,
+                    tenant,
+                    tenant,
+                    planner,
+                    owner is EventOwner.PLANNER,
+                    ignore_backoff,
+                    limit,
+                ),
+            )
             events = [_build(ChannelEvent, _EVENT_COLUMNS, r, tenant) for r in rows]
             return sorted(events, key=lambda e: (e.created_at, str(e.id)))
 

@@ -56,6 +56,7 @@ from app.agents import coordinator_sql as coordinator_sql
 from app.agents import sql as agents_sql
 from app.agents import tier_sql as tier_sql
 from app.agents import version_sql as version_sql
+from app.comms import draft_sql as draft_sql
 from app.comms import inbound_sql as inbound_sql
 from app.comms import reply_sql as reply_sql
 from app.comms import sql as comms_sql
@@ -94,6 +95,7 @@ from app.db.settings import (
     database_settings_from_mapping,
 )
 from app.evaluation import sql as evaluation_sql
+from app.files import sql as files_sql
 from app.knowledge import sql as knowledge_sql
 from app.memory import conversation_sql as conversation_sql
 from app.memory import sql as memory_sql
@@ -189,6 +191,8 @@ REVISIONS: tuple[Revision, ...] = (
     Revision(
         platform_sql.REVISION, platform_sql.upgrade_statements, platform_sql.downgrade_statements
     ),
+    Revision(files_sql.REVISION, files_sql.upgrade_statements, files_sql.downgrade_statements),
+    Revision(draft_sql.REVISION, draft_sql.upgrade_statements, draft_sql.downgrade_statements),
 )
 BASE = "base"  # no revision applied
 HEAD = REVISIONS[-1].id

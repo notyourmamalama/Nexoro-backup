@@ -152,8 +152,12 @@ class MemoryRepository(Protocol):
         data: MessageCreate,
         source: MessageSource | None = None,
         fence: ClaimFence | None = None,
+        attach: Callable[[Any, Message, bool], None] | None = None,
     ) -> tuple[Message, bool] | None:
-        """Store the message and its ``message.added`` event in ONE transaction. With an
+        """Store the message and its ``message.added`` event in ONE transaction. ``attach``, when
+        given, runs inside that same transaction with the message and whether it is new (the
+        PostgreSQL repository passes its connection); whatever it raises rolls the message back, so
+        it is never stored. With an
         idempotency key already used in the conversation: the stored message and ``False``, nothing
         written (``ConflictError`` if its role or content differ, for a client-supplied key; a
         replayed REPLY, which carries a task, is returned as it was stored). With a ``fence`` the
@@ -541,7 +545,10 @@ class InMemoryRepository:
         data: MessageCreate,
         source: MessageSource | None = None,
         fence: ClaimFence | None = None,
+        attach: Callable[[Any, Message, bool], None] | None = None,
     ) -> tuple[Message, bool] | None:
+        if attach is not None:
+            raise NotImplementedError("attachments need the PostgreSQL repository")
         with self._lock:
             self._hold(principal, fence)
             return self._add_message(principal, conversation_id, data, source)

@@ -41,6 +41,23 @@ class EventStatus(StrEnum):
     DEAD = "dead"
 
 
+class EventOwner(StrEnum):
+    """The ONE pipeline that turns a channel's inbound events into tasks. ``router`` is the original
+    worker/webhook routing (agent task that proposes a reply); ``planner`` is the draft workflow
+    (a pending, unassigned email-draft task). A channel's owner follows from its provider, which is
+    fixed when the channel is created, so no channel can ever have two owners."""
+
+    ROUTER = "router"
+    PLANNER = "planner"
+
+
+PLANNER_PROVIDERS = frozenset({"agentidentity"})  # the connector ids owned by the draft planner
+
+
+def event_owner(provider: str) -> EventOwner:
+    return EventOwner.PLANNER if provider in PLANNER_PROVIDERS else EventOwner.ROUTER
+
+
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 

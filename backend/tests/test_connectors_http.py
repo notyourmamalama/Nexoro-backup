@@ -1,6 +1,10 @@
 """The standard-library HTTP transport (offline: the opener is replaced, nothing is sent)."""
 
+import errno
+import http.client
 import io
+import socket
+import ssl
 import urllib.error
 import urllib.request
 from email.message import Message
@@ -8,7 +12,13 @@ from typing import Any
 
 import pytest
 
-from app.connectors.http import MAX_RESPONSE_BYTES, TIMEOUT_SECONDS, UrllibTransport, _NoRedirect
+from app.connectors.http import (
+    MAX_RESPONSE_BYTES,
+    MAX_TIMEOUT_SECONDS,
+    TIMEOUT_SECONDS,
+    UrllibTransport,
+    _NoRedirect,
+)
 from app.connectors.provider import ProviderError
 
 
@@ -117,3 +127,55 @@ def test_redirects_are_never_followed_so_a_token_cannot_leave_for_another_host()
     assert refused is None
     real = UrllibTransport()
     assert any(isinstance(h, _NoRedirect) for h in real._opener.handlers)  # type: ignore[attr-defined]
+
+
+# ------------------------------------------------ per-call timeout and failure classification
+
+
+def test_the_default_timeout_is_ten_seconds_and_longer_asks_stay_bounded() -> None:
+    assert TIMEOUT_SECONDS == 10.0
+    t, opener = transport(FakeResponse(200, b"{}"))
+    t.request("GET", "https://api.example.test/a")
+    t.request("POST", "https://api.example.test/b", timeout=30.0)
+    t.request("GET", "https://api.example.test/c", timeout=0.01)  # never below one second
+    t.request("GET", "https://api.example.test/d", timeout=3600.0)  # never unbounded
+    assert [timeout for _, timeout in opener.sent] == [10.0, 30.0, 1.0, MAX_TIMEOUT_SECONDS]
+
+
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [
+        (TimeoutError("secret"), "timeout"),
+        (urllib.error.URLError(TimeoutError("secret")), "timeout"),
+        (urllib.error.URLError(socket.gaierror(-2, "secret host")), "dns"),
+        (urllib.error.URLError(ssl.SSLError("secret")), "tls"),
+        (urllib.error.URLError(ssl.SSLCertVerificationError("secret")), "tls"),
+        (ConnectionResetError("secret"), "reset"),
+        (urllib.error.URLError(ConnectionResetError("secret")), "reset"),
+        (http.client.RemoteDisconnected("secret"), "reset"),
+        (ConnectionAbortedError("secret"), "reset"),
+        (ConnectionRefusedError("secret"), "unreachable"),
+        (OSError(errno.ENETUNREACH, "secret"), "unreachable"),
+        (urllib.error.URLError(OSError(errno.EHOSTUNREACH, "secret")), "unreachable"),
+        (http.client.IncompleteRead(b"secret"), "protocol"),
+        (OSError("secret"), "network"),
+        (urllib.error.URLError("secret host"), "network"),
+    ],
+)
+def test_a_failure_before_any_answer_gets_a_fixed_classification_and_no_text(
+    failure: Exception, reason: str
+) -> None:
+    t, _ = transport(failure)
+    with pytest.raises(ProviderError) as raised:
+        t.request("GET", "https://api.example.test/x")
+    assert raised.value.code == "provider_unavailable"  # the code every caller already handles
+    assert raised.value.reason == reason
+    assert "secret" not in repr(raised.value) and "secret" not in str(raised.value)
+
+
+def test_a_non_https_url_is_refused_with_its_own_reason() -> None:
+    t, opener = transport(FakeResponse(200, b"{}"))
+    with pytest.raises(ProviderError) as raised:
+        t.request("GET", "http://api.example.test/x")
+    assert (raised.value.code, raised.value.reason) == ("provider_unavailable", "scheme")
+    assert opener.sent == []

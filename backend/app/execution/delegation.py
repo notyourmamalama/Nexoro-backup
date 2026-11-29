@@ -63,6 +63,8 @@ class DelegateRequest(BaseModel):
     ) = None
     effort: Literal["simple", "standard"] | None = None  # simple: a cheaper tier may do it
     retry_of: UUID | None = None  # the failed worker (its ref) this delegation redoes
+    # document pages to hand over: {"attachment_id", "pages"}; checked against the task's own files
+    attachments: list[dict[str, Any]] | None = Field(default=None, max_length=5)
 
 
 class PlanSubtask(BaseModel):
@@ -160,6 +162,9 @@ HINTS = {
     "invalid_request": "check the argument names and types against the tool's schema",
     "unknown_retry_target": "retry_of must be the ref of failed work you may still retry",
     "stronger_tier": "that specialist is stronger than you may use",
+    "unknown_attachment": "use only attachment ids shown in the uploaded documents",
+    "unknown_page": "use only page numbers shown in the uploaded documents",
+    "invalid_attachments": "attachments must be a list of {attachment_id, pages}",
     "token_budget_exhausted": "the token budget is used up: answer with what you have",
 }
 
@@ -236,6 +241,19 @@ DELEGATE_SPEC = ToolSpec(
             "retry_of": {
                 "type": "string",
                 "description": "the ref of a failed worker from the results, when this redoes its work",
+            },
+            "attachments": {
+                "type": "array",
+                "maxItems": 5,
+                "description": "uploaded document pages the specialist needs (only what is relevant)",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "attachment_id": {"type": "string"},
+                        "pages": {"type": "array", "items": {"type": "integer"}},
+                    },
+                    "required": ["attachment_id"],
+                },
             },
         },
         "required": ["agent_id", "title", "instructions"],

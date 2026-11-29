@@ -36,7 +36,7 @@ from app.api.client.tasks import get_task_repository, get_task_service
 from app.api.deps import no_store, parse_tenant_id, require
 from app.comms import pubsub
 from app.comms.gmail_sync import GmailSync, SyncFailed
-from app.comms.inbound import InboundRouter
+from app.comms.inbound import DraftPlanner, InboundRouter
 from app.comms.models import Assignment, Channel, ChannelEvent, EventStatus
 from app.comms.replies import ReplyProposal, ReplyRepository, ReplyService, ReplyStatus
 from app.comms.repository import ChannelRepository
@@ -84,8 +84,20 @@ def get_channel_service(
     return ChannelService(repository, connections, registry, agents)
 
 
+def get_draft_planner(
+    repository: Annotated[ChannelRepository, Depends(get_channel_repository)],
+    agents: Annotated[AgentRepository, Depends(get_agent_repository)],
+    tasks: Annotated[TaskService, Depends(get_task_service)],
+    executor: Annotated[ToolExecutor, Depends(get_tool_executor)],
+    request: Request,
+) -> DraftPlanner:
+    aliases = getattr(request.app.state, "tier_aliases", None) or {}
+    return DraftPlanner(repository, agents, tasks, executor, aliases)
+
+
 Connections = Annotated[ConnectionService, Depends(get_connection_service)]
 Channels = Annotated[ChannelService, Depends(get_channel_service)]
+Drafts = Annotated[DraftPlanner, Depends(get_draft_planner)]
 
 
 class ApiKeyConnect(BaseModel):
@@ -183,6 +195,27 @@ def provision_channel(principal: Principal, service: Channels, body: ChannelCrea
         agent_id=body.agent_id,
         can_send=body.can_send,
     )
+
+
+@router.post("/channels/{channel_id}/sync")
+def sync_channel(
+    channel_id: str, principal: Principal, service: Channels, drafts: Drafts
+) -> dict[str, int]:
+    """Check the mailbox now: stores new inbound messages once each (a provider that supports pulling),
+    then runs one planner pass: every event of an Agent Identity channel that is new OR blocked earlier
+    gets its ONE pending, unassigned draft task when an agent can be named safely (``blocked`` events keep
+    a fixed reason and are retried, bounded). Nothing is assigned, run or sent."""
+    result = service.sync_inbound(principal, parse_tenant_id(channel_id))
+    swept = drafts.sweep(principal)
+    for reason, count in (("blocked", swept.blocked), ("dead", swept.dead)):
+        if count:
+            logger.info("draft planning: %d event(s) %s", count, reason)
+    return {
+        **result,
+        "draft_tasks": swept.routed,
+        "draft_blocked": swept.blocked,
+        "draft_dead": swept.dead,
+    }
 
 
 class GmailAdopt(BaseModel):

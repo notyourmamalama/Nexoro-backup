@@ -1,3 +1,4 @@
+# ruff: noqa: E501 - long lines are prose and SQL text
 """Conversational turns: a message in a conversation that has an agent becomes a task whose model
 step answers it, and the answer is stored back as an ``agent`` message exactly once.
 
@@ -18,6 +19,8 @@ from uuid import UUID
 from pydantic import ValidationError
 
 from app.core.security.contracts import TenantNotFoundError, TenantPrincipal
+from app.files.models import FileOut, file_out
+from app.files.service import FileService
 from app.memory.models import (
     MAX_MESSAGE,
     ConversationEvent,
@@ -38,9 +41,15 @@ MAX_PROMPT = 20_000  # ModelStepSpec.prompt
 
 
 class TurnService:
-    def __init__(self, memory: MemoryService, tasks: TaskService | None = None) -> None:
+    def __init__(
+        self,
+        memory: MemoryService,
+        tasks: TaskService | None = None,
+        files: FileService | None = None,
+    ) -> None:
         self._memory = memory
         self._tasks = tasks
+        self._files = files
 
     # ------------------------------------------------------------------ the request side
 
@@ -52,6 +61,16 @@ class TurnService:
         tier_aliases: Mapping[str, str] | None,
     ) -> TurnOut:
         conversation = self._memory.get_conversation(principal, conversation_id)  # manage + 404
+        key = data.idempotency_key
+        if data.attachment_ids and self._files is None:
+            raise ConflictError  # attachments cannot be accepted without the file service
+        # The attachments are bound by the message store INSIDE the transaction that stores the message,
+        # so the message and its files commit together or not at all (a conflict leaves nothing behind).
+        attach = (
+            self._files.attacher(principal, conversation_id, data.attachment_ids, key)
+            if self._files is not None
+            else None
+        )
         message, created = self._memory.add_message_ex(
             principal,
             conversation_id,
@@ -60,7 +79,11 @@ class TurnService:
                 content=data.content,
                 idempotency_key=data.idempotency_key,
             ),
+            attach=attach,
         )
+        attached: list[FileOut] = []
+        if data.attachment_ids and self._files is not None:
+            attached = [file_out(r) for r in self._files.records(principal, data.attachment_ids)]
         task_id: UUID | None = None
         task: Task | None = None
         if not created and self._tasks is not None:  # the task of the first request, as it was made
@@ -77,6 +100,7 @@ class TurnService:
                     message.id,
                     message.content,
                     alias,
+                    list(data.attachment_ids),
                 ),
             )
         if task is not None:
@@ -88,7 +112,8 @@ class TurnService:
                 message_id=message.id,
                 task_id=task.id,
             )
-        return TurnOut(message=message_out(message), task_id=task_id, replayed=not created)
+        out = message_out(message).model_copy(update={"attachments": attached})
+        return TurnOut(message=out, task_id=task_id, replayed=not created)
 
     def _alias(
         self, principal: TenantPrincipal, agent_id: UUID | None, aliases: Mapping[str, str] | None
@@ -125,6 +150,8 @@ class TurnService:
                 MessageSource(task_id=task.id, step_id=step_id),
                 fence,
             )
+            if self._files is not None:  # a report this task generated belongs to its reply
+                self._files.attach_generated(principal, task.id, message.id)
             # exactly once whether the message is new or an earlier call stopped before its event
             self._event(
                 principal,
@@ -193,6 +220,7 @@ def _reply_task(
     message_id: UUID,
     content: str,
     alias: str,
+    attachments: list[UUID] | None = None,
 ) -> TaskCreate:
     """The task that answers one message. Its request must be identical on every replay, so the
     prompt is cut deterministically when the encoded step would exceed the payload limit."""
@@ -202,6 +230,9 @@ def _reply_task(
         try:
             return TaskCreate(
                 title=title,
+                input={"documents": {"files": [str(i) for i in attachments]}}
+                if attachments
+                else {},
                 agent_id=agent_id,
                 conversation_id=conversation_id,
                 subject_ref=subject_ref,

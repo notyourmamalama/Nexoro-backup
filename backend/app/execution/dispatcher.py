@@ -101,6 +101,7 @@ class Dispatcher:
         max_runs_per_tenant: int = DEFAULT_MAX_RUNS,
         backoff_seconds: float = DEFAULT_BACKOFF_SECONDS,
         clock: Callable[[], float] = time.monotonic,
+        files: Callable[[TenantPrincipal], int] | None = None,
     ) -> None:
         if not worker or max_runs_per_tenant < 1:
             raise ValueError("a worker name and at least one run per tenant are required")
@@ -113,6 +114,7 @@ class Dispatcher:
         self._backoff = backoff_seconds
         self._clock = clock
         self._resting: dict[UUID, float] = {}  # tenant -> not before
+        self._files = files  # extracts the text of uploaded files for one tenant; returns how many
 
     # ------------------------------------------------------------------ one pass
 
@@ -153,6 +155,7 @@ class Dispatcher:
             if isinstance(principal, str):
                 return self._rest(tenant, "skipped", principal)
             self._sweep(principal)
+            processed = self._files(principal) if self._files is not None else 0
             reports: list[RunReport] = []
             for _ in range(self._max_runs):
                 if should_stop():
@@ -161,7 +164,7 @@ class Dispatcher:
                 if report.outcome == "idle":
                     break
                 reports.append(report)
-            return TenantResult(tenant, "ran" if reports else "idle", reports=reports)
+            return TenantResult(tenant, "ran" if reports or processed else "idle", reports=reports)
         except InfrastructureUnavailableError as error:  # context rejected, database down...
             return self._rest(tenant, "backoff", error.reason.value)
         except PermissionDeniedError:

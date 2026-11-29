@@ -17,6 +17,8 @@ dependencies = [
     "psycopg[binary]>=3.3.8",
     "pydantic-settings>=2.16.2",
     "pyjwt[crypto]==2.15.1",
+    "pypdfium2>=5,<6",
+    "reportlab>=4",
     "sqlalchemy>=2.1.8,<2.2",
     "uvicorn>=0.54.0",
 ]
@@ -58,6 +60,11 @@ ignore_missing_imports = true
 [[tool.mypy.overrides]]
 # jsonschema ships no type information; it is only called by app/skills/contracts.py.
 module = ["jsonschema", "jsonschema.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# reportlab and pypdfium2 ship no type information; both are used only in app/files/.
+module = ["reportlab", "reportlab.*", "pypdfium2", "pypdfium2.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

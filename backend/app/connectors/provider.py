@@ -13,9 +13,12 @@ class ProviderError(Exception):
     """A provider call failed. Carries only a fixed ``code``: never a response body, a token or
     a message from the provider, so nothing sensitive can reach a log or an API response."""
 
-    def __init__(self, code: str) -> None:
+    def __init__(self, code: str, reason: str | None = None) -> None:
         super().__init__(code)
         self.code = code
+        # a fixed word for HOW a call failed before any answer (``timeout``, ``dns``, ...): set only
+        # by the HTTP transport, never derived from provider text, and never part of the message
+        self.reason = reason
 
 
 @dataclass(frozen=True, slots=True)

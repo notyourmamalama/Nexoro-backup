@@ -7,7 +7,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 
-from app.api.client.memory import get_memory_service
+from app.api.client.memory import OptionalFiles, get_memory_service
 from app.api.client.tasks import get_task_service
 from app.api.deps import no_store, parse_tenant_id, require
 from app.core.security.contracts import Permission, TenantPrincipal
@@ -30,8 +30,9 @@ EventLimit = Annotated[int, Query(ge=1, le=500)]
 def get_turn_service(
     memory: Annotated[MemoryService, Depends(get_memory_service)],
     tasks: Annotated[TaskService, Depends(get_task_service)],
+    files: OptionalFiles,
 ) -> TurnService:
-    return TurnService(memory, tasks)
+    return TurnService(memory, tasks, files)
 
 
 Service = Annotated[TurnService, Depends(get_turn_service)]

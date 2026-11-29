@@ -6,6 +6,7 @@ from app.api.client import (
     agents,
     channels,
     connectors,
+    files,
     knowledge,
     memory,
     monitoring,
@@ -30,3 +31,4 @@ router.include_router(knowledge.router)
 router.include_router(usage.router)
 router.include_router(sandbox.router)
 router.include_router(turns.router)
+router.include_router(files.router)

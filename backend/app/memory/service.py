@@ -316,13 +316,15 @@ class MemoryService:
         data: MessageCreate,
         source: MessageSource | None = None,
         fence: ClaimFence | None = None,
+        attach: Callable[[Any, Message, bool], None] | None = None,
     ) -> tuple[Message, bool]:
-        """The message and whether it was created (False: an idempotent replay)."""
+        """The message and whether it was created (False: an idempotent replay). ``attach`` runs in
+        the same transaction that stores the message (see ``MemoryRepository.add_message_ex``)."""
         self._require_manage(principal)
         self._require_agent(principal, data.agent_id)
         if data.agent_id is not None and data.role.value != "agent":
             raise InvalidReferenceError  # only an agent's message names an agent
-        stored = self._repo.add_message_ex(principal, conversation_id, data, source, fence)
+        stored = self._repo.add_message_ex(principal, conversation_id, data, source, fence, attach)
         if stored is None:
             raise TenantNotFoundError
         return stored

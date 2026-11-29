@@ -386,3 +386,75 @@ def test_completion_is_derived_from_the_real_execution_result_a_failed_specialis
     finally:
         lead_rt.close()
         spec_rt.close()
+
+
+def test_the_client_sees_progress_and_the_persisted_final_answer_of_a_delegated_task_only_for_its_own_tenant(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core.security.contracts import PermissionDeniedError, TenantNotFoundError
+
+    team = Team(stack)
+    brain = TenantBrain()
+    brain.plan = True
+    lead_rt, spec_rt = runtimes(stack, monkeypatch, brain, team)
+    try:
+        lead = team.submit(team.a_owner, "Plan a launch carousel")
+        other_lead = team.submit(team.b_owner, "Plan a launch carousel")
+        owner, outsider = principal_of(team.a_owner), principal_of(team.b_owner)
+        viewer = principal_of(stack.member(team.a_svc.tenant, role="viewer"))
+        service = stack.tasks
+        lead_worker, specialist_worker = (
+            Worker(lead_rt.dispatcher, 0.1),
+            Worker(spec_rt.dispatcher, 0.1),
+        )
+
+        assert service.progress(owner, lead).phase == "queued"
+        assert service.result(owner, lead).state == "pending"
+
+        assert lead_worker.run_once() is True  # the Lead delegated; the specialist has not run
+        working = service.progress(owner, lead)
+        assert (working.phase, working.mode, working.agent_name) == (
+            "working",
+            "delegated",
+            "Lead Agent",
+        )
+        assert [(c.agent_name, c.status.value) for c in working.children] == [
+            ("Social Media Agent", "queued")
+        ]
+        assert service.result(owner, lead).state == "pending"
+
+        assert (
+            specialist_worker.run_once() is True
+        )  # the specialist finished; the Lead has not consolidated
+        assert service.progress(owner, lead).phase == "consolidating"
+        assert service.result(owner, lead).answer is None
+
+        assert lead_worker.run_once() is True  # the consolidation ran
+        done = service.progress(owner, lead)
+        assert (done.phase, done.consolidation_status) == ("completed", "completed")
+        result = service.result(owner, lead)
+        assert (result.state, result.mode, result.complete, result.coverage) == (
+            "completed",
+            "delegated",
+            True,
+            result.coverage,
+        )
+        assert result.answer is not None and result.answer.startswith("CONSOLIDATED")
+        assert f"{RESULT} [{team.a_svc.tenant}]" in result.answer
+        assert [(c.agent_name, c.status.value, c.text) for c in result.children] == [
+            ("Social Media Agent", "completed", f"{RESULT} [{team.a_svc.tenant}]")
+        ]
+        assert str(team.b_svc.tenant) not in result.model_dump_json()
+
+        # another tenant's task is the same answer as a missing one; a viewer may not read tasks at all
+        for read in (service.progress, service.result):
+            with pytest.raises(TenantNotFoundError):
+                read(outsider, lead)
+            with pytest.raises(PermissionDeniedError):
+                read(viewer, lead)
+        assert (
+            service.progress(outsider, other_lead).phase == "completed"
+        )  # its own task, its own tenant
+    finally:
+        lead_rt.close()
+        spec_rt.close()

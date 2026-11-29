@@ -202,3 +202,38 @@ def test_a_missing_model_retries_on_a_database_schedule_and_recovers(stack: Stac
         None,
         None,
     )
+
+
+def test_the_database_leases_each_channels_events_to_its_owner_only(stack: Stack) -> None:
+    from datetime import UTC, datetime
+    from uuid import uuid4
+
+    from app.comms.models import ChannelKind, EventOwner, NewChannel, NewChannelEvent
+
+    w = World(stack)
+    router_event = w.event("mail-1")  # an agentmail channel: owned by the router
+    ai = w.repo.insert_channel(
+        w.po,
+        NewChannel(
+            uuid4(), w.connection, ChannelKind.EMAIL, "agentidentity", "idn-1", "r@x.dev", False
+        ),
+    )
+    stored, _ = w.repo.insert_event(
+        w.service.principal,
+        NewChannelEvent(
+            uuid4(), ai.id, "ai-1", "m1", "t1", "j@x.co", "Hi", "text", datetime.now(UTC)
+        ),
+    )
+    mine = w.repo.claim_pending(w.po, "planner", 10, 300, owner=EventOwner.PLANNER)
+    assert [e.id for e in mine] == [stored.id]  # the planner never gets the router's event
+    theirs = w.repo.claim_pending(w.po, "router", 10, 300)
+    assert [e.id for e in theirs] == [router_event]  # and the router never gets the planner's
+    # a blocked event waits out its backoff for a scheduled pass, but a person asking now does not wait
+    w.repo.release_claims(w.po, "planner", [stored.id])
+    w.repo.mark_event(
+        w.po, stored.id, status=EventStatus.FAILED, task_id=None, error_code="tool_unavailable",
+        allowed_from=frozenset({EventStatus.RECEIVED}), retry_in_seconds=3600,
+    )  # fmt: skip
+    assert w.repo.claim_pending(w.po, "p", 10, 300, owner=EventOwner.PLANNER) == []
+    [now] = w.repo.claim_pending(w.po, "p", 10, 300, owner=EventOwner.PLANNER, ignore_backoff=True)
+    assert now.id == stored.id and now.error_code == "tool_unavailable" and now.attempts == 1

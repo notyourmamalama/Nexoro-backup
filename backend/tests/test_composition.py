@@ -166,7 +166,10 @@ def test_the_test_app_installs_the_connector_repository_and_no_cipher_without_a_
     assert app.state.connector_repository._engine is app.state.directories.users._engine
     assert app.state.credential_cipher is None  # no credential key configured: fail closed
     providers = {p.spec.id: p for p in app.state.tool_registry.providers()}
-    assert set(providers) == {"gmail", "agentmail"} and providers["gmail"].configured is False
+    assert (
+        set(providers) == {"gmail", "agentmail", "agentidentity"}
+        and providers["gmail"].configured is False
+    )
     assert providers["agentmail"].configured is True  # the tenant brings its own key
     assert isinstance(app.state.channel_repository, PostgresChannelRepository)
     assert isinstance(app.state.reply_repository, PostgresReplyRepository)

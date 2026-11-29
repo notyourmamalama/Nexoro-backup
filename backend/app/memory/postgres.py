@@ -12,7 +12,7 @@ message is only returned for the subject it belongs to, and there is no query wi
 them. SQL fragments are fixed text chosen by Python branches; every value is a bound parameter.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -527,6 +527,7 @@ class PostgresRepository:
         data: MessageCreate,
         source: MessageSource | None = None,
         fence: ClaimFence | None = None,
+        attach: Callable[[Connection, Message, bool], None] | None = None,
     ) -> tuple[Message, bool] | None:
         tenant = principal.tenant.tenant_id
         key = data.idempotency_key
@@ -544,6 +545,8 @@ class PostgresRepository:
                         data.content,
                     ):
                         raise ConflictError  # the key was used for a different message
+                    if attach is not None:
+                        attach(connection, found, False)  # same transaction, lock held
                     return found, False  # a stored reply stands, whatever a retry produced
             numbered = _rows(connection, _NEXT_SEQ, (tenant, conversation_id))  # locks the row
             if not numbered:
@@ -573,6 +576,8 @@ class PostgresRepository:
                 message.id,
                 source.task_id if source else None,
             )
+            if attach is not None:
+                attach(connection, message, True)  # a failure here rolls the message back too
             return message, True
 
         result: tuple[Message, bool] | None = self._run(principal, work)

@@ -34,7 +34,7 @@ from app.core.security.contracts import (
 )
 from app.core.security.service_identity import ServicePrincipal
 from app.knowledge.retrieval import ContextBuilder
-from app.llm.contracts import Tier
+from app.llm.contracts import TIER_RANK, Tier
 from app.memory.models import ContextRequest
 from app.memory.service import MemoryService
 from app.skills.errors import ConflictError
@@ -63,6 +63,14 @@ from app.tasks.models import (
     TaskCreate,
     TaskOut,
     TaskStatus,
+)
+from app.tasks.progress import (
+    MAX_ROUNDS,
+    Round,
+    TaskProgress,
+    TaskResult,
+    build_progress,
+    build_result,
 )
 from app.tasks.repository import NewStep, NewTask, TaskRepository
 
@@ -223,6 +231,30 @@ class TaskService:
             for a in self._skills.list_assignments(principal, agent_id)
         ):
             raise ConflictError  # the agent does not hold this pinned version
+
+    def _require_intended(self, principal: TenantPrincipal, task: Task, agent_id: UUID) -> None:
+        """A task made FOR one agent (``input.intended_agent_id`` and the tier its model alias came
+        from) may go to a different agent only if that agent could have been the intended one: its
+        skills cover every tool in the task's scope and its current tier is not below the snapshot
+        (the gateway refuses an alias above an agent's tier). The assign route re-checks connection
+        grants, and the tool executor always does at run time."""
+        intended = task.input.get("intended_agent_id")
+        if intended is None or intended == str(agent_id):
+            return
+        held = {
+            ref.name
+            for a in self._skills.list_assignments(principal, agent_id)
+            for ref in a.skill.required_tools
+        }
+        current = self._agents.current_version(principal, agent_id)
+        snapshot = task.input.get("intended_tier")
+        if (
+            not set(task.tool_scope) <= held
+            or current is None
+            or snapshot not in TIER_RANK
+            or TIER_RANK[current.tier] < TIER_RANK[snapshot]
+        ):
+            raise ConflictError
 
     def _lineage_agents(self, principal: TenantPrincipal, task: Task | None) -> set[UUID]:
         """Agents already working on this task or any ancestor of it."""
@@ -442,6 +474,47 @@ class TaskService:
         self._task(principal, task_id)
         return self._repo.list_steps(principal, task_id)
 
+    def _rounds(
+        self, principal: TenantPrincipal, task_id: UUID
+    ) -> tuple[list[Round], dict[UUID, str]]:
+        """The task, its delegated children and the consolidation after them; a reassessing
+        consolidation may delegate again, so follow it (bounded)."""
+        current = self._task(principal, task_id)
+        rounds: list[Round] = []
+        for _ in range(MAX_ROUNDS):
+            children = self._repo.list_tasks(
+                principal, status=None, agent_id=None, parent_task_id=current.id, limit=50
+            )
+            consolidation = self._repo.find_by_key(principal, f"synth:{current.id}")
+            steps = {
+                t.id: self._repo.list_steps(principal, t.id)
+                for t in (current, *children, *([consolidation] if consolidation else []))
+            }
+            rounds.append(Round(current, children, consolidation, steps))
+            if consolidation is None or consolidation.status is not TaskStatus.COMPLETED:
+                break
+            current = consolidation
+        names: dict[UUID, str] = {}
+        for r in rounds:
+            for t in (r.task, *r.children):
+                if (
+                    t.agent_id
+                    and t.agent_id not in names
+                    and (a := self._agents.get(principal, t.agent_id))
+                ):
+                    names[t.agent_id] = a.name
+        return rounds, names
+
+    def progress(self, principal: TenantPrincipal, task_id: UUID) -> TaskProgress:
+        self._require_manage(principal)
+        rounds, names = self._rounds(principal, task_id)
+        return build_progress(rounds, names)
+
+    def result(self, principal: TenantPrincipal, task_id: UUID) -> TaskResult:
+        self._require_manage(principal)
+        rounds, names = self._rounds(principal, task_id)
+        return build_result(rounds, names)
+
     def events(
         self, principal: TenantPrincipal, task_id: UUID, *, after_seq: int = 0, limit: int = 100
     ) -> list[Event]:
@@ -507,6 +580,7 @@ class TaskService:
             raise ConflictError  # a running task is not moved under its worker
         self._usable_agent(principal, data.agent_id)
         self._require_skill(principal, task.skill_id, task.skill_version, data.agent_id)
+        self._require_intended(principal, task, data.agent_id)
         parent = (
             self._repo.get_task(principal, task.parent_task_id) if task.parent_task_id else None
         )

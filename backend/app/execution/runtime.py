@@ -28,6 +28,8 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from app.agents.postgres import PostgresAgentRepository
+from app.comms.draft_postgres import PostgresDraftLedger
+from app.comms.drafts import DraftJournal, LedgerDraftGate
 from app.comms.gmail_sync import GmailSync
 from app.comms.inbound import InboundRouter
 from app.comms.postgres import PostgresChannelRepository
@@ -36,7 +38,7 @@ from app.comms.replies import ReplyService
 from app.comms.reply_postgres import PostgresReplyRepository
 from app.comms.service import ChannelService
 from app.comms.worker import InboundWorker
-from app.connectors import agentmail, crypto, gmail
+from app.connectors import agentidentity, agentmail, crypto, gmail
 from app.connectors.browser import BrowserProvider
 from app.connectors.executor import ToolExecutor
 from app.connectors.postgres import PostgresConnectorRepository
@@ -63,6 +65,10 @@ from app.execution.lease import (
     validate_timing,
 )
 from app.execution.production import build_production_runner
+from app.files.context import DocumentContext, DocumentServices
+from app.files.postgres import PostgresFileRepository
+from app.files.service import FileService
+from app.files.wiring import limits_from_environ, settings_from_environ, storage_from_environ
 from app.llm.config import (
     ESCALATION_VARIABLE,
     ModelConfigError,
@@ -197,6 +203,7 @@ def build_connector_catalog(
     providers: list[Provider] = [
         gmail.GmailProvider(gmail.load_config(environ)),
         agentmail.AgentMailProvider(),
+        agentidentity.AgentIdentityProvider(),
     ]
     if sandbox_backend_name(environ) == "e2b":
         providers.append(BrowserProvider())
@@ -272,16 +279,19 @@ def build_runtime(
     active = (
         ActiveSandboxes()
     )  # shared by the executor (which enforces) and the manager (which writes)
-    channel_service = ChannelService(
-        PostgresChannelRepository(engine, signer), connection_service, registry, agents
-    )
+    channel_repository = PostgresChannelRepository(engine, signer)
+    draft_ledger = PostgresDraftLedger(engine, signer)
+    agentidentity.bind_draft_gate(registry, LedgerDraftGate(channel_repository, draft_ledger))
+    channel_service = ChannelService(channel_repository, connection_service, registry, agents)
     executor = ToolExecutor(
         connectors, registry, connection_service, agents, skills, tasks,
         usage=usage, sandboxes=active,
         resource_guards={
             agentmail.CONNECTOR_ID: channel_service.guard,
+            agentidentity.CONNECTOR_ID: channel_service.guard,
             gmail.SEND_TOOL: channel_service.guard,
         },
+        journal=DraftJournal(channel_repository, draft_ledger),
     )  # fmt: skip
     backend, environment_key = build_sandbox_backend(environ, sandbox_sdk)
     sandbox = SandboxManager(
@@ -298,7 +308,21 @@ def build_runtime(
     escalation = (
         build_escalation(models.escalation) if models is not None and models.escalation else None
     )
-    turns = TurnService(memory)
+    file_repository = PostgresFileRepository(engine, signer)
+    file_storage = storage_from_environ(environ)
+    file_service = (
+        FileService(file_repository, file_storage, memory, settings_from_environ(environ))
+        if file_storage is not None
+        else None
+    )
+    documents = (
+        DocumentServices(
+            DocumentContext(file_repository, limits_from_environ(environ)), file_service
+        )
+        if file_service is not None
+        else None
+    )
+    turns = TurnService(memory, files=file_service)
     task_service = TaskService(tasks, agents, skills, memory, on_failed=turns.record_failure)
     lease_seconds = int(
         _number(
@@ -325,6 +349,7 @@ def build_runtime(
         delegation=policy_from_aliases(models.tier_aliases) if models is not None else None,
         lease_seconds=lease_seconds,
         heartbeat_seconds=heartbeat_seconds,
+        documents=documents,
     )
     name = worker or worker_name(environ)
     dispatcher = Dispatcher(
@@ -335,6 +360,7 @@ def build_runtime(
         worker=name,
         max_runs_per_tenant=int(_number(environ, MAX_RUNS_VARIABLE, 3, 1, 50)),
         backoff_seconds=_number(environ, BACKOFF_VARIABLE, 300.0, 1, 3600),
+        files=file_service.process_pending if file_service is not None else None,
     )
 
     checks: dict[str, Callable[[], None]] = {

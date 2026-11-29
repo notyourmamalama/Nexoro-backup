@@ -11,6 +11,8 @@ from app.api.client.agents import get_agent_repository
 from app.api.deps import no_store, parse_tenant_id, require
 from app.core.security.contracts import Permission, TenantPrincipal
 from app.core.security.infrastructure import InfrastructureReason, InfrastructureUnavailableError
+from app.files.models import file_out
+from app.files.service import FileService
 from app.memory.models import (
     SUBJECT_PATTERN,
     ContextBundle,
@@ -63,6 +65,20 @@ def get_memory_service(
 
 
 Service = Annotated[MemoryService, Depends(get_memory_service)]
+
+
+def get_optional_file_service(request: Request, memory: Service) -> FileService | None:
+    """The file service when storage is configured, else None (no attachments are shown)."""
+    repository = getattr(request.app.state, "file_repository", None)
+    storage = getattr(request.app.state, "file_storage", None)
+    if repository is None or storage is None:
+        return None
+    return FileService(
+        repository, storage, memory, getattr(request.app.state, "file_settings", None)
+    )
+
+
+OptionalFiles = Annotated[FileService | None, Depends(get_optional_file_service)]
 
 
 def _uuid(raw: str) -> UUID:
@@ -170,11 +186,18 @@ def list_messages(
     conversation_id: str,
     principal: Principal,
     service: Service,
+    files: OptionalFiles,
     limit: Limit = 50,
     before_seq: Annotated[int | None, Query(ge=1)] = None,
 ) -> list[MessageOut]:
     rows = service.messages(principal, _uuid(conversation_id), limit, before_seq)
-    return [message_out(m) for m in rows]
+    attached = files.attachments_of(principal, _uuid(conversation_id)) if files else {}
+    return [
+        message_out(m).model_copy(
+            update={"attachments": [file_out(f) for f in attached.get(m.id, [])]}
+        )
+        for m in rows
+    ]
 
 
 @router.put("/conversations/{conversation_id}/summary", response_model=SummaryOut)

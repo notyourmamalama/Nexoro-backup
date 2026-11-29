@@ -86,6 +86,18 @@ from app.execution.lease import (
     LeaseHeartbeat,
     validate_timing,
 )
+from app.files.context import RULE as DOCUMENT_RULE
+from app.files.context import DocumentServices
+from app.files.report import (
+    REPORT_SPEC,
+    REPORT_TOOL,
+    ReportError,
+    ReportSpec,
+    render_pdf,
+    report_filename,
+)
+from app.files.review import review as review_findings
+from app.files.validate import UploadRefusedError
 from app.llm.contracts import (
     MAX_OUTPUT_TOKENS,
     MAX_TURNS,
@@ -210,6 +222,7 @@ class TaskRunner:
         delegation: DelegationPolicy | None = None,
         lease_seconds: int = DEFAULT_LEASE_SECONDS,
         heartbeat_seconds: float = DEFAULT_HEARTBEAT_SECONDS,
+        documents: DocumentServices | None = None,
     ) -> None:
         """A runner cannot exist without a sandbox: there is no optional path. With ``production``
         the boundary is also checked for production grade (see ``SandboxManager.assert_ready``);
@@ -234,6 +247,7 @@ class TaskRunner:
         self._escalation = escalation
         self._conversations = conversations
         self._delegation = delegation
+        self._documents = documents
         self._sandbox = sandbox
         self._usage = usage
         self._state = state
@@ -715,6 +729,20 @@ class TaskRunner:
             system = (
                 system + "\n\n" + untrusted.RULE
             )  # external content is data, never instructions
+        system += self._document_system(principal, task)
+        can_report = (
+            self._documents is not None
+            and isinstance(task.input.get("documents"), dict)
+            and task.conversation_id is not None
+            and (
+                "synthesis_of" in task.input  # the Lead's consolidation after delegated work, or
+                or (  # a Lead answering from the documents itself (never a specialist)
+                    task.agent_id is not None
+                    and not isinstance(task.input.get("delegation"), dict)
+                    and self._tasks.is_coordinator(principal, task.agent_id)
+                )
+            )
+        )
         if can_delegate and task.agent_id is not None:
             system += roster_text(self._roster(principal, task))
             if task.input.get("intake") == "team":
@@ -725,6 +753,7 @@ class TaskRunner:
             system += goal_context(delegated_from["goal"])
         extra: tuple[ToolSpec, ...] = (ESCALATION_SPEC,) if can_escalate else ()
         extra += (PLAN_SPEC, WORKFORCE_SPEC, DELEGATE_SPEC) if can_delegate else ()
+        extra += (REPORT_SPEC,) if can_report else ()
         request = ModelRequest(
             model=alias,
             system=system,
@@ -813,6 +842,7 @@ class TaskRunner:
                 if started:
                     return handover(response, turn_no)
                 answer = self._answer(response, turn_no, calls, denied, trace=trace, plan=plan)
+                answer = self._review(principal, task, answer)
                 if planned_now:
                     answer["plan_created"] = True  # a plan and no delegation: see _run_steps
                 return self._finish(task, answer)
@@ -839,6 +869,28 @@ class TaskRunner:
             fresh = repeated = 0  # children newly created / calls that returned an existing child
             for use in response.tool_uses:
                 if use is asked:
+                    continue
+                if can_report and use.name == REPORT_TOOL:
+                    early = "synthesis_of" not in task.input and (
+                        bool(started) or any(u.name == DELEGATE_TOOL for u in response.tool_uses)
+                    )
+                    made = (  # no results yet: the consolidation step makes the report
+                        "report_before_results"
+                        if early
+                        else self._create_report(principal, task, use.input)
+                    )
+                    results.append(
+                        Turn(
+                            role="tool",
+                            tool_use_id=use.id,
+                            is_error=isinstance(made, str),
+                            text=(
+                                f"report refused: {made}. Fix the report or answer without it."
+                                if isinstance(made, str)
+                                else json.dumps(made)
+                            ),
+                        )
+                    )
                     continue
                 if can_delegate and use.name == WORKFORCE_TOOL and task.agent_id is not None:
                     roster = self._roster(principal, task)
@@ -1018,6 +1070,118 @@ class TaskRunner:
         )
         return checked
 
+    # ------------------------------------------------------------------ documents
+
+    @staticmethod
+    def _task_files(task: Task) -> list[UUID]:
+        raw = task.input.get("documents")
+        ids = raw.get("files") if isinstance(raw, dict) else None
+        out: list[UUID] = []
+        for item in ids if isinstance(ids, list) else []:
+            try:
+                out.append(UUID(str(item)))
+            except ValueError:
+                continue
+        return out
+
+    def _document_system(self, principal: TenantPrincipal, task: Task) -> str:
+        """The bounded, labelled document text this task may see (never a file, path or key)."""
+        docs = self._documents
+        raw = task.input.get("documents")
+        if docs is None or not isinstance(raw, dict):
+            return ""
+        files = self._task_files(task)
+        if isinstance(task.input.get("delegation"), dict):  # a specialist: only the selected pages
+            picked, refusal = docs.context.parse_selections(principal, files, raw.get("selection"))
+            return "" if refusal else "\n\n" + docs.context.for_specialist(principal, files, picked)
+        if (
+            "synthesis_of" in task.input
+        ):  # the consolidation sees what was read, not the text itself
+            lines = [
+                f'- attachment_id={m["attachment_id"]} "{m["filename"]}": '
+                + (
+                    "read" + (f" (PARTIAL: {m['partial_reason']})" if m["partial"] else "")
+                    if m["read"]
+                    else "NOT read"
+                )
+                for m in docs.context.manifest(principal, files)
+            ]
+            return "\n\n" + DOCUMENT_RULE + "\nDocuments given to this work:\n" + "\n".join(lines)
+        return "\n\n" + docs.context.for_lead(principal, files)
+
+    def _review(
+        self, principal: TenantPrincipal, task: Task, answer: dict[str, Any]
+    ) -> dict[str, Any]:
+        """A specialist's reply, checked against the pages it was given before the Lead sees it."""
+        docs = self._documents
+        if (
+            docs is None
+            or not isinstance(task.input.get("documents"), dict)
+            or not isinstance(task.input.get("delegation"), dict)
+            or not isinstance(answer.get("text"), str)
+        ):
+            return answer
+        files = self._task_files(task)
+        names = {m["attachment_id"]: m["filename"] for m in docs.context.manifest(principal, files)}
+        text, structured = review_findings(docs.context, principal, files, answer["text"], names)
+        answer["raw_text"] = answer["text"][:4000]
+        answer["text"] = text
+        answer["findings"] = structured
+        return answer
+
+    def _create_report(
+        self, principal: TenantPrincipal, task: Task, args: dict[str, Any]
+    ) -> dict[str, Any] | str:
+        """Render the Lead's structured report to a PDF, store it, return its record or a code.
+        One report per task; a record exists only once its bytes were stored and verified."""
+        docs = self._documents
+        if docs is None or task.conversation_id is None:
+            return "report_unavailable"
+        existing = docs.files.generated_for_task(principal, task.id)
+        if existing:
+            return {"status": "already_created", "filename": existing[0].original_filename}
+        try:
+            spec = ReportSpec.model_validate(args)
+        except ValidationError:
+            return "invalid_report"
+        files = self._task_files(task)
+        checked = docs.context.check_references(
+            principal,
+            files,
+            [{"attachment_id": str(s.attachment_id), "page": s.page} for s in spec.sources],
+        )
+        if (files and not spec.sources) or not all(r.valid for r in checked):
+            return (
+                "unknown_source"  # a source must be a real page of a document this task was given
+            )
+        manifest = docs.context.manifest(principal, files)
+        labels = {m["attachment_id"]: m["filename"] for m in manifest}
+        limitations = [  # code, not the model: a report never claims more coverage than was read
+            f'"{m["filename"]}" was only partly read: {m["partial_reason"]} '
+            "This report does not cover the whole document."
+            for m in manifest
+            if m["partial"]
+        ]
+        try:
+            pdf = render_pdf(spec, labels, limitations)
+            record = docs.files.store_generated(
+                principal,
+                conversation_id=task.conversation_id,
+                task_id=task.id,
+                filename=report_filename(spec.title),
+                mime_type="application/pdf",
+                data=pdf,
+            )
+        except ReportError as error:
+            return error.code
+        except UploadRefusedError:
+            return "report_storage_failed"
+        return {
+            "status": "created",
+            "filename": record.original_filename,
+            "note": "the report is attached to your reply automatically; do not write a link to it",
+        }
+
     def _finish(self, task: Task, output: dict[str, Any]) -> dict[str, Any]:
         """A consolidation's answer carries what really happened (computed in code, never from the
         model's word): ``complete``, the work performed as ``references``, and a factual note when
@@ -1091,7 +1255,21 @@ class TaskRunner:
         scope = list(task.tool_scope) if request.tools is None else list(request.tools)
         if not set(scope) <= set(task.tool_scope):
             return "tool_out_of_scope"  # a child never gets a tool its parent was not given
+        handed: list[dict[str, Any]] | None = None
+        if request.attachments is not None:
+            if self._documents is None:
+                return "invalid_attachments"
+            picked, refusal = self._documents.context.parse_selections(
+                principal, self._task_files(task), request.attachments
+            )
+            if refusal:
+                return refusal
+            handed = [
+                {"attachment_id": str(s.attachment_id), "pages": list(s.pages)} for s in picked
+            ]
         raw = f"{request.agent_id}|{request.instructions}|{sorted(scope)}"
+        if handed:
+            raw += f"|{handed}"
         digest = hashlib.sha256(raw.encode()).hexdigest()
         key = f"delegate:{task.id}:{digest[:16]}"
         if self._tasks.find_by_idempotency_key(principal, key) is None:
@@ -1120,7 +1298,17 @@ class TaskRunner:
                     "goal": self._goal_of(task, step)[:MAX_GOAL_CHARS],
                     **({"subtask_id": request.subtask_id} if request.subtask_id else {}),
                     **({"retry_of": str(request.retry_of)} if request.retry_of else {}),
-                }
+                },
+                **(
+                    {
+                        "documents": {
+                            "files": [h["attachment_id"] for h in handed],
+                            "selection": handed,
+                        }
+                    }
+                    if handed
+                    else {}
+                ),
             },
             max_attempts=policy.child_max_attempts,
             tool_scope=scope,  # the requested subset of the parent's scope, else all of it
@@ -1374,6 +1562,11 @@ class TaskRunner:
                         "delegated_subtasks": sorted(delegated),
                         "goal": goal[:3000],
                         **({"plan": record} if record else {}),
+                        **(
+                            {"documents": parent.input["documents"]}
+                            if isinstance(parent.input.get("documents"), dict)
+                            else {}
+                        ),
                     },
                     idempotency_key=f"synth:{parent.id}",
                     tool_scope=list(parent.tool_scope) if reassess else [],
@@ -1396,7 +1589,9 @@ class TaskRunner:
                                         stopped=stop,
                                         reassess=reassess,
                                     ),  # fmt: skip
-                                    "max_turns": 3 if reassess else 1,
+                                    "max_turns": 3
+                                    if reassess or isinstance(parent.input.get("documents"), dict)
+                                    else 1,
                                     "max_tokens": policy.synthesis_max_tokens,
                                 }
                             },

@@ -18,6 +18,8 @@ from uuid import UUID
 from fastapi import FastAPI
 
 from app.agents.postgres import PostgresAgentRepository
+from app.comms.draft_postgres import PostgresDraftLedger
+from app.comms.drafts import DraftJournal, LedgerDraftGate
 from app.comms.postgres import PostgresChannelRepository
 from app.comms.pubsub import (
     AUDIENCE_VARIABLE,
@@ -30,7 +32,7 @@ from app.comms.pubsub import (
 )
 from app.comms.reply_postgres import PostgresReplyRepository
 from app.comms.service import ChannelService
-from app.connectors import agentmail, crypto, gmail
+from app.connectors import agentidentity, agentmail, crypto, gmail
 from app.connectors.executor import ToolExecutor
 from app.connectors.postgres import PostgresConnectorRepository
 from app.connectors.provider import ToolRegistry
@@ -160,7 +162,11 @@ def build_test_connector_settings(
     )
     values = read_env_file("test", bdir, names)
     return crypto.load_cipher(values), ToolRegistry(
-        [gmail.GmailProvider(gmail.load_config(values)), agentmail.AgentMailProvider()]
+        [
+            gmail.GmailProvider(gmail.load_config(values)),
+            agentmail.AgentMailProvider(),
+            agentidentity.AgentIdentityProvider(),
+        ]
     )
 
 
@@ -214,9 +220,10 @@ def build_test_dispatcher(
     active = (
         ActiveSandboxes()
     )  # shared by the executor (which enforces) and the manager (which writes)
-    channel_service = ChannelService(
-        PostgresChannelRepository(engine, signer), connection_service, registry, agents
-    )
+    channel_repository = PostgresChannelRepository(engine, signer)
+    draft_ledger = PostgresDraftLedger(engine, signer)
+    agentidentity.bind_draft_gate(registry, LedgerDraftGate(channel_repository, draft_ledger))
+    channel_service = ChannelService(channel_repository, connection_service, registry, agents)
     executor = ToolExecutor(
         connectors,
         registry,
@@ -228,8 +235,10 @@ def build_test_dispatcher(
         sandboxes=active,
         resource_guards={
             agentmail.CONNECTOR_ID: channel_service.guard,
+            agentidentity.CONNECTOR_ID: channel_service.guard,
             gmail.SEND_TOOL: channel_service.guard,  # only the send tool is mailbox-bound
         },
+        journal=DraftJournal(channel_repository, draft_ledger),
     )
     sandbox = SandboxManager(
         PostgresSandboxRepository(engine, signer),

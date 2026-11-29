@@ -20,6 +20,7 @@ from app.execution.delegation import DelegationPolicy
 from app.execution.escalation import EscalationPolicy
 from app.execution.lease import DEFAULT_HEARTBEAT_SECONDS, DEFAULT_LEASE_SECONDS
 from app.execution.runner import TaskRunner
+from app.files.context import DocumentServices
 from app.llm.contracts import ModelProvider
 from app.sandbox.service import SandboxManager
 from app.tasks.service import TaskService
@@ -41,6 +42,7 @@ def build_production_runner(
     delegation: DelegationPolicy | None = None,
     lease_seconds: int = DEFAULT_LEASE_SECONDS,
     heartbeat_seconds: float = DEFAULT_HEARTBEAT_SECONDS,
+    documents: DocumentServices | None = None,
 ) -> TaskRunner:
     """``model`` is the central ``ModelGateway`` (never a vendor adapter directly)."""
     return TaskRunner(
@@ -48,4 +50,5 @@ def build_production_runner(
         production=True, model=model, escalation=escalation, conversations=conversations,
         token_budget=token_budget, platform_token_limit=platform_token_limit,
         delegation=delegation, lease_seconds=lease_seconds, heartbeat_seconds=heartbeat_seconds,
+        documents=documents,
     )  # fmt: skip

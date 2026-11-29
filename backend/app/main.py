@@ -32,6 +32,9 @@ from app.db.wiring import Directories, require_postgres_backed
 from app.evaluation.criteria import EvaluationProvider
 from app.evaluation.postgres import PostgresEvaluationRepository
 from app.evaluation.repository import EvaluationRepository
+from app.files.postgres import PostgresFileRepository
+from app.files.service import FileSettings
+from app.files.storage import FileStorage
 from app.knowledge.extractors import FactExtractor, RuleExtractor
 from app.knowledge.postgres import PostgresKnowledgeRepository
 from app.knowledge.repository import KnowledgeRepository
@@ -66,6 +69,9 @@ def create_app(
     handovers: HandoverRepository | None = None,
     usage: UsageRepository | None = None,
     sandbox: SandboxRepository | None = None,
+    files: PostgresFileRepository | None = None,
+    file_storage: FileStorage | None = None,
+    file_settings: FileSettings | None = None,
     readiness: Mapping[str, Callable[[], None]] | None = None,
     tier_aliases: Mapping[str, str] | None = None,
     channels: ChannelRepository | None = None,
@@ -155,6 +161,9 @@ def create_app(
     app.state.handover_repository = handovers
     app.state.usage_repository = usage
     app.state.sandbox_repository = sandbox
+    app.state.file_repository = files
+    app.state.file_storage = file_storage
+    app.state.file_settings = file_settings
     app.state.tier_aliases = (
         dict(tier_aliases) if tier_aliases else None
     )  # tier -> gateway alias for turns
