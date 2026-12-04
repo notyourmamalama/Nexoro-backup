@@ -37,7 +37,14 @@ export type Message = {
 export type Turn = { message: Message; task_id: string | null; replayed: boolean };
 
 export type TaskStatus =
-  "pending" | "queued" | "running" | "retrying" | "completed" | "failed" | "cancelled";
+  | "pending"
+  | "queued"
+  | "running"
+  | "retrying"
+  | "awaiting_approval"
+  | "completed"
+  | "failed"
+  | "cancelled";
 export type Phase =
   "queued" | "planning" | "working" | "consolidating" | "completed" | "failed" | "cancelled";
 

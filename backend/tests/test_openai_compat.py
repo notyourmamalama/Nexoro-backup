@@ -448,3 +448,69 @@ def test_nvidia_options_are_limited_to_the_documented_fields_and_validated(
     monkeypatch.setenv(OPTIONS_VARIABLE, good)  # the registered nvidia factory picks the options up
     built = SUPPORTED_PROVIDERS["nvidia"](SecretStr(SECRET))
     assert isinstance(built, OpenAICompatibleProvider) and built._options["reasoning_budget"] == -1
+
+
+@pytest.mark.parametrize(
+    ("status", "category"),
+    [
+        (401, "auth_failed"),
+        (403, "auth_failed"),
+        (404, "model_not_found"),
+        (429, "rate_limited"),
+        (500, "provider_outage"),
+        (503, "provider_outage"),
+        (504, "gateway_timeout"),
+        (400, "provider_rejected"),
+    ],
+)
+def test_a_failed_request_is_logged_with_a_sanitized_category_status_and_duration(
+    status: int, category: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    with (
+        caplog.at_level(logging.WARNING, logger="nexoro.llm.openai_compat"),
+        pytest.raises(ModelError),
+    ):
+        provider(lambda r: httpx.Response(status, text=f"LEAKY {SECRET}")).complete(REQUEST)
+    [line] = [r.getMessage() for r in caplog.records]
+    assert f"category={category}" in line and f"status={status}" in line and "elapsed_ms=" in line
+    assert "LEAKY" not in line and SECRET not in line and "Bearer" not in line
+
+
+@pytest.mark.parametrize(
+    ("error", "category"),
+    [
+        (httpx.ReadTimeout("slow"), "gateway_timeout"),
+        (httpx.ConnectTimeout("slow"), "gateway_timeout"),
+        (httpx.ConnectError("refused"), "provider_unavailable"),
+    ],
+)
+def test_a_transport_failure_is_told_apart_in_the_log_and_keeps_its_retryable_code(
+    error: httpx.HTTPError, category: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    def down(request: httpx.Request) -> httpx.Response:
+        raise error
+
+    with (
+        caplog.at_level(logging.WARNING, logger="nexoro.llm.openai_compat"),
+        pytest.raises(ModelError) as raised,
+    ):
+        provider(down).complete(REQUEST)
+    [line] = [r.getMessage() for r in caplog.records]
+    assert (raised.value.code, raised.value.retryable) == (
+        "provider_unavailable",
+        True,
+    )  # escalation still sees the same code
+    assert (
+        f"category={category}" in line
+        and f"exception={type(error).__name__}" in line
+        and "status=-" in line
+    )
+    assert (
+        SECRET not in line and "slow" not in line and "refused" not in line
+    )  # the exception CLASS only, never its text
+
+
+def test_a_successful_request_logs_nothing_at_warning(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.WARNING, logger="nexoro.llm.openai_compat"):
+        provider(lambda r: httpx.Response(200, json=ok())).complete(REQUEST)
+    assert caplog.records == []

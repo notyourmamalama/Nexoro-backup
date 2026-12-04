@@ -60,6 +60,7 @@ from app.core.security.contracts import (
     TenantNotFoundError,
     TenantPrincipal,
 )
+from app.core.security.service_identity import ServicePrincipal
 from app.sandbox.context import ActiveSandboxes, SandboxContext, SandboxViolation
 from app.sandbox.egress import EgressPolicyError
 from app.sandbox.isolation import strongest
@@ -185,18 +186,40 @@ class ToolExecutor:
         """For every tool a skill pinned on the agent names: usable today, and if not, why not."""
         if principal.tenant.role not in MANAGE_ROLES:
             raise PermissionDeniedError
+        return self._tool_access(principal, agent_id, apply_expiry=True)
+
+    def agent_tools_for_service(
+        self, service: ServicePrincipal, agent_id: UUID
+    ) -> list[AgentToolAccess]:
+        """S4-T21, READ-ONLY: the same answer as ``agent_tools`` for a verified service identity of
+        the agent's own tenant (the scheduled draft planner decides whether an email can be
+        planned). It lists ids and reasons only, writes nothing (a due expiry makes a connection
+        not live; it is not persisted here), and grants no authority: running a tool still goes
+        through every check of ``invoke``."""
+        if not isinstance(service, ServicePrincipal):
+            raise TypeError("a verified service identity is required")
+        return self._tool_access(service.principal, agent_id, apply_expiry=False)
+
+    def _tool_access(
+        self, principal: TenantPrincipal, agent_id: UUID, *, apply_expiry: bool
+    ) -> list[AgentToolAccess]:
         if self._agents.get(principal, agent_id) is None:
             raise TenantNotFoundError
-        live = [
-            c
-            for c in (
-                self._connections.refresh_status(principal, x)  # an expiry now due is applied
-                for x in self._repo.list_connections(
-                    principal, status=ConnectionStatus.ACTIVE, connector_id=None, limit=200
+        listed = self._repo.list_connections(
+            principal, status=ConnectionStatus.ACTIVE, connector_id=None, limit=200
+        )
+        live = (
+            [
+                c
+                for c in (
+                    self._connections.refresh_status(principal, x)  # an expiry now due is applied
+                    for x in listed
                 )
-            )
-            if c.status is ConnectionStatus.ACTIVE
-        ]
+                if c.status is ConnectionStatus.ACTIVE
+            ]
+            if apply_expiry
+            else [c for c in listed if self._connections.is_live(c)]
+        )
         granted = {
             g.connection_id
             for g in self._repo.list_grants(principal, connection_id=None, agent_id=agent_id)

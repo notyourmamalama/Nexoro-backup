@@ -31,6 +31,9 @@ class ModelStepSpec(_Strict):
     prompt: Annotated[str, StringConstraints(min_length=1, max_length=20_000)]
     max_turns: Annotated[int, Field(ge=1, le=MAX_TURNS)] = 4
     max_tokens: Annotated[int, Field(ge=1, le=MAX_OUTPUT_TOKENS)] = 1024
+    # most times the SAME tool may be asked with the SAME input in one step; one more ends the step
+    # (``repeated_action``). None keeps the old behaviour: only the turn limit applies.
+    max_repeats: Annotated[int, Field(ge=1, le=MAX_TURNS)] | None = None
 
     @model_validator(mode="after")
     def _alias_or_tier(self) -> Self:

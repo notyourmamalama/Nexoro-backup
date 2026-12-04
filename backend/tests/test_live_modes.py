@@ -55,6 +55,9 @@ class World:
         monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
         monkeypatch.setattr(live, "verify_target", lambda gate: None)
         monkeypatch.setattr(live, "verify_cookie_fixture", lambda gate: None)
+        monkeypatch.setattr(live, "verify_download_fixture", lambda gate: None)
+        monkeypatch.setattr(live, "verify_site_endpoints", lambda gate: None)
+        monkeypatch.setattr(live, "LATE_SWEEP_SECONDS", 0)  # no waiting for a late sandbox offline
         monkeypatch.setattr(
             live,
             "make_backend",
@@ -199,10 +202,15 @@ def test_the_full_plan_still_runs_both_sandboxes_in_order_and_records_its_not_te
 ) -> None:
     calls = stub_sandboxes(monkeypatch)
     run(world, live.Plan(2))
-    assert calls == ["first", "second:handle-1"]
+    assert calls == [
+        "first"
+    ]  # the first sandbox runs the second beside itself (test_s3_t16_offline)
     skipped = [row["name"] for row in world.rows() if row["status"] == "SKIPPED"]
     assert skipped == [live.BRW_T2]
-    assert not [row for row in world.rows() if row["status"] == "NOT_TESTED"]
+    unreached = [row["name"] for row in world.rows() if row["status"] == "NOT_TESTED"]
+    assert len(unreached) == 2 and all(
+        "second sandbox" in n for n in unreached
+    )  # the stub ran none: say so
 
 
 def test_single_mode_runs_only_the_first_sandbox_and_says_the_second_was_not_tested(
@@ -786,6 +794,8 @@ def test_the_results_file_counts_match_its_checks_and_rows_and_each_check_is_uni
         "events_file",
         "event_errors",
         "events",
+        "s3_t16",
+        "s3_t16_verdict",
     }
     names = [c["name"] for c in saved["checks"]]
     assert len(names) == len(set(names)) == saved["total_planned"] == 14
@@ -1120,9 +1130,5 @@ def test_the_fixture_preflight_runs_after_the_target_check_and_before_any_sandbo
         for n in ast.walk(run_plan)
         if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
     ]
-    order = [
-        c
-        for c in calls
-        if c in {"verify_target", "verify_cookie_fixture", "first_sandbox", "second_sandbox"}
-    ]
-    assert order == ["verify_target", "verify_cookie_fixture", "first_sandbox", "second_sandbox"]
+    order = [c for c in calls if c in {"verify_target", "verify_cookie_fixture", "first_sandbox"}]
+    assert order == ["verify_target", "verify_cookie_fixture", "first_sandbox"]

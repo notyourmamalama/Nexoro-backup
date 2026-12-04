@@ -62,6 +62,7 @@ from app.core.security.contracts import (
     TenantRole,
 )
 from app.core.security.infrastructure import InfrastructureReason, InfrastructureUnavailableError
+from app.core.security.service_identity import ServicePrincipal
 from app.skills.errors import ConflictError, InvalidReferenceError, UpstreamError
 
 logger = logging.getLogger("nexoro.connectors")
@@ -154,6 +155,14 @@ class ConnectionService:
             expired = self._repo.expire_connection(principal, connection.id, force=False)
             return expired or self._repo.get_connection(principal, connection.id) or connection
         return connection
+
+    def is_live(self, connection: Connection) -> bool:
+        """READ-ONLY: usable now. Unlike ``refresh_status`` it never persists an expiry (it
+        writes nothing), so a viewer-only service read can use it; a connection whose time has
+        come is simply not live."""
+        return connection.status is ConnectionStatus.ACTIVE and (
+            connection.expires_at is None or connection.expires_at > self._clock()
+        )
 
     @staticmethod
     def _require_owner_or_creator(principal: TenantPrincipal, connection: Connection) -> None:
@@ -444,6 +453,14 @@ class ConnectionService:
     def get(self, principal: TenantPrincipal, connection_id: UUID) -> Connection:
         self._require_manage(principal)
         return self._connection(principal, connection_id)
+
+    def get_for_service(self, service: ServicePrincipal, connection_id: UUID) -> Connection:
+        """S4-T21: the connection RECORD (never a secret) for a verified service identity's own
+        tenant, so the scheduled mailbox pull can check it is active. Read-only; another tenant's
+        looks absent (row-level security)."""
+        if not isinstance(service, ServicePrincipal):
+            raise TypeError("a verified service identity is required")
+        return self._connection(service.principal, connection_id)
 
     def list_connections(
         self,

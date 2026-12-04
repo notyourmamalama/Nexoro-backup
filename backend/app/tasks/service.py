@@ -17,6 +17,7 @@ stale or duplicate execution gets a conflict and writes nothing. No LLM or tool 
 
 import hashlib
 import json
+import re
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
@@ -75,7 +76,13 @@ from app.tasks.progress import (
 from app.tasks.repository import NewStep, NewTask, TaskRepository
 
 # The only tools a service identity may ever put in a task's scope (see create_for_connector).
-SERVICE_TASK_TOOLS = frozenset({"agentmail.send_message", "gmail.send_message"})
+SERVICE_TASK_TOOLS = frozenset(
+    {"agentmail.send_message", "gmail.send_message", "agentidentity.send_message"}
+)
+# The ONLY tool scope of an agent-less PENDING task a service identity may create (the email-draft
+# planner): an unsent draft, guarded by the draft ledger, on a task nobody can claim until a person
+# assigns it.
+PENDING_CONNECTOR_TOOLS = ("agentidentity.create_draft",)
 DEFAULT_LEASE_SECONDS = 60
 MAX_LEASE_SECONDS = 3600
 RETRY_BASE_SECONDS = 30
@@ -115,6 +122,28 @@ def _request_hash(body: TaskCreate, parent_id: UUID | None) -> str:
     canonical = body.model_dump(mode="json", exclude={"idempotency_key"})
     text = json.dumps([canonical, str(parent_id)], sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+_DRAFT_KEY = re.compile(r"^email-draft:(?P<event>[0-9a-fA-F-]{36})(?::r\d+)?$")
+
+
+def _collectable_origin(task: Task) -> bool:
+    """Draft tasks that may become proposals: the service identity's (origin ``connector``) and
+    the owner sync route's (origin ``api``), the latter ONLY when exactly planner-shaped: key
+    ``email-draft:<event id>`` (or a ``:rN`` retry), that event in its input, and a tool scope of
+    exactly ``create_draft``. Any other API-created task is never collected."""
+    if task.origin is Origin.CONNECTOR:
+        return True
+    if task.origin is not Origin.API:
+        return False
+    found = _DRAFT_KEY.match(task.idempotency_key or "")
+    inbound = task.input.get("inbound") if isinstance(task.input, dict) else None
+    return bool(
+        found
+        and isinstance(inbound, dict)
+        and str(inbound.get("event_id", "")).lower() == found["event"].lower()
+        and list(task.tool_scope) == list(PENDING_CONNECTOR_TOOLS)
+    )
 
 
 class TaskService:
@@ -310,6 +339,77 @@ class TaskService:
             parent=None,
             origin=Origin.CONNECTOR,
         )
+
+    def create_pending_for_connector(
+        self,
+        service: ServicePrincipal,
+        *,
+        title: str,
+        description: str,
+        input: dict[str, Any],  # noqa: A002 - the task's own field name
+        steps: list[StepCreate],
+        idempotency_key: str,
+        tool_scope: list[str],
+        max_attempts: int = 3,
+    ) -> Task:
+        """S4-T21, the second of the two service-only paths: a PENDING task with NO agent (so no
+        worker can claim it; a person assigns it, and the assignment, skill, grant and mailbox
+        checks apply then), origin ``connector``, own tenant, idempotent by key. The tool scope
+        must be EXACTLY ``PENDING_CONNECTOR_TOOLS``: any other scope, empty or wider, is refused,
+        so an inbound email can never widen it."""
+        if not isinstance(service, ServicePrincipal):
+            raise TypeError("a verified service identity is required")
+        if tuple(tool_scope) != PENDING_CONNECTOR_TOOLS:
+            raise PermissionDeniedError
+        return self._create(
+            service.principal,
+            TaskCreate(
+                title=title,
+                description=description,
+                input=input,
+                agent_id=None,
+                steps=steps,
+                idempotency_key=idempotency_key,
+                max_attempts=max_attempts,
+                tool_scope=list(tool_scope),
+            ),
+            parent=None,
+            origin=Origin.CONNECTOR,
+        )
+
+    def completed_draft_tasks(
+        self, service: ServicePrincipal, limit: int = 100
+    ) -> list[tuple[Task, dict[str, Any]]]:
+        """(task, the exact draft content) of this tenant's COMPLETED Agent Identity draft tasks:
+        the content the provider received, kept in the step's tool-call record, for the platform
+        to make reviewable. Read-only."""
+        found: list[tuple[Task, dict[str, Any]]] = []
+        for task in self._repo.list_tasks(
+            service.principal,
+            status=TaskStatus.COMPLETED,
+            agent_id=None,
+            parent_task_id=None,
+            limit=limit,
+        ):
+            if (
+                task.agent_id is None
+                or not (task.idempotency_key or "").startswith("email-draft:")
+                or not _collectable_origin(task)
+            ):
+                continue
+            snapshot: dict[str, Any] | None = None
+            for step in self._repo.list_steps(service.principal, task.id):
+                for call in (step.output or {}).get("tool_calls", []):
+                    result = call.get("result") if isinstance(call, dict) else None
+                    if (
+                        call.get("tool_id") == PENDING_CONNECTOR_TOOLS[0]
+                        and isinstance(result, dict)
+                        and isinstance(result.get("snapshot"), dict)
+                    ):
+                        snapshot = result["snapshot"]
+            if snapshot is not None:
+                found.append((task, snapshot))
+        return found
 
     def completed_inbound_tasks(
         self, service: ServicePrincipal, limit: int = 100

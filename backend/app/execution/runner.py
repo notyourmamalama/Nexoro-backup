@@ -34,7 +34,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app import telemetry
 from app.connectors.browser import BROWSER_REFUSALS
-from app.connectors.executor import ToolExecutor
+from app.connectors.executor import JOURNALED_TOOLS, ToolExecutor
 from app.connectors.models import ExecutionStatus, ToolId
 from app.continuity.models import ProposalSpec
 from app.continuity.service import AgentStateService, HandoverService, ProposalRejectedError
@@ -768,8 +768,9 @@ class TaskRunner:
             tenant_id=principal.tenant.tenant_id,
             max_tier=tier,  # the gateway refuses anything stronger than this agent's pinned tier
         )
-        calls: list[dict[str, str]] = []
+        calls: list[dict[str, Any]] = []
         denied: list[str] = []
+        seen: dict[tuple[str, str], int] = {}  # (tool, input) -> times asked, for ``max_repeats``
         carried = task.input.get("plan")
         plan: dict[str, Any] | None = carried if isinstance(carried, dict) else None
         base_max_tokens = request.max_tokens
@@ -841,6 +842,10 @@ class TaskRunner:
                     raise _StopError("model_output_truncated")
                 if started:
                     return handover(response, turn_no)
+                if any(entry[1] in JOURNALED_TOOLS for entry in offered.values()) and not any(
+                    call["tool_id"] in JOURNALED_TOOLS for call in calls
+                ):  # a draft task that drafted nothing is not a success; never retried (paid)
+                    raise _StopError("draft_not_created")
                 answer = self._answer(response, turn_no, calls, denied, trace=trace, plan=plan)
                 answer = self._review(principal, task, answer)
                 if planned_now:
@@ -959,6 +964,11 @@ class TaskRunner:
                         Turn(role="tool", tool_use_id=use.id, is_error=True, text="unknown tool")
                     )
                     continue
+                if spec.max_repeats is not None:
+                    again = (entry[1], json.dumps(use.input, sort_keys=True, default=str))
+                    seen[again] = seen.get(again, 0) + 1
+                    if seen[again] > spec.max_repeats:
+                        raise _StopError("repeated_action")  # a model going round in circles
                 try:
                     done = self._call_tool(
                         principal, task, step, worker, session,
@@ -976,7 +986,12 @@ class TaskRunner:
                         )
                     )
                     continue
-                calls.append({"tool_id": entry[1], "execution_id": done["execution_id"]})
+                called: dict[str, Any] = {"tool_id": entry[1], "execution_id": done["execution_id"]}
+                if (
+                    entry[1] in JOURNALED_TOOLS
+                ):  # the draft's exact content is kept (bounded by the output cap)
+                    called["result"] = done["result"]
+                calls.append(called)
                 spec_of = self._executor.tool_definition(entry[1])
                 text = (
                     untrusted.wrap(entry[1], done["result"], MAX_TOOL_RESULT_CHARS)
@@ -1006,7 +1021,7 @@ class TaskRunner:
     def _answer(
         response: ModelResponse,
         turn_no: int,
-        calls: list[dict[str, str]],
+        calls: list[dict[str, Any]],
         denied: list[str],
         escalation: dict[str, Any] | None = None,
         trace: dict[str, str] | None = None,

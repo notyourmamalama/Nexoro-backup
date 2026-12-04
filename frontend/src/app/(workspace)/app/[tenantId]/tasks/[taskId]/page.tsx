@@ -1,0 +1,222 @@
+"use client";
+
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+
+import { useGuard } from "@/components/use-guard";
+import { listAgents, type Agent, type TaskResult } from "@/lib/api/nexoro";
+import { listReplies } from "@/lib/api/replies";
+import { listState, type ReplyProposal } from "@/lib/api/reply-view";
+import {
+  activityRows,
+  failureText,
+  isActive,
+  lastChange,
+  orderedSteps,
+  relatedProposals,
+  STATUS_LABEL,
+  stepLabel,
+} from "@/lib/api/task-view";
+import {
+  getTask,
+  getTaskResult,
+  listTaskEvents,
+  listTaskSteps,
+  type Step,
+  type Task,
+  type TaskEvent,
+} from "@/lib/api/tasks";
+
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : "—");
+
+/** One task: what was asked, who did it, how it ended, the result, and any email it prepared. */
+function TaskDetail() {
+  const { tenantId, taskId } = useParams<{ tenantId: string; taskId: string }>();
+  const { explain } = useGuard();
+  const [task, setTask] = useState<Task | null>(null);
+  const [result, setResult] = useState<TaskResult | null>(null);
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [all, setAll] = useState<ReplyProposal[]>([]);
+  const [steps, setSteps] = useState<Step[]>([]);
+  const [events, setEvents] = useState<TaskEvent[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let off = false;
+    const load = async () => {
+      try {
+        const [t, r, a, p, st, ev] = await Promise.all([
+          getTask(tenantId, taskId),
+          getTaskResult(tenantId, taskId),
+          listAgents(tenantId),
+          listReplies(tenantId).catch(() => [] as ReplyProposal[]), // a role that may not read proposals still sees the task
+          listTaskSteps(tenantId, taskId),
+          listTaskEvents(tenantId, taskId),
+        ]);
+        if (off) return;
+        setTask(t);
+        setResult(r);
+        setAgents(a);
+        setAll(p);
+        setSteps(st);
+        setEvents(ev);
+        setError(null);
+      } catch (e) {
+        if (!off) setError(explain(e, "Could not load this task."));
+      }
+    };
+    void load();
+    const timer = setInterval(() => void load(), 5000);
+    return () => {
+      off = true;
+      clearInterval(timer);
+    };
+  }, [tenantId, taskId, explain]);
+
+  const name = (id: string | null) => agents.find((a) => a.id === id)?.name ?? "An agent";
+  const emails = relatedProposals(taskId, all);
+  return (
+    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-10">
+      <Link href={`/app/${tenantId}/tasks`} className="text-sm underline">
+        ← Task history
+      </Link>
+      {error ? (
+        <p role="alert" className="text-red-700 dark:text-red-400">
+          {error}
+        </p>
+      ) : task === null || result === null ? (
+        <p className="text-sm text-neutral-500">Loading…</p>
+      ) : (
+        <>
+          <header className="flex flex-col gap-1">
+            <h1 className="text-2xl font-semibold tracking-tight">{task.title}</h1>
+            <p className="text-sm text-neutral-600 dark:text-neutral-400">
+              {STATUS_LABEL[task.status]}
+            </p>
+          </header>
+          <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1 text-sm">
+            <dt className="text-neutral-500">Goal</dt>
+            <dd>{task.description || task.title}</dd>
+            <dt className="text-neutral-500">Assigned to</dt>
+            <dd>{task.agent_id ? name(task.agent_id) : "Not assigned yet"}</dd>
+            <dt className="text-neutral-500">Started</dt>
+            <dd>{when(task.created_at)}</dd>
+            <dt className="text-neutral-500">
+              {isActive(task.status) ? "Last update" : "Finished"}
+            </dt>
+            <dd>{when(lastChange(task))}</dd>
+          </dl>
+
+          {task.status === "failed" || task.status === "cancelled" ? (
+            <p
+              role="status"
+              className="rounded-md border border-red-300 p-3 text-sm text-red-800 dark:border-red-900 dark:text-red-300"
+            >
+              {task.status === "cancelled"
+                ? "This task was cancelled."
+                : failureText(task.error_code)}
+            </p>
+          ) : null}
+          {task.status === "awaiting_approval" ? (
+            <p
+              role="status"
+              className="rounded-md border border-amber-300 p-3 text-sm text-amber-800 dark:border-amber-900 dark:text-amber-300"
+            >
+              This task is waiting for a person to approve an action.
+            </p>
+          ) : null}
+
+          <section aria-label="Result" className="flex flex-col gap-2">
+            <h2 className="font-medium">Result</h2>
+            {result.answer ? (
+              <pre className="rounded-lg border border-neutral-300 p-4 font-sans text-sm whitespace-pre-wrap dark:border-neutral-700">
+                {result.answer}
+              </pre>
+            ) : (
+              <p className="text-sm text-neutral-500">
+                {result.state === "pending"
+                  ? "No result yet. This page updates by itself."
+                  : "This task produced no written result."}
+              </p>
+            )}
+            {result.children.length > 0 ? (
+              <ul className="flex flex-col gap-2">
+                {result.children.map((c) => (
+                  <li
+                    key={c.task_id}
+                    className="rounded-lg border border-neutral-200 p-3 text-sm dark:border-neutral-800"
+                  >
+                    <span className="font-medium">{c.agent_name ?? "Specialist"}</span>
+                    <span className="text-neutral-500">
+                      {" "}
+                      · {c.title} · {STATUS_LABEL[c.status]}
+                    </span>
+                    {c.text ? <p className="mt-1 whitespace-pre-wrap">{c.text}</p> : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </section>
+
+          {steps.length > 0 ? (
+            <section aria-label="Steps" className="flex flex-col gap-2">
+              <h2 className="font-medium">Steps</h2>
+              <ol className="flex flex-col gap-1 text-sm">
+                {orderedSteps(steps).map((s) => (
+                  <li key={s.id} className="flex justify-between gap-3">
+                    <span>{s.title}</span>
+                    <span className="text-neutral-500">{stepLabel(s.status)}</span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ) : null}
+
+          <section aria-label="Activity" className="flex flex-col gap-2">
+            <h2 className="font-medium">Activity</h2>
+            <ol className="flex flex-col gap-1 text-sm">
+              {activityRows(events).map((r, i) => (
+                <li key={`${r.when}-${i}`} className="flex gap-3">
+                  <time className="w-44 shrink-0 text-neutral-500" dateTime={r.when}>
+                    {new Date(r.when).toLocaleString()}
+                  </time>
+                  <span>{r.what}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          {emails.length > 0 ? (
+            <section aria-label="Emails" className="flex flex-col gap-2">
+              <h2 className="font-medium">Emails prepared by this task</h2>
+              <ul className="flex flex-col gap-2">
+                {emails.map((p) => (
+                  <li key={p.id}>
+                    <Link
+                      href={`/app/${tenantId}/replies/${p.id}`}
+                      className="flex flex-col rounded-lg border border-neutral-300 px-4 py-3 hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+                    >
+                      <span className="font-medium">{p.subject}</span>
+                      <span className="text-sm text-neutral-600 dark:text-neutral-400">
+                        To {p.recipient} · {listState(p, all)}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+        </>
+      )}
+    </main>
+  );
+}
+
+export default function TaskDetailPage() {
+  return (
+    <Suspense fallback={<p className="p-8 text-neutral-500">Loading…</p>}>
+      <TaskDetail />
+    </Suspense>
+  );
+}

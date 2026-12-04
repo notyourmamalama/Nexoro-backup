@@ -54,6 +54,7 @@ _FINISH = (
 )
 _RESOLVE = (
     "UPDATE nexoro.reply_proposals SET status = %s, error_code = %s, message_id = %s, "
+    "decision_reason = %s, "
     "sent_at = CASE WHEN %s THEN pg_catalog.now() ELSE NULL END, updated_at = pg_catalog.now() "
     "WHERE tenant_id = %s AND id = %s AND status = 'failed' AND error_code = 'outcome_unknown' "
     f"RETURNING {COLS}"
@@ -165,12 +166,14 @@ class PostgresReplyRepository:
         status: ReplyStatus,
         error_code: str | None,
         message_id: str | None,
+        note: str | None,
     ) -> ReplyProposal | None:
         tenant = principal.tenant.tenant_id
         params = (
             status.value,
             error_code,
             message_id,
+            note,
             status is ReplyStatus.SENT,
             tenant,
             reply_id,

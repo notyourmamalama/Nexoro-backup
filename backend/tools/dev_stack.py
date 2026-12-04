@@ -423,6 +423,20 @@ def main(argv: list[str] | None = None) -> int:
         "process was stopped without cleanup, keeping its data. Same lifetime rules: Ctrl+C deletes both.",
     )
     args = parser.parse_args(argv)
+    if os.environ.get("NEXORO_S4T12_GUARD") and os.environ.get("NEXORO_S4T13_GUARD"):
+        sys.exit("one live rail at a time: set NEXORO_S4T12_GUARD or NEXORO_S4T13_GUARD, not both")
+    if os.environ.get(
+        "NEXORO_S4T12_GUARD"
+    ):  # the one bounded live run (S4-T12): request and token rails
+        from tools.s4_t12_guard import install
+
+        install(Path(os.environ["NEXORO_S4T12_GUARD"]))
+    if os.environ.get(
+        "NEXORO_S4T13_GUARD"
+    ):  # the one controlled live send (S4-T13): fixed channel, recipient, counts
+        from tools.s4_t13_guard import install as install_s4t13
+
+        install_s4t13(Path(os.environ["NEXORO_S4T13_GUARD"]))
     binaries = pg_bin()
     if binaries is None:
         sys.exit(
@@ -481,6 +495,10 @@ def main(argv: list[str] | None = None) -> int:
         patch(
             production, "create_app_engine", lambda *a, **k: cluster.app_engine()
         )  # the LOCAL engine
+        if os.environ.get(
+            "NEXORO_WEBHOOK_TARGETS"
+        ):  # only when YOU set it: the API then has the same service identity as the worker
+            env["NEXORO_WEBHOOK_TARGETS"] = os.environ["NEXORO_WEBHOOK_TARGETS"]
         api = production.create_production_app(env)
         if not args.attach:  # an attached database already holds the worker's signing key
             with cluster.admin() as conn:
@@ -489,8 +507,18 @@ def main(argv: list[str] | None = None) -> int:
                     [DISPATCHER_KEY_ID, DISPATCHER_SECRET],
                 )
         worker_env = {k: v for k, v in env.items() if not k.startswith("NEXORO_PRINCIPAL_")}
+        for name in (
+            "NEXORO_WEBHOOK_TARGETS",
+            "NEXORO_MAILBOX_PULL_SECONDS",
+        ):  # S4-T21: the scheduled email step
+            if os.environ.get(
+                name
+            ):  # only when YOU set them in your shell; absent = OFF (the default)
+                worker_env[name] = os.environ[name]
         runtime = build_runtime(worker_env, cluster.app_engine(), worker="dev-worker")
-        worker = Worker(runtime.dispatcher, 0.5)
+        worker = Worker(
+            runtime.dispatcher, 0.5, inbound=runtime.inbound
+        )  # None unless S4-T21 env is set
         threading.Thread(target=worker.run, daemon=True, name="worker").start()
         servers.append(serve(api, API_PORT))
         print(f"\nNexoro dev stack is up ({args.auth} auth, {args.model} model)")

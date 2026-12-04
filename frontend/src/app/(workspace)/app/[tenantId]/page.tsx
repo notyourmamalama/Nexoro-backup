@@ -157,6 +157,18 @@ function Workspace() {
             <Link href={`/app/${tenantId}/team`} className="mt-2 inline-block text-sm underline">
               Open the team page
             </Link>
+            <Link
+              href={`/app/${tenantId}/tasks`}
+              className="mt-2 ml-4 inline-block text-sm underline"
+            >
+              Task history
+            </Link>
+            <Link
+              href={`/app/${tenantId}/replies`}
+              className="mt-2 ml-4 inline-block text-sm underline"
+            >
+              Emails to review
+            </Link>
           </>
         )}
       </section>

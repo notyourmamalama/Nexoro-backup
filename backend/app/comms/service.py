@@ -39,11 +39,13 @@ from app.comms.models import (
     ChannelEvent,
     ChannelKind,
     ChannelStatus,
+    EventOwner,
     EventStatus,
     InboundMessage,
     NewChannel,
     NewChannelEvent,
     ProvisionedInbox,
+    event_owner,
 )
 from app.comms.repository import ChannelRepository
 from app.comms.webhook import WebhookError, verify
@@ -371,10 +373,37 @@ class ChannelService:
         once (the provider's message id is the event id, so pulling twice stores nothing new). Owner or
         member. The stored events then follow the normal inbound path; nothing here acts on content."""
         self._require_manage(principal)
+        return self._pull(principal, channel_id, limit, service=None)
+
+    def pull_for_service(
+        self, service: ServicePrincipal, channel_id: UUID, limit: int = 50
+    ) -> dict[str, int]:
+        """S4-T21: the ONE mailbox pull a viewer-only service identity may make: one ACTIVE Agent Identity
+        (planner-owned) channel of its OWN tenant, through the same pull as the owner's route (so duplicates,
+        credentials and limits are the same). Another tenant's channel looks absent, a router-owned channel is
+        refused, and only a verified ``ServicePrincipal`` is accepted: nothing else is widened for a viewer."""
+        if not isinstance(service, ServicePrincipal):
+            raise TypeError("a verified service identity is required")
+        return self._pull(service.principal, channel_id, limit, service=service)
+
+    def _pull(
+        self,
+        principal: TenantPrincipal,
+        channel_id: UUID,
+        limit: int,
+        *,
+        service: ServicePrincipal | None,
+    ) -> dict[str, int]:
         channel = self._repo.get_channel(principal, channel_id)
         if channel is None:
             raise TenantNotFoundError  # another tenant's channel looks absent
-        connection = self._connections.get(principal, channel.connection_id)
+        if service is not None and event_owner(channel.provider) is not EventOwner.PLANNER:
+            raise PermissionDeniedError  # a service identity pulls only the planner's own mailboxes
+        connection = (
+            self._connections.get_for_service(service, channel.connection_id)
+            if service is not None
+            else self._connections.get(principal, channel.connection_id)
+        )
         provider = self._registry.provider(channel.provider)
         pull = getattr(provider, "list_inbound", None)
         if (

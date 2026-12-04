@@ -56,6 +56,7 @@ from app.agents import coordinator_sql as coordinator_sql
 from app.agents import sql as agents_sql
 from app.agents import tier_sql as tier_sql
 from app.agents import version_sql as version_sql
+from app.comms import draft_audit_sql as draft_audit_sql
 from app.comms import draft_sql as draft_sql
 from app.comms import inbound_sql as inbound_sql
 from app.comms import reply_sql as reply_sql
@@ -193,6 +194,11 @@ REVISIONS: tuple[Revision, ...] = (
     ),
     Revision(files_sql.REVISION, files_sql.upgrade_statements, files_sql.downgrade_statements),
     Revision(draft_sql.REVISION, draft_sql.upgrade_statements, draft_sql.downgrade_statements),
+    Revision(
+        draft_audit_sql.REVISION,
+        draft_audit_sql.upgrade_statements,
+        draft_audit_sql.downgrade_statements,
+    ),
 )
 BASE = "base"  # no revision applied
 HEAD = REVISIONS[-1].id

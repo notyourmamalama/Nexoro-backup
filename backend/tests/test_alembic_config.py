@@ -49,8 +49,9 @@ def test_only_the_reviewed_revisions_exist() -> None:
     """Stage 1.1 had no revisions. DS-1 adds exactly one, reviewed in ``test_principal_sql.py``;
     online migrations stay disabled, so it can only be rendered (``--sql``), never applied."""
     script = ScriptDirectory.from_config(_config())
-    assert script.get_heads() == ["dl1_0001"]
+    assert script.get_heads() == ["dl2_0001"]
     assert [r.revision for r in script.walk_revisions()] == [
+        "dl2_0001",
         "dl1_0001",
         "fl1_0001",
         "bg2_0001",
@@ -96,6 +97,7 @@ def test_only_the_reviewed_revisions_exist() -> None:
         "co1_0001_agent_coordinator.py",
         "cv1_0001_conversation_events.py",
         "dl1_0001_channel_drafts.py",
+        "dl2_0001_draft_reconciled_by.py",
         "ds1_0001_principal_lookup.py",
         "ev1_0001_evaluations.py",
         "fl1_0001_files.py",

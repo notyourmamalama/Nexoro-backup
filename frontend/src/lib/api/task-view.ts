@@ -1,0 +1,165 @@
+/** What a customer reads about a task: labels, which tasks to show, plain failure text and the audit rows.
+ * Pure (no network, no DOM) so it is easy to test. */
+
+import type { TaskStatus } from "@/lib/api/nexoro";
+import type { Approval, Step, Task, TaskEvent } from "@/lib/api/tasks";
+import type { ReplyProposal } from "@/lib/api/reply-view";
+
+export const STATUS_LABEL: Record<TaskStatus, string> = {
+  pending: "Waiting to start",
+  queued: "Queued",
+  running: "Running",
+  retrying: "Running (trying again)",
+  awaiting_approval: "Awaiting your approval",
+  completed: "Completed",
+  failed: "Failed",
+  cancelled: "Cancelled",
+};
+
+export const isActive = (s: TaskStatus): boolean =>
+  s !== "completed" && s !== "failed" && s !== "cancelled";
+
+/** Internal plumbing a customer should not have to read: the send task behind an email proposal (its own review
+ * page is where it is shown) the specialist tasks a Lead Agent delegated, and its consolidation (they appear inside their parent request). */
+export function isCustomerTask(t: Task): boolean {
+  if (t.parent_task_id !== null || t.origin === "delegation") return false;
+  const key = t.idempotency_key ?? "";
+  return !["reply:", "synth:", "delegate:", "escalate:"].some((p) => key.startsWith(p));
+}
+
+export const TASK_FILTERS = [
+  ["all", "All"],
+  ["active", "In progress"],
+  ["awaiting_approval", "Awaiting approval"],
+  ["completed", "Completed"],
+  ["failed", "Failed or cancelled"],
+] as const;
+
+export function matchesFilter(t: Task, filter: string): boolean {
+  if (filter === "all") return true;
+  if (filter === "active") return isActive(t.status);
+  if (filter === "failed") return t.status === "failed" || t.status === "cancelled";
+  return t.status === filter;
+}
+
+export const newestFirst = (a: Task, b: Task): number =>
+  Date.parse(b.created_at) - Date.parse(a.created_at);
+
+/** When the task last changed, or finished. */
+export const lastChange = (t: Task): string => t.completed_at ?? t.updated_at;
+
+const FAILURE_TEXT: Record<string, string> = {
+  approval_rejected: "A person rejected the action, so nothing was done.",
+  approval_expired: "The approval was not given in time, so nothing was done.",
+  provider_unavailable: "An outside service did not answer. Nothing was changed.",
+  rate_limited: "An outside service asked us to slow down. Nothing was changed.",
+  send_not_permitted: "Sending is switched off for this mailbox, so nothing was sent.",
+  outcome_unknown:
+    "We could not confirm whether it went through. Please check before trying again.",
+};
+/** A plain sentence for a failure: never the raw internal message. */
+export function failureText(code: string | null): string {
+  return (
+    (code && FAILURE_TEXT[code]) ||
+    "The task could not be completed. Nothing further will happen on its own."
+  );
+}
+
+const EVENT_LABEL: Record<string, string> = {
+  "task.created": "Task created",
+  "task.assigned": "Assigned to an agent",
+  "task.queued": "Queued",
+  "task.started": "Started",
+  "task.completed": "Completed",
+  "task.failed": "Failed",
+  "task.retrying": "Trying again",
+  "task.cancelled": "Cancelled",
+  "task.delegated": "Work handed to a specialist",
+  "task.awaiting_approval": "Waiting for approval",
+  "approval.requested": "Approval requested",
+  "approval.approved": "Approved by a person",
+  "approval.rejected": "Rejected by a person",
+  "approval.consumed": "Approval used for the action",
+  "approval.expired": "Approval expired",
+  "approval.revoked": "Approval withdrawn",
+};
+export const eventLabel = (type: string): string => EVENT_LABEL[type] ?? "Update";
+
+/** Email proposals that belong to a task: made from it or sent by it, and every revision of those (a revision's origin
+ * is its predecessor's send task, so the chain is followed until nothing new is found). */
+export function relatedProposals(taskId: string, proposals: ReplyProposal[]): ReplyProposal[] {
+  const found = new Map<string, ReplyProposal>();
+  let frontier = new Set([taskId]);
+  while (frontier.size > 0) {
+    const next = new Set<string>();
+    for (const p of proposals) {
+      if (found.has(p.id)) continue;
+      if (
+        frontier.has(p.origin_task_id) ||
+        (p.send_task_id !== null && frontier.has(p.send_task_id))
+      ) {
+        found.set(p.id, p);
+        if (p.send_task_id !== null) next.add(p.send_task_id);
+      }
+    }
+    frontier = next;
+  }
+  return proposals.filter((p) => found.has(p.id));
+}
+
+export type AuditRow = { when: string; what: string; who: string | null };
+
+/** The audit history a customer reads for one proposal: the task's approval and lifecycle events, in order,
+ * plus the decision itself (who, when, which version) and the provider outcome. `me` names the viewer's own actions. */
+export function auditRows(
+  proposal: ReplyProposal,
+  events: TaskEvent[],
+  approvals: Approval[],
+  me: string | null,
+): AuditRow[] {
+  const person = (id: string | null) => (id === null ? null : id === me ? "You" : "A team member");
+  const rows: AuditRow[] = events
+    .filter((e) => !e.type.startsWith("step.")) // internal step bookkeeping is not history a customer reads
+    .map((e) => ({
+      when: e.created_at,
+      what: eventLabel(e.type),
+      who: null,
+    }));
+  for (const a of approvals) {
+    if (a.decided_at)
+      rows.push({
+        when: a.decided_at,
+        what: `${a.status === "rejected" ? "Rejected" : "Approved"} version ${a.payload_digest.slice(0, 12)}${a.decision_reason ? `: ${a.decision_reason}` : ""}`,
+        who: person(a.decided_by),
+      });
+  }
+  if (proposal.sent_at)
+    rows.push({
+      when: proposal.sent_at,
+      what: `Accepted by the email provider${proposal.message_id ? ` (message ${proposal.message_id})` : ""}`,
+      who: null,
+    });
+  return rows.sort((x, y) => Date.parse(x.when) - Date.parse(y.when));
+}
+
+const STEP_LABEL: Record<Step["status"], string> = {
+  pending: "Waiting",
+  running: "Running",
+  completed: "Done",
+  failed: "Failed",
+  cancelled: "Cancelled",
+  awaiting_approval: "Awaiting approval",
+};
+export const stepLabel = (s: Step["status"]): string => STEP_LABEL[s] ?? "Update";
+
+/** The steps a task went through, in order (titles and states only: a step's input and output stay internal). */
+export const orderedSteps = (steps: Step[]): Step[] =>
+  [...steps].sort((a, b) => a.step_order - b.step_order);
+
+/** A task's own activity trail for the customer: lifecycle and approval events in order, internal steps left out. */
+export function activityRows(events: TaskEvent[]): { when: string; what: string }[] {
+  return events
+    .filter((e) => !e.type.startsWith("step."))
+    .sort((a, b) => a.seq - b.seq)
+    .map((e) => ({ when: e.created_at, what: eventLabel(e.type) }));
+}

@@ -47,6 +47,7 @@ from app.sandbox.e2b_backend import Resolver, Sdk, resolve_ipv4
 from app.sandbox.egress import EgressPolicy
 from app.sandbox.environment import environment_key
 from app.sandbox.live_gate import (
+    MARKER,
     Ledger,
     LiveConfig,
     LiveGateError,
@@ -403,6 +404,11 @@ def verify_outcome(
         ),
         Check(
             "snapshot returned the same page", urlparse(str(second.get("url", ""))).hostname == host
+        ),
+        Check(
+            "the snapshot text carries the synthetic page's own marker, not just a successful navigation",
+            isinstance(second.get("text"), str) and MARKER in second["text"],
+            f"chars={len(second.get('text') or '')}",  # a count, never the page text
         ),
         Check(
             "both results carry the egress policy digest",

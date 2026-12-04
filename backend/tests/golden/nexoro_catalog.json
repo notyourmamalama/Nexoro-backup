@@ -128,6 +128,39 @@
    ]
   ],
   [
+   "nexoro.channel_drafts",
+   "nexoro_app",
+   "INSERT",
+   false,
+   [
+    "agent_id",
+    "channel_id",
+    "created_by",
+    "event_id",
+    "id",
+    "task_id",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.channel_drafts",
+   "nexoro_app",
+   "UPDATE",
+   false,
+   [
+    "agent_id",
+    "error_code",
+    "provider_draft_id",
+    "reconciled_at",
+    "reconciled_by",
+    "source",
+    "state",
+    "task_id",
+    "thread_id",
+    "updated_at"
+   ]
+  ],
+  [
    "nexoro.channel_events",
    "nexoro_app",
    "INSERT",
@@ -1275,6 +1308,33 @@
    "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))"
   ],
   [
+   "nexoro.channel_drafts",
+   "dl1_drafts_insert",
+   "PERMISSIVE",
+   "{nexoro_app}",
+   "INSERT",
+   null,
+   "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))"
+  ],
+  [
+   "nexoro.channel_drafts",
+   "dl1_drafts_select",
+   "PERMISSIVE",
+   "{nexoro_app}",
+   "SELECT",
+   "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))",
+   null
+  ],
+  [
+   "nexoro.channel_drafts",
+   "dl1_drafts_update",
+   "PERMISSIVE",
+   "{nexoro_app}",
+   "UPDATE",
+   "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))",
+   "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))"
+  ],
+  [
    "nexoro.channel_events",
    "ai1_events_insert",
    "PERMISSIVE",
@@ -2226,6 +2286,13 @@
    true
   ],
   [
+   "nexoro.channel_drafts",
+   "r",
+   "nexoro_owner",
+   true,
+   true
+  ],
+  [
    "nexoro.channel_events",
    "r",
    "nexoro_owner",
@@ -2622,6 +2689,12 @@
   ],
   [
    "nexoro.channel_agents",
+   "nexoro_app",
+   "SELECT",
+   false
+  ],
+  [
+   "nexoro.channel_drafts",
    "nexoro_app",
    "SELECT",
    false

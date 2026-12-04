@@ -28,10 +28,11 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from app.agents.postgres import PostgresAgentRepository
+from app.comms.automation import MailboxAutomation
 from app.comms.draft_postgres import PostgresDraftLedger
 from app.comms.drafts import DraftJournal, LedgerDraftGate
 from app.comms.gmail_sync import GmailSync
-from app.comms.inbound import InboundRouter
+from app.comms.inbound import DraftPlanner, InboundRouter
 from app.comms.postgres import PostgresChannelRepository
 from app.comms.pubsub import load_push_config
 from app.comms.replies import ReplyService
@@ -107,6 +108,9 @@ LEASE_VARIABLE = "NEXORO_TASK_LEASE_SECONDS"
 HEARTBEAT_VARIABLE = "NEXORO_TASK_HEARTBEAT_SECONDS"
 INBOUND_BATCH_VARIABLE = "NEXORO_INBOUND_BATCH"
 INBOUND_LEASE_VARIABLE = "NEXORO_INBOUND_LEASE_SECONDS"
+# S4-T21: pull Agent Identity mailboxes and plan their emails on a schedule. UNSET or empty = OFF (the default);
+# a number of seconds (5 to 3600) between pulls of one mailbox turns it on. Needs NEXORO_WEBHOOK_TARGETS.
+MAILBOX_PULL_VARIABLE = "NEXORO_MAILBOX_PULL_SECONDS"
 APP_PASSWORD_VARIABLE = "NEXORO_APP_DB_PASSWORD"  # noqa: S105 - a variable name, not a credential
 _NAME = re.compile(r"[A-Za-z0-9._-]{1,64}")
 RUNTIME_ENVIRONMENTS = frozenset({"staging", "production"})
@@ -372,7 +376,7 @@ def build_runtime(
         checks["model_keys"] = model_keys_check(models, environ)
     inbound = _inbound_worker(
         environ, engine, signer, directories, targets, name, agents, task_service, models,
-        tasks, skills, registry, connectors, connection_service,
+        tasks, skills, registry, connectors, connection_service, channel_service, executor,
     )  # fmt: skip
     return Runtime(
         dispatcher, checks, name, _number(environ, POLL_VARIABLE, 2.0, 0.1, 300), engine, inbound
@@ -394,6 +398,8 @@ def _inbound_worker(
     registry: ToolRegistry,
     connectors: PostgresConnectorRepository,
     connection_service: ConnectionService,
+    channel_service: ChannelService,
+    executor: ToolExecutor,
 ) -> InboundWorker | None:
     """The scheduled inbound sweeper, or None when no webhook identity is configured. It uses the
     SAME router as the webhook route, the model aliases of the existing model configuration (none
@@ -432,6 +438,23 @@ def _inbound_worker(
         if push is not None and isinstance(google, gmail.GmailProvider)
         else None
     )
+    interval = (
+        _number(environ, MAILBOX_PULL_VARIABLE, 60.0, 5.0, 3600.0)
+        if environ.get(MAILBOX_PULL_VARIABLE, "").strip()
+        else None
+    )  # OFF unless the deployment sets it
+    mailbox = (
+        MailboxAutomation(
+            channels,
+            channel_service,
+            DraftPlanner(
+                channels, agents, tasks, executor, dict(models.tier_aliases) if models else {}
+            ),
+            pull_seconds=interval,
+        )
+        if interval is not None
+        else None
+    )
     return InboundWorker(
         identities,
         router,
@@ -440,6 +463,7 @@ def _inbound_worker(
         lease_seconds=int(_number(environ, INBOUND_LEASE_VARIABLE, 120, 10, 3600)),
         replies=replies,
         gmail=sync,
+        mailbox=mailbox,
     )
 
 

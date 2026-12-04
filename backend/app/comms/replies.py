@@ -20,6 +20,10 @@ Flow (every step is idempotent and tenant-scoped):
    task scope, channel assignment and send permission, the approval) and the outcome is recorded on
    the proposal by ``sync`` (``sent`` with the provider message id, or ``failed`` with a fixed code).
 
+An edit, or the renewal of a lapsed approval, is ``revise``: a NEW immutable proposal (own send task, own
+content hash, own approval) chained to the old one, whose approval is rejected or revoked first and whose
+expired approval is never revived. ``sent`` means the provider ACCEPTED the message, not that it arrived.
+
 Any change to the payload changes the digest, so an old approval authorizes nothing else. One
 proposal per originating task and one send task per proposal (idempotency keys), so retries, concurrent
 requests and crashes cannot send twice; a crash after the provider call needs a NEW approval to retry,
@@ -60,10 +64,14 @@ from app.tasks.repository import NewApproval, TaskRepository
 from app.tasks.service import TaskService
 
 # the one send tool per channel provider; the payload shape (to, subject, text) is the same
-SEND_TOOLS = {"agentmail": "agentmail.send_message", "gmail": "gmail.send_message"}
+SEND_TOOLS = {
+    "agentmail": "agentmail.send_message",
+    "gmail": "gmail.send_message",
+    "agentidentity": "agentidentity.send_message",
+}
 SEND_TOOL = SEND_TOOLS["agentmail"]  # the original name, kept for existing callers
 MAX_BODY = 20_000
-APPROVAL_TTL_SECONDS = 7 * 86_400  # a proposal waits for a person longer than the default day
+APPROVAL_TTL_SECONDS = 86_400  # an approval of a draft's exact content lives 24 hours (S4-T13)
 _EMAIL = re.compile(r"^[^\s@<>,;\"\\]{1,64}@[^\s@<>,;\"\\]{1,190}$")
 
 
@@ -103,6 +111,40 @@ class ReplyProposal(BaseModel):
     created_by: UUID
     created_at: datetime
     updated_at: datetime
+
+
+class InboundView(BaseModel):
+    """The email being answered, as the reviewer needs to see it (untrusted content: shown, never obeyed)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    sender: str
+    subject: str
+    text: str
+    thread_id: str
+    message_id: str
+    received_at: datetime
+
+
+class ReplyReview(BaseModel):
+    """Everything a human needs to decide on ONE proposal: the exact message, what it answers, the version
+    (the content hash), a plain state and whether the thread moved on since the draft was made."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    proposal: ReplyProposal
+    inbound: InboundView
+    version: str  # the first 12 characters of the content hash the approval is bound to
+    state: str  # PENDING_REVIEW, BLOCKED, APPROVED, SENDING, SENT (accepted by the provider), SEND_UNCERTAIN, REJECTED, EXPIRED, SUPERSEDED or FAILED
+    thread_changed: bool
+    expires_at: datetime | None
+    superseded_by: UUID | None = (
+        None  # a newer revision replaced this one (it can no longer be decided)
+    )
+    previous_id: UUID | None = None  # the revision this one replaced
+    reconcile_hint: str | None = (
+        None  # how a person can check an uncertain send (never an assertion)
+    )
 
 
 class NewReply(BaseModel):
@@ -167,8 +209,10 @@ class ReplyRepository(Protocol):
         status: ReplyStatus,
         error_code: str | None,
         message_id: str | None,
+        note: str | None,
     ) -> ReplyProposal | None:
-        """failed/outcome_unknown -> sent | failed/confirmed_not_sent, once (compare-and-set)."""
+        """failed/outcome_unknown -> sent | failed/confirmed_not_sent, once (compare-and-set). ``note``
+        (who resolved it, when, why) is kept in ``decision_reason``, which nothing writes afterwards."""
         ...
 
 
@@ -274,6 +318,7 @@ class InMemoryReplyRepository:
         status: ReplyStatus,
         error_code: str | None,
         message_id: str | None,
+        note: str | None,
     ) -> ReplyProposal | None:
         key, now = (principal.tenant.tenant_id, reply_id), self._clock()
         with self._lock:
@@ -289,6 +334,7 @@ class InMemoryReplyRepository:
                     "status": status,
                     "error_code": error_code,
                     "message_id": message_id,
+                    "decision_reason": note,
                     "sent_at": now if status is ReplyStatus.SENT else None,
                     "updated_at": now,
                 }
@@ -333,6 +379,7 @@ def failure_code(code: str | None) -> str:
 
 
 _THREAD = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_LINE_BREAK = re.compile(r"[\r\n]")
 _RFC_ID = re.compile(r"^<[^\s<>]{1,300}>$")
 
 
@@ -340,7 +387,7 @@ def _threading(provider: str, thread_id: str, message_id: str) -> dict[str, str]
     """What makes the reply belong to the original conversation, per provider. AgentMail: its reply
     endpoint, addressed by the provider message id. Gmail: threadId plus In-Reply-To/References (the
     RFC Message-ID). A field the original lacks is left out, never invented."""
-    if provider == "agentmail":
+    if provider in ("agentmail", "agentidentity"):
         return {"reply_to": message_id} if message_id and " " not in message_id else {}
     if provider == "gmail":
         out: dict[str, str] = {}
@@ -392,9 +439,28 @@ class ReplyService:
         """Make every completed inbound task's proposed reply reviewable. Idempotent."""
         created: list[ReplyProposal] = []
         for task, text in self._tasks.completed_inbound_tasks(service, limit):
+            if (task.idempotency_key or "").startswith("email-draft:"):
+                continue  # a DRAFT task: its content is the draft, not the model's closing words (below)
             if self._repo.find_by_origin(service.principal, task.id) is not None:
                 continue
             proposal = self._propose(service, task.id, task.agent_id, task.input["inbound"], text)
+            if proposal is not None:
+                created.append(proposal)
+        for task, snapshot in self._tasks.completed_draft_tasks(service, limit):
+            if self._repo.find_by_origin(service.principal, task.id) is not None:
+                continue
+            draft_subject, draft_text = snapshot.get("subject"), snapshot.get("text")
+            draft_to = snapshot.get("to")
+            if not (
+                isinstance(draft_subject, str)
+                and isinstance(draft_text, str)
+                and isinstance(draft_to, list)
+            ):
+                continue
+            proposal = self._propose(
+                service, task.id, task.agent_id, task.input["inbound"], draft_text,
+                subject=draft_subject, expect_to=[str(x) for x in draft_to],
+            )  # fmt: skip
             if proposal is not None:
                 created.append(proposal)
         return created
@@ -426,6 +492,9 @@ class ReplyService:
         agent_id: UUID | None,
         inbound: dict[str, str],
         text: str,
+        *,
+        subject: str | None = None,
+        expect_to: list[str] | None = None,
     ) -> ReplyProposal | None:
         sp = service.principal
         if agent_id is None:
@@ -440,7 +509,11 @@ class ReplyService:
         body = text.strip()[:MAX_BODY]
         if event is None or channel is None or agent is None or recipient is None or not body:
             return None  # nothing a person could review and send
-        subject = _subject(event.subject)
+        if expect_to is not None and expect_to != [recipient]:
+            return None  # a draft addressed to anyone but the sender is never offered
+        subject = subject if subject is not None else _subject(event.subject)
+        if not subject or len(subject) > 300 or _LINE_BREAK.search(subject):
+            return None
         proposal_id = uuid5(NAMESPACE_URL, f"nexoro-reply:{sp.tenant.tenant_id}:{origin_task_id}")
         assignment = next(
             (
@@ -611,18 +684,27 @@ class ReplyService:
         *,
         delivered: bool,
         message_id: str | None = None,
+        note: str | None = None,
     ) -> ReplyProposal:
         """A person checked the mailbox's Sent folder and records the truth about an uncertain send:
-        ``delivered`` (final: sent) or not (final: confirmed not sent). Owner only, once. Never
-        resends: a new message needs a new proposal."""
+        the provider accepted it (final: sent) or did not (final: confirmed not sent). Owner only, once;
+        who resolved it, when and why is kept in the proposal. Never resends: a new message needs a new
+        proposal."""
         self._require_reviewer(principal)
         self.get_proposal(principal, reply_id)  # 404 across tenants
+        stamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        record = (
+            f"resolved by {principal.user_id} at {stamp}: {'sent' if delivered else 'not sent'}"
+        )
+        if note and note.strip():
+            record += f": {' '.join(note.split())}"
         done = self._repo.resolve_uncertain(
             principal,
             reply_id,
             status=ReplyStatus.SENT if delivered else ReplyStatus.FAILED,
             error_code=None if delivered else NOT_SENT,
             message_id=(message_id or "")[:300] or None,
+            note=record[:500],
         )
         if done is None:
             raise ConflictError  # not uncertain (or already resolved)
@@ -639,6 +721,11 @@ class ReplyService:
     def _require_read(principal: TenantPrincipal) -> None:
         if principal.tenant.role not in MANAGE_ROLES:
             raise PermissionDeniedError
+
+    @staticmethod
+    def require_owner(principal: TenantPrincipal) -> None:
+        """Only a human owner decides, edits or resolves (checked before any platform identity is used)."""
+        ReplyService._require_reviewer(principal)
 
     @staticmethod
     def _require_reviewer(principal: TenantPrincipal) -> None:
@@ -658,6 +745,191 @@ class ReplyService:
             raise TenantNotFoundError
         return found
 
+    def _thread_changed(self, principal: TenantPrincipal, proposal: ReplyProposal) -> bool:
+        """DB-only: a LATER inbound message of the same thread is stored (what was already pulled)."""
+        event = self._channels.get_event(principal, proposal.event_id)
+        if event is None:
+            return False
+        return any(
+            other.thread_id == event.thread_id
+            and other.id != event.id
+            and other.received_at > event.received_at
+            for other in self._channels.list_events(principal, proposal.channel_id, 200)
+        )
+
+    def _successor(
+        self, principal: TenantPrincipal, proposal: ReplyProposal
+    ) -> ReplyProposal | None:
+        """The revision that replaced this proposal: its origin is this proposal's send task (one per task)."""
+        if proposal.send_task_id is None:
+            return None
+        return self._repo.find_by_origin(principal, proposal.send_task_id)
+
+    def _predecessor(self, principal: TenantPrincipal, proposal: ReplyProposal) -> UUID | None:
+        return next(
+            (
+                p.id
+                for p in self._repo.list_replies(principal, None, 200)
+                if p.send_task_id == proposal.origin_task_id
+            ),
+            None,
+        )
+
+    def _hint(self, principal: TenantPrincipal, proposal: ReplyProposal) -> str:
+        """Where a person can look to settle an uncertain send. Nexoro makes no automatic provider query
+        and never resends; whatever the Sent folder shows is what the owner records."""
+        channel = self._channels.get_channel(principal, proposal.channel_id)
+        where = (
+            f"Search the Sent folder of {proposal.inbox_address} (Gmail: in:sent to:{proposal.recipient})"
+            if channel is not None and channel.provider == "gmail"
+            else f"Look in the sent messages of the inbox {proposal.inbox_address} in the provider's console"
+        )
+        return (
+            f"{where} for the subject '{proposal.subject}' to {proposal.recipient}. If it is there, record "
+            "it as sent (the provider accepted it; that is not proof of delivery); if it is not, "
+            "record it as not sent. Nothing is ever resent automatically."
+        )
+
+    def revise(
+        self,
+        principal: TenantPrincipal,
+        service: ServicePrincipal,
+        reply_id: UUID,
+        *,
+        subject: str | None = None,
+        body: str | None = None,
+    ) -> ReplyProposal:
+        """Replace a proposal by a NEW immutable one: an edit (new subject and/or body) or a renewal of
+        a lapsed approval (same content). Owner only. The old proposal and its approval stay as they
+        were (the approval is revoked or rejected, never revived, and an expired one stays expired); the
+        new one has its own send task, content hash and approval, which a person must decide again. The
+        chain is linear: the new proposal's origin is the old one's send task, so concurrent revisions
+        of one proposal collapse to one (a different edit loses with ``ConflictError``)."""
+        self._require_reviewer(principal)
+        old = self.get_proposal(principal, reply_id)  # 404 across tenants
+        if service.principal.tenant.tenant_id != principal.tenant.tenant_id:
+            raise PermissionDeniedError
+        if old.send_task_id is None or old.approval_id is None or old.payload_digest is None:
+            raise ConflictError  # blocked: nothing was ever offered for approval
+        new_subject = subject if subject is not None else old.subject
+        new_body = (body if body is not None else old.body).strip()[:MAX_BODY]
+        if not new_body or not new_subject or len(new_subject) > 300:
+            raise ConflictError
+        if _LINE_BREAK.search(new_subject):
+            raise ConflictError
+        existing = self._successor(principal, old)
+        if existing is not None:
+            if (existing.subject, existing.body) == (new_subject, new_body):
+                return existing  # the same revision asked again
+            raise ConflictError  # someone already revised it differently
+        lapsed = old.status is ReplyStatus.FAILED and old.error_code == "approval_expired"
+        if not (old.status in (ReplyStatus.PENDING, ReplyStatus.APPROVED) or lapsed):
+            raise ConflictError  # decided, sent, or of unknown outcome: never revised
+        approval = self._tasks.get_approval(principal, old.approval_id)
+        unchanged = (new_subject, new_body) == (old.subject, old.body)
+        if unchanged and approval.status is not ApprovalStatus.EXPIRED:
+            raise ConflictError  # nothing changed and nothing lapsed
+        self._withdraw(principal, old, approval.status)
+        fresh = self._propose(
+            service,
+            old.send_task_id,
+            old.agent_id,
+            {"event_id": str(old.event_id)},
+            new_body,
+            subject=new_subject,
+            expect_to=[old.recipient],
+        )
+        if fresh is None or (fresh.subject, fresh.body) != (new_subject, new_body):
+            raise ConflictError  # could not be proposed, or a concurrent different revision won
+        telemetry.log(
+            "reply.revised",
+            tenant_id=fresh.tenant_id,
+            reply_id=fresh.id,
+            previous_id=old.id,
+            reviewer_id=principal.user_id,
+        )
+        return fresh
+
+    def _withdraw(
+        self, principal: TenantPrincipal, old: ReplyProposal, seen: ApprovalStatus
+    ) -> None:
+        """Make the old approval unusable before a revision exists. A consumed approval means the send
+        ran (or is running): that is never revised."""
+        if old.approval_id is None or old.payload_digest is None:
+            raise ConflictError
+        try:
+            if seen is ApprovalStatus.PENDING:
+                reason = "superseded by a revision"
+                self._tasks.reject(
+                    principal,
+                    old.approval_id,
+                    ApprovalDecision(payload_digest=old.payload_digest, reason=reason),
+                )
+            elif seen is ApprovalStatus.APPROVED:
+                self._tasks.revoke_approval(principal, old.approval_id)
+        except ConflictError:
+            pass  # lost a race or it just lapsed: judged by the re-read below
+        now = self._tasks.get_approval(principal, old.approval_id).status
+        if now not in (ApprovalStatus.REJECTED, ApprovalStatus.REVOKED, ApprovalStatus.EXPIRED):
+            raise ConflictError  # still usable, or already used
+
+    def review(self, principal: TenantPrincipal, reply_id: UUID) -> ReplyReview:
+        """The exact email, the message it answers and a plain state, for the human decision. Read only."""
+        proposal = self.get_proposal(principal, reply_id)
+        event = self._channels.get_event(principal, proposal.event_id)
+        if event is None:
+            raise TenantNotFoundError
+        approval = (
+            self._tasks.get_approval(principal, proposal.approval_id)
+            if proposal.approval_id is not None
+            else None
+        )
+        expired = approval is not None and approval.status is ApprovalStatus.EXPIRED
+        task = (
+            self._tasks.get(principal, proposal.send_task_id)
+            if proposal.send_task_id is not None
+            else None
+        )
+        successor = self._successor(principal, proposal)
+        if successor is not None:
+            state = "SUPERSEDED"
+        elif proposal.status is ReplyStatus.PENDING:
+            state = (
+                "BLOCKED" if proposal.blocked_reason else "EXPIRED" if expired else "PENDING_REVIEW"
+            )
+        elif proposal.status is ReplyStatus.APPROVED:
+            state = (
+                "EXPIRED"
+                if expired
+                else "SENDING"
+                if task and task.status is TaskStatus.RUNNING
+                else "APPROVED"
+            )
+        elif proposal.status is ReplyStatus.FAILED:
+            state = (
+                "SEND_UNCERTAIN"
+                if proposal.error_code == UNCERTAIN
+                else "EXPIRED"
+                if proposal.error_code == "approval_expired"
+                else "FAILED"
+            )
+        else:
+            state = proposal.status.value.upper()  # REJECTED or SENT
+        return ReplyReview(
+            proposal=proposal,
+            inbound=InboundView(
+                sender=event.sender, subject=event.subject, text=event.text,
+                thread_id=event.thread_id, message_id=event.message_id, received_at=event.received_at,
+            ),
+            version=(proposal.payload_digest or "")[:12],
+            state=state,
+            thread_changed=self._thread_changed(principal, proposal),
+            expires_at=approval.expires_at if approval is not None else None,
+            superseded_by=successor.id if successor is not None else None,
+            previous_id=self._predecessor(principal, proposal),
+            reconcile_hint=self._hint(principal, proposal) if state == "SEND_UNCERTAIN" else None,
+        )  # fmt: skip
+
     def approve(
         self, principal: TenantPrincipal, reply_id: UUID, payload_digest: str
     ) -> ReplyProposal:
@@ -665,6 +937,15 @@ class ReplyService:
         equal the proposal's (and so the approval gate's). Idempotent for the same reviewer."""
         self._require_reviewer(principal)
         proposal = self.get_proposal(principal, reply_id)
+        if self._successor(principal, proposal) is not None:
+            raise ConflictError  # a newer revision replaced it: only that one can be decided
+        if (
+            proposal.approval_id is not None
+            and proposal.status in (ReplyStatus.PENDING, ReplyStatus.APPROVED)
+            and self._tasks.get_approval(principal, proposal.approval_id).status
+            is ApprovalStatus.EXPIRED
+        ):
+            raise ConflictError  # the 24 hours are over: an old decision authorizes nothing
         if proposal.status is not ReplyStatus.PENDING:
             if (
                 proposal.reviewer_id == principal.user_id
@@ -680,6 +961,8 @@ class ReplyService:
             raise ConflictError  # cannot be sent as things stand
         if payload_digest != proposal.payload_digest:
             raise ConflictError  # a decision about some other message
+        if self._thread_changed(principal, proposal):
+            raise ConflictError  # a newer message arrived in the thread: a person must look again
         agent = self._agents.get(principal, proposal.agent_id)
         if agent is None or not agent.enabled or agent.lifecycle is not AgentLifecycle.ACTIVE:
             raise ConflictError
@@ -714,6 +997,8 @@ class ReplyService:
     ) -> ReplyProposal:
         self._require_reviewer(principal)
         proposal = self.get_proposal(principal, reply_id)
+        if self._successor(principal, proposal) is not None:
+            raise ConflictError
         if proposal.status is not ReplyStatus.PENDING:
             if (
                 proposal.status is ReplyStatus.REJECTED

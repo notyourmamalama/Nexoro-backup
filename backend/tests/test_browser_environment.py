@@ -111,12 +111,14 @@ class Rig:
         outbox: bool = False,
         master: bytes = MASTER,
         limits: Limits | None = None,
+        extra: tuple[Any, ...] = (),
     ) -> None:
         self.env = e = Env()
         self.backend: Any = backend or FakeBrowserBackend(master, SITE)
         self.outbox = Outbox() if outbox else None
+        # `extra`: further registered providers (API-key connectors), each connected, granted and in scope
         registry = ToolRegistry(
-            [e.provider, BrowserProvider(), *([self.outbox] if self.outbox else [])]
+            [e.provider, BrowserProvider(), *([self.outbox] if self.outbox else []), *extra]
         )
         self.service = ConnectionService(e.repo, registry, e.cipher, e.clock.now, agents=e.agents)
         active = ActiveSandboxes()
@@ -142,11 +144,15 @@ class Rig:
         self.runner = TaskRunner(self.tasks, self.executor, self.sandbox, model=model, **kw)
         self.agent = e.agent()
         self.connection = self.connect(domains)
-        tools = IDS + (["outbox.send"] if outbox else [])
+        extra_ids = [t.id for p in extra for t in p.tools]
+        tools = IDS + (["outbox.send"] if outbox else []) + extra_ids
         self.skill = e.skill(self.agent, tools)
         self.scope = tools
         if outbox:
             c = self.service.connect_api_key(OWNER, "outbox", "out", PLACEHOLDER_KEY)
+            self.service.grant(OWNER, c.id, self.agent)
+        for p in extra:
+            c = self.service.connect_api_key(OWNER, p.spec.id, p.spec.id, PLACEHOLDER_KEY)
             self.service.grant(OWNER, c.id, self.agent)
 
     def connect(self, domains: str | None) -> Any:

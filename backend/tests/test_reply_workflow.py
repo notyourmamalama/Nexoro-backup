@@ -536,3 +536,31 @@ def test_http_review_actions_follow_the_roles_and_the_digest_the_reviewer_was_sh
     assert (
         http.send("POST", path + "/reject", "owner_a", {"reason": "late"}).status_code == 409
     )  # final
+
+
+def test_http_the_review_view_shows_the_exact_message_what_it_answers_and_a_plain_state(
+    m: Mail,
+) -> None:
+    from tests.rbac_support import TENANT_B
+    from tests.test_channels_identity import Http
+
+    f = Flow(m)
+    http = Http(m)
+    http.w.app.state.reply_repository = m.reply_repo
+    p = proposed(f)
+    path = f"/replies/{p.id}/review"
+    assert http.send("GET", path, "viewer_a").status_code == 403
+    assert http.send("GET", path, None).status_code == 401
+    assert http.send("GET", path, "owner_a", tenant=TENANT_B).status_code in (403, 404)
+    shown = http.send("GET", path, "member_a").json()
+    assert (
+        shown["proposal"]["recipient"],
+        shown["proposal"]["body"],
+        shown["inbound"]["sender"],
+        shown["state"],
+    ) == ("jane@example.com", PROPOSAL, "Jane <jane@example.com>", "PENDING_REVIEW")
+    assert (
+        shown["version"] == p.payload_digest[:12]
+        and shown["thread_changed"] is False
+        and shown["expires_at"]
+    )

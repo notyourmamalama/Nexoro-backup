@@ -8,6 +8,8 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from app.agents.models import AgentVersionCreate
+from app.agents.service import AgentService
 from app.llm.contracts import ModelError, ModelStepSpec
 from app.tasks.models import TaskCreate, TaskStatus
 from tests.test_connectors import OWNER
@@ -69,6 +71,23 @@ def test_asking_for_a_stronger_tier_than_the_agents_own_is_refused_by_the_gatewa
         w.providers["p-worker"].requests == []
         and w.rig.tasks.get(OWNER, task.id).status is TaskStatus.FAILED
     )
+
+
+def test_a_task_keeps_the_tier_ceiling_of_the_agent_version_it_was_pinned_to() -> None:
+    """Publishing a stronger version of the agent afterwards must not raise the ceiling of a task already pinned
+    to the nano version: the gateway ceiling comes from the PINNED version, never the current one."""
+    w = World(nano=[say("never")], worker=[say("never")])
+    task = tier_task(w, w.nano_agent, tier="worker")  # created (and pinned) while the agent is nano
+    AgentService(w.rig.env.agents).create_version(
+        OWNER, w.nano_agent, AgentVersionCreate(tier="worker", publish=True)
+    )
+    assert (
+        w.rig.tasks.agent_tier(OWNER, w.nano_agent) == "worker"
+    )  # the agent itself is now a worker
+    report = w.run()
+    assert (report.outcome, report.error_code) == ("failed", "model_tier_not_allowed")
+    assert w.providers["p-worker"].requests == []  # still refused before any provider
+    assert w.rig.tasks.get(OWNER, task.id).status is TaskStatus.FAILED
 
 
 def test_a_nano_step_hands_over_after_a_qualifying_failure_keeping_the_work_and_context() -> None:

@@ -65,10 +65,11 @@ class Worker:
             return False
         for sweep in sweeps:
             logger.info(
-                "inbound tenant=%s outcome=%s reason=%s events=%d",
+                "inbound tenant=%s outcome=%s reason=%s events=%d pulled=%d planned=%d",
                 sweep.tenant_id, sweep.outcome, sweep.reason, len(sweep.results),
+                sweep.pulled, sweep.planned,
             )  # fmt: skip
-        return any(s.results for s in sweeps)
+        return any(s.results or s.planned for s in sweeps)
 
     def run(self) -> int:
         logger.info("worker started")

@@ -15,6 +15,7 @@ from app.api.admin import router as admin_router
 from app.api.auth_errors import register_auth_error_handlers
 from app.api.client import channels as channel_routes
 from app.api.client import router as client_router
+from app.comms.drafts import DraftLedger
 from app.comms.pubsub import KeySource, PushConfig
 from app.comms.replies import ReplyRepository
 from app.comms.repository import ChannelRepository
@@ -76,6 +77,7 @@ def create_app(
     tier_aliases: Mapping[str, str] | None = None,
     channels: ChannelRepository | None = None,
     replies: ReplyRepository | None = None,
+    draft_ledger: DraftLedger | None = None,
     webhook_identities: Callable[[UUID], ServicePrincipal | None] | None = None,
     gmail_push: tuple[PushConfig, KeySource] | None = None,
 ) -> FastAPI:
@@ -153,6 +155,7 @@ def create_app(
     app.state.credential_cipher = credential_cipher
     app.state.channel_repository = channels
     app.state.reply_repository = replies
+    app.state.draft_ledger = draft_ledger  # owner reconciliation; none: those routes answer 503
     app.state.webhook_identities = webhook_identities  # who a verified delivery acts as, per tenant
     app.state.gmail_push = gmail_push  # (audience/service account/topic, Google's key source)
     app.state.evaluation_repository = evaluations

@@ -337,7 +337,7 @@ def test_an_uncertain_send_is_resolved_exactly_once_and_only_when_uncertain(stac
     repo = r.replies._repo
     assert (
         repo.resolve_uncertain(
-            r.w.po, p.id, status=ReplyStatus.SENT, error_code=None, message_id="x"
+            r.w.po, p.id, status=ReplyStatus.SENT, error_code=None, message_id="x", note=None
         )
         is None
     )  # not failed yet
@@ -348,10 +348,60 @@ def test_an_uncertain_send_is_resolved_exactly_once_and_only_when_uncertain(stac
     results = threads(
         6,
         lambda i: repo.resolve_uncertain(
-            r.w.po, p.id, status=ReplyStatus.FAILED, error_code=NOT_SENT, message_id=None
+            r.w.po,
+            p.id,
+            status=ReplyStatus.FAILED,
+            error_code=NOT_SENT,
+            message_id=None,
+            note=f"resolved by {i}",
         ),
     )
     assert len([x for x in results if x is not None]) == 1  # the compare-and-set has one winner
     done = r.replies.get_proposal(r.w.po, p.id)
     assert (done.status, done.error_code, done.sent_at) == (ReplyStatus.FAILED, NOT_SENT, None)
+    assert (done.decision_reason or "").startswith("resolved by ")  # who resolved it is kept
     assert r.replies.list_uncertain(r.w.po) == []
+
+
+def test_a_revision_is_a_new_proposal_chained_to_the_old_one_and_concurrent_revisions_collapse(
+    stack: Stack,
+) -> None:
+    r, other = Rig(stack), Rig(stack)
+    r.complete_inbound()
+    p = r.proposal()
+    old_approval = p.approval_id
+    outcomes = threads(
+        5,
+        lambda i: _try(lambda: r.replies.revise(r.w.po, r.w.service, p.id, body=f"Edit {i % 2}")),
+    )
+    made = [x for x in outcomes if not isinstance(x, Exception)]
+    assert made and len({x.id for x in made}) == 1 and len({x.body for x in made}) == 1
+    new = made[0]
+    assert new.origin_task_id == p.send_task_id and new.payload_digest != p.payload_digest
+    assert len(r.replies.list_proposals(r.w.po)) == 2
+    asked = stack.tasks_repo.list_approvals(r.w.po, status=None, task_id=new.send_task_id, limit=50)
+    assert [x.payload_digest for x in asked] == [
+        new.payload_digest
+    ]  # no orphan approval on the shared task
+    assert stack.tasks.get_approval(r.w.po, old_approval).status is ApprovalStatus.REJECTED
+    review = r.replies.review(r.w.po, p.id)
+    assert review.state == "SUPERSEDED" and review.superseded_by == new.id
+    assert r.replies.review(r.w.po, new.id).previous_id == p.id
+    with pytest.raises(ConflictError):
+        r.replies.approve(r.w.po, p.id, p.payload_digest)
+    with pytest.raises(ConflictError):
+        r.replies.approve(r.w.po, new.id, p.payload_digest)  # the old hash covers nothing new
+    assert r.replies.approve(r.w.po, new.id, new.payload_digest).status is ReplyStatus.APPROVED
+    with pytest.raises(TenantNotFoundError):
+        other.replies.revise(principal_of(other.w.owner), other.w.service, p.id, body="x")
+    with pytest.raises(DbError):
+        stack.sql(
+            r.w.owner, "UPDATE nexoro.reply_proposals SET body = 'x' WHERE id = %s", (new.id,)
+        )
+
+
+def _try(call: Any) -> Any:
+    try:
+        return call()
+    except Exception as e:  # noqa: BLE001 - the loser of a race is recorded, not raised
+        return e

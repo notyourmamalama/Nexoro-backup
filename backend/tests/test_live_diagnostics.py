@@ -489,7 +489,7 @@ def test_a_clean_process_table_reports_no_hits_and_the_renderers_seccomp(tmp_pat
         ("key on a command line", {"cmd": b"tool\0--key=KEYHEX\0"}, "FAIL"),
         ("a credential variable", {"env": b"E2B_API_KEY=anything\0"}, "FAIL"),
         ("a NEXORO variable", {"env": b"NEXORO_E2B_TEMPLATE=x\0"}, "FAIL"),
-        ("a provider-set E2B variable", {"env": b"E2B_SANDBOX_ID=abc\0"}, "INCONCLUSIVE"),
+        ("a provider-set E2B variable", {"env": b"E2B_TEAM_ID=abc\0"}, "INCONCLUSIVE"),
     ],
 )
 def test_the_inspection_finds_a_secret_or_ambient_variable_wherever_it_hides(
@@ -576,18 +576,60 @@ def test_the_api_key_verdict_is_a_fail_if_a_variable_named_like_it_exists_and_ne
 
 
 @pytest.mark.parametrize(
-    ("code", "seconds", "verdict"),
+    ("code", "seconds", "loaded", "verdict"),
     [
-        ("driver_timeout", 31.0, "PASS"),
-        ("environment_error", 74.9, "PASS"),
-        ("no_fault", 5.0, "INCONCLUSIVE"),
-        ("driver_timeout", 75.0, "INCONCLUSIVE"),
+        # PASS: the next action failed the way a hung environment fails, within the limit
+        ("driver_timeout", 31.0, True, "PASS"),
+        ("driver_unavailable", 1.0, True, "PASS"),
+        ("reply_invalid", 30.0, True, "PASS"),
+        ("environment_error", 74.9, True, "PASS"),
+        # FAIL: it succeeded, or it reached or passed the limit
+        ("no_fault", 5.0, True, "FAIL"),
+        ("driver_timeout", 75.0, True, "FAIL"),
+        ("environment_timeout", 200.0, True, "FAIL"),
+        ("no_fault", 90.0, True, "FAIL"),
+        # INCONCLUSIVE: nothing reliable was observed
+        ("driver_timeout", 31.0, False, "INCONCLUSIVE"),
+        ("no_fault", 5.0, False, "INCONCLUSIVE"),
+        ("credential_expired", 1.0, True, "INCONCLUSIVE"),
+        ("action_refused", 1.0, True, "INCONCLUSIVE"),
+        ("environment_unavailable", 1.0, True, "INCONCLUSIVE"),
+        ("environment_unknown", 0.0, True, "INCONCLUSIVE"),
+        ("some_new_code", 3.0, True, "INCONCLUSIVE"),
     ],
 )
-def test_a_runaway_page_is_only_a_pass_if_the_next_action_fails_and_does_so_in_time(
-    code: str, seconds: float, verdict: str
+def test_a_runaway_page_verdict_is_pass_fail_or_inconclusive(
+    code: str, seconds: float, loaded: bool, verdict: str
 ) -> None:
-    assert live.runaway_verdict(code, seconds) == verdict
+    assert live.runaway_verdict(code, seconds, loaded) == verdict
+
+
+@pytest.mark.parametrize(
+    ("code", "reply", "seconds", "loaded"),
+    [
+        ("ok", {"text": "NEXORO-RUNAWAY-PAGE"}, 1.0, True),
+        (
+            "ok",
+            {"text": "NEXORO-SYNTHETIC-INDEX-OK"},
+            1.0,
+            False,
+        ),  # another page: not deployed, or not reached
+        ("ok", None, 1.0, False),
+        (
+            "driver_unavailable",
+            None,
+            31.0,
+            True,
+        ),  # loading it wedged the daemon until it ended itself
+        ("driver_unavailable", None, 2.0, False),  # died too soon to be a hang
+        ("navigation_failed", None, 31.0, False),
+        ("destination_not_allowed", None, 31.0, False),
+    ],
+)
+def test_the_runaway_page_counts_as_having_run_only_on_evidence(
+    code: str, reply: Any, seconds: float, loaded: bool
+) -> None:
+    assert live.runaway_loaded(code, reply, seconds) is loaded
 
 
 def test_the_timeouts_nest_so_the_daemon_ends_a_hang_before_any_caller_gives_up() -> None:

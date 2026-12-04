@@ -9,7 +9,9 @@ request body or an error. Every failure becomes a fixed ``ModelError`` code; a p
 body is never echoed."""
 
 import json
+import logging
 import re
+import time
 from collections.abc import Mapping
 from typing import Any
 
@@ -18,12 +20,21 @@ from pydantic import SecretStr, ValidationError
 
 from app.llm.contracts import ModelError, ModelRequest, ModelResponse, ToolUse, Turn, Usage
 
+logger = logging.getLogger("nexoro.llm.openai_compat")
 NVIDIA_URL = "https://integrate.api.nvidia.com/v1"
 _FINISH = {
     "stop": "end_turn",
     "tool_calls": "tool_use",
     "function_call": "tool_use",
     "length": "max_tokens",
+}
+# upstream status -> the sanitized category written to the log; the ``ModelError`` code is unchanged
+_CATEGORIES = {
+    401: "auth_failed",
+    403: "auth_failed",
+    404: "model_not_found",
+    429: "rate_limited",
+    504: "gateway_timeout",
 }
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL)
 
@@ -113,6 +124,22 @@ class OpenAICompatibleProvider:
     def __repr__(self) -> str:  # the key is never shown
         return f"<OpenAICompatibleProvider {self.name}>"
 
+    def _log_failure(
+        self,
+        request: ModelRequest,
+        category: str,
+        status: int | None,
+        exception: str | None,
+        started: float,
+    ) -> None:
+        """What a bare ``provider_unavailable`` hides: the sanitized category, the upstream status (if any), the
+        exception CLASS name (never its text) and how long the request took. No key, header, body or prompt."""
+        logger.warning(
+            "model request failed: provider=%s model=%s tenant=%s category=%s status=%s exception=%s elapsed_ms=%d",
+            self.name, request.model, request.tenant_id, category, status or "-", exception or "-",
+            int((time.monotonic() - started) * 1000),
+        )  # fmt: skip
+
     def complete(self, request: ModelRequest) -> ModelResponse:
         body: dict[str, Any] = {
             "model": request.model,
@@ -135,23 +162,38 @@ class OpenAICompatibleProvider:
         for key, value in self._options.items():
             if key != "tool_choice" or request.tools:  # tool_choice only makes sense with tools
                 body[key] = value
+        started = time.monotonic()
         try:
             http = self._client.post(
                 f"{self._base}/chat/completions",
                 json=body,
                 headers={"Authorization": f"Bearer {self._key.get_secret_value()}"},
             )
-        except httpx.HTTPError:
+        except httpx.HTTPError as error:
+            timed_out = isinstance(error, httpx.TimeoutException)
+            self._log_failure(
+                request,
+                "gateway_timeout" if timed_out else "provider_unavailable",
+                None,
+                type(error).__name__,
+                started,
+            )
             raise ModelError("provider_unavailable", retryable=True) from None
-        if http.status_code == 429:
+        status = http.status_code
+        if status != 200:
+            category = _CATEGORIES.get(status) or (
+                "provider_outage" if status >= 500 else "provider_rejected"
+            )
+            self._log_failure(request, category, status, None, started)
+        if status == 429:
             raise ModelError("rate_limited", retryable=True)
-        if http.status_code >= 500:
+        if status >= 500:
             raise ModelError("provider_unavailable", retryable=True)
-        if http.status_code in (401, 403):
+        if status in (401, 403):
             raise ModelError("provider_auth")
-        if http.status_code == 404:
+        if status == 404:
             raise ModelError("model_not_found")  # an unknown model id or endpoint: never retried
-        if http.status_code != 200:
+        if status != 200:
             raise ModelError("provider_rejected")
         try:
             data = http.json()

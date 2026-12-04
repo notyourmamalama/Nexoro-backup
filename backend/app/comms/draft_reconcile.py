@@ -5,16 +5,19 @@ ONE read-only provider request (list the mailbox, keep outbound drafts' ids, thr
 pure decision in ``app.comms.drafts.reconcile``. Nothing is created, edited, deleted or sent; the only
 write is the ledger row, and only when the owner confirms the exact draft id the lookup proposed."""
 
+from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
 from app.comms.drafts import (
     DraftLedger,
+    DraftRecord,
     DraftState,
     ProviderDraft,
     Reconciliation,
     reconcile,
 )
+from app.comms.models import Channel, ChannelEvent
 from app.comms.repository import ChannelRepository
 from app.connectors import agentidentity
 from app.connectors.crypto import CredentialError
@@ -22,8 +25,31 @@ from app.connectors.models import ExecutionStatus
 from app.connectors.provider import ProviderError, ToolRegistry
 from app.connectors.repository import ConnectorRepository
 from app.connectors.service import ConnectionService
-from app.core.security.contracts import PermissionDeniedError, TenantPrincipal, TenantRole
+from app.core.security.contracts import (
+    PermissionDeniedError,
+    TenantNotFoundError,
+    TenantPrincipal,
+    TenantRole,
+)
+from app.tasks.models import TaskStatus
 from app.tasks.service import TaskService
+
+# an attempt whose task has ended; any other task may still be running or retry
+_ENDED = frozenset({TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED})
+_OPEN = (DraftState.CREATING, DraftState.UNCERTAIN)
+_SCAN = 200  # shortcut: the oldest 200 open rows are filtered by task state; page it if a tenant ever has more
+
+
+@dataclass(frozen=True, slots=True)
+class Unresolved:
+    record: DraftRecord
+    event: ChannelEvent
+    channel: Channel
+
+
+def _owner(principal: TenantPrincipal) -> None:
+    if principal.tenant.role is not TenantRole.OWNER:
+        raise PermissionDeniedError  # a person decides: owners only
 
 
 class DraftReconciler:
@@ -42,6 +68,38 @@ class DraftReconciler:
         self._connectors = connectors
         self._registry = registry
         self._tasks = tasks
+
+    def unresolved(self, principal: TenantPrincipal, limit: int = 50) -> list[Unresolved]:
+        """Drafts whose outcome is unknown and whose attempt is over. Reads only this database."""
+        _owner(principal)
+        found: list[Unresolved] = []
+        for row in self._ledger.list_unresolved(principal, _SCAN):
+            if len(found) == limit:
+                break
+            if self._tasks.get(principal, row.task_id).status not in _ENDED:
+                continue
+            event = self._channels.get_event(principal, row.event_id)
+            channel = self._channels.get_channel(principal, row.channel_id)
+            if event is not None and channel is not None:
+                found.append(Unresolved(row, event, channel))
+        return found
+
+    def resolve(
+        self, principal: TenantPrincipal, event_id: UUID, confirm: str | None = None
+    ) -> Reconciliation:
+        """``run`` for one ledger row: the task is the ROW's, never the caller's. Without ``confirm`` this
+        only looks. Nothing is looked up for a row that is not open or whose attempt may still run."""
+        _owner(principal)
+        row = self._ledger.get(principal, event_id)
+        if row is None:
+            raise TenantNotFoundError  # also another tenant's, and a draft from before the ledger
+        if row.state is DraftState.CREATED:
+            return Reconciliation("already_recorded", row.provider_draft_id)
+        if row.state not in _OPEN:
+            return Reconciliation("refused", reason="not_unresolved")
+        if self._tasks.get(principal, row.task_id).status not in _ENDED:
+            return Reconciliation("refused", reason="task_still_running")
+        return self.run(principal, event_id=event_id, task_id=row.task_id, confirm=confirm)
 
     def run(
         self,

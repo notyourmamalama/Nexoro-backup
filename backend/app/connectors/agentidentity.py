@@ -136,6 +136,9 @@ _REF: dict[str, Any] = {
         # the provider's own confirmation, as short lowercase words (a draft is ``folder: drafts``)
         "status": {"type": "string", "maxLength": 32},
         "folder": {"type": "string", "maxLength": 32},
+        "snapshot": {
+            "type": "object"
+        },  # a created draft's exact to, subject, text and reply target
     },
     "required": ["message_id"],
 }
@@ -783,7 +786,14 @@ class AgentIdentityProvider:
                 payload["in_reply_to_message_id"] = args["reply_to"]
             if tool_id == DRAFT:
                 self._require_ledger_claim(args, inbox)  # before any request is built or sent
-                return self._ref(self._send("POST", f"{base}/drafts", key, payload=payload))
+                made = self._ref(self._send("POST", f"{base}/drafts", key, payload=payload))
+                # the exact content that left for the provider: the durable snapshot a person reviews (S4-T13)
+                made["snapshot"] = {
+                    **payload,
+                    **({"reply_to": args["reply_to"]} if args.get("reply_to") else {}),
+                }
+                made["snapshot"].pop("in_reply_to_message_id", None)
+                return made
             # the same approved payload always carries the same key, so a repeat is the provider's duplicate
             digest = hashlib.sha256(json.dumps([inbox, payload], sort_keys=True).encode())
             return self._ref(

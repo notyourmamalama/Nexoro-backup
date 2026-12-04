@@ -35,10 +35,18 @@ from app.api.client.skills import get_skill_repository
 from app.api.client.tasks import get_task_repository, get_task_service
 from app.api.deps import no_store, parse_tenant_id, require
 from app.comms import pubsub
+from app.comms.draft_reconcile import DraftReconciler
+from app.comms.drafts import DraftLedger
 from app.comms.gmail_sync import GmailSync, SyncFailed
 from app.comms.inbound import DraftPlanner, InboundRouter
 from app.comms.models import Assignment, Channel, ChannelEvent, EventStatus
-from app.comms.replies import ReplyProposal, ReplyRepository, ReplyService, ReplyStatus
+from app.comms.replies import (
+    ReplyProposal,
+    ReplyRepository,
+    ReplyReview,
+    ReplyService,
+    ReplyStatus,
+)
 from app.comms.repository import ChannelRepository
 from app.comms.service import ChannelService, InboundService, WebhookRejected
 from app.comms.webhook import MAX_BODY_BYTES
@@ -403,6 +411,100 @@ def get_reply_service(
 Replies = Annotated[ReplyService, Depends(get_reply_service)]
 
 
+# ------------------------------------------------- drafts whose outcome is unknown (owner only)
+
+
+def get_draft_reconciler(
+    request: Request,
+    channels: Annotated[ChannelRepository, Depends(get_channel_repository)],
+    connections: Connections,
+    connectors: Annotated[ConnectorRepository, Depends(get_connector_repository)],
+    registry: Annotated[ToolRegistry, Depends(get_tool_registry)],
+    tasks: Annotated[TaskService, Depends(get_task_service)],
+) -> DraftReconciler:
+    ledger: DraftLedger | None = getattr(request.app.state, "draft_ledger", None)
+    if ledger is None:
+        raise InfrastructureUnavailableError(InfrastructureReason.DATABASE)
+    return DraftReconciler(channels, ledger, connections, connectors, registry, tasks)
+
+
+Reconciler = Annotated[DraftReconciler, Depends(get_draft_reconciler)]
+
+
+class UnresolvedDraft(BaseModel):
+    event_id: UUID
+    task_id: UUID
+    agent_id: UUID
+    channel_id: UUID
+    connection_id: UUID
+    mailbox: str
+    sender: str
+    subject: str
+    thread_id: str
+    state: str
+    error_code: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class DraftOutcome(BaseModel):
+    outcome: str  # recorded, candidate, already_recorded, ambiguous, not_found, refused
+    provider_draft_id: str | None = None
+    reason: str | None = None
+
+
+class DraftConfirmation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    provider_draft_id: str = Field(min_length=1, max_length=300)  # the candidate the lookup showed
+
+
+@router.get("/drafts-unresolved", response_model=list[UnresolvedDraft])
+def list_unresolved_drafts(
+    principal: Principal,
+    reconciler: Reconciler,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> list[UnresolvedDraft]:
+    return [
+        UnresolvedDraft(
+            event_id=d.record.event_id,
+            task_id=d.record.task_id,
+            agent_id=d.record.agent_id,
+            channel_id=d.record.channel_id,
+            connection_id=d.channel.connection_id,
+            mailbox=d.channel.address,
+            sender=d.event.sender,
+            subject=d.event.subject,
+            thread_id=d.event.thread_id,
+            state=d.record.state.value,
+            error_code=d.record.error_code,
+            created_at=d.record.created_at,
+            updated_at=d.record.updated_at,
+        )
+        for d in reconciler.unresolved(principal, limit)
+    ]
+
+
+@router.post("/drafts/{event_id}/lookup", response_model=DraftOutcome)
+def lookup_draft(event_id: str, principal: Principal, reconciler: Reconciler) -> DraftOutcome:
+    """ONE read-only provider request. Records nothing."""
+    found = reconciler.resolve(principal, parse_tenant_id(event_id))
+    return DraftOutcome(
+        outcome=found.outcome, provider_draft_id=found.provider_draft_id, reason=found.reason
+    )
+
+
+@router.post("/drafts/{event_id}/confirm", response_model=DraftOutcome)
+def confirm_draft(
+    event_id: str, principal: Principal, reconciler: Reconciler, body: DraftConfirmation
+) -> DraftOutcome:
+    """Looks again, and records the draft only if the lookup still proves exactly this id."""
+    done = reconciler.resolve(principal, parse_tenant_id(event_id), confirm=body.provider_draft_id)
+    return DraftOutcome(
+        outcome=done.outcome, provider_draft_id=done.provider_draft_id, reason=done.reason
+    )
+
+
 class ReplyApproval(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -427,6 +529,12 @@ def list_replies(
     return service.list_proposals(principal, status_filter, limit)
 
 
+@router.get("/replies/{reply_id}/review", response_model=ReplyReview)
+def review_reply(reply_id: str, principal: Principal, service: Replies) -> ReplyReview:
+    """What a person needs to decide: the exact message, the email it answers, the version and the state."""
+    return service.review(principal, parse_tenant_id(reply_id))
+
+
 @router.get("/replies/{reply_id}", response_model=ReplyProposal)
 def read_reply(reply_id: str, principal: Principal, service: Replies) -> ReplyProposal:
     return service.get_proposal(principal, parse_tenant_id(reply_id))
@@ -435,8 +543,18 @@ def read_reply(reply_id: str, principal: Principal, service: Replies) -> ReplyPr
 class ReplyResolution(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    delivered: bool  # the owner checked the mailbox: the message did (or did not) go out
+    delivered: (
+        bool  # the owner checked the mailbox: the provider did (or did not) accept the message
+    )
     message_id: str | None = Field(default=None, max_length=300)
+    note: str | None = Field(default=None, max_length=300)
+
+
+class ReplyRevision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    subject: str | None = Field(default=None, min_length=1, max_length=300)
+    body: str | None = Field(default=None, min_length=1, max_length=20_000)
 
 
 @router.get("/replies-uncertain", response_model=list[ReplyProposal])
@@ -454,7 +572,26 @@ def resolve_reply(
     reply_id: str, principal: Principal, service: Replies, body: ReplyResolution
 ) -> ReplyProposal:
     return service.resolve(
-        principal, parse_tenant_id(reply_id), delivered=body.delivered, message_id=body.message_id
+        principal,
+        parse_tenant_id(reply_id),
+        delivered=body.delivered,
+        message_id=body.message_id,
+        note=body.note,
+    )
+
+
+@router.post("/replies/{reply_id}/revise", response_model=ReplyProposal)
+def revise_reply(
+    reply_id: str, principal: Principal, service: Replies, request: Request, body: ReplyRevision
+) -> ReplyProposal:
+    """Edit or renew a proposal: a NEW proposal with its own hash and approval (the old one is withdrawn)."""
+    service.require_owner(principal)
+    identities = getattr(request.app.state, "webhook_identities", None)
+    identity = identities(principal.tenant.tenant_id) if identities is not None else None
+    if identity is None:
+        raise HTTPException(status_code=503)  # no platform identity to create the send task with
+    return service.revise(
+        principal, identity, parse_tenant_id(reply_id), subject=body.subject, body=body.body
     )
 
 

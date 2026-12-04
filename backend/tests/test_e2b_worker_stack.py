@@ -73,7 +73,7 @@ def test_the_whole_stack_passes_with_exactly_one_sandbox_and_a_clean_cleanup(
 ) -> None:
     checks, sdk = run(ledger, tmp=tmp_path)
     assert failed(checks) == []
-    assert len(checks) == 11  # 7 outcome checks and 4 lifecycle checks
+    assert len(checks) == 12  # 8 outcome checks and 4 lifecycle checks
     assert len(sdk.created) == 1 and sdk.killed == ["sbx1"] and sdk.acts == 2
     assert ledger.attempts() == 8 and not (tmp_path / "ledger.lock").exists()
     [made] = sdk.created
@@ -103,11 +103,34 @@ def test_a_secret_in_a_page_is_caught_by_the_non_disclosure_check(
     ledger: Ledger, tmp_path: Path
 ) -> None:
     sdk = DriverSdk()
-    sdk.site = {GATE.target_url: Spec(title="t", text=f"oops {GATE.api_key.get_secret_value()}")}
+    sdk.site = {
+        GATE.target_url: Spec(
+            title="t", text=f"NEXORO-SYNTHETIC-INDEX-OK oops {GATE.api_key.get_secret_value()}"
+        )
+    }
     checks, _ = run(ledger, sdk, tmp_path)
     assert failed(checks) == [
         "no key, master key or environment key appears in results, audit or model input"
     ]
+
+
+def test_a_snapshot_without_the_pages_own_text_fails_even_though_navigation_succeeded(
+    ledger: Ledger, tmp_path: Path
+) -> None:
+    sdk = DriverSdk()
+    sdk.site = {GATE.target_url: Spec(title="Some other page", text="a different page entirely")}
+    checks, _ = run(ledger, sdk, tmp_path)
+    assert failed(checks) == [
+        "the snapshot text carries the synthetic page's own marker, not just a successful navigation"
+    ]  # the navigation, the policy digests, the audit and the cleanup all still pass
+
+
+def test_the_snapshot_check_reports_a_count_and_never_the_page_text(
+    ledger: Ledger, tmp_path: Path
+) -> None:
+    checks, _ = run(ledger, tmp=tmp_path)
+    [snap] = [c for c in checks if c.name.startswith("the snapshot text carries")]
+    assert snap.ok and snap.detail.startswith("chars=") and "NEXORO" not in snap.detail
 
 
 def test_a_provider_fault_fails_the_checks_and_still_cleans_up(

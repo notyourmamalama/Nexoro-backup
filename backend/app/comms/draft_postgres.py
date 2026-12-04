@@ -34,6 +34,10 @@ _TAKE_OVER = (
     f"RETURNING {_C}"
 )
 _GET = f"SELECT {_C} FROM nexoro.channel_drafts WHERE tenant_id = %s AND event_id = %s"
+_UNRESOLVED = (
+    f"SELECT {_C} FROM nexoro.channel_drafts WHERE tenant_id = %s AND state IN ('creating', 'uncertain') "
+    "ORDER BY created_at, id LIMIT %s"
+)
 _FINISH = (
     "UPDATE nexoro.channel_drafts SET state = %s, provider_draft_id = %s, thread_id = %s, error_code = %s, "
     "updated_at = pg_catalog.now() WHERE tenant_id = %s AND event_id = %s AND task_id = %s "
@@ -46,7 +50,8 @@ _DISPATCH = (
 )
 _RECONCILE = (
     "UPDATE nexoro.channel_drafts SET state = 'created', provider_draft_id = %s, thread_id = %s, "
-    "error_code = NULL, source = 'reconciled', task_id = %s, agent_id = %s, updated_at = pg_catalog.now() "
+    "error_code = NULL, source = 'reconciled', task_id = %s, agent_id = %s, updated_at = pg_catalog.now(), "
+    "reconciled_by = %s, reconciled_at = pg_catalog.now() "
     "WHERE tenant_id = %s AND event_id = %s AND state IN ('creating', 'uncertain', 'failed') "
     f"RETURNING {_C}"
 )
@@ -155,6 +160,15 @@ class PostgresDraftLedger:
         found: DraftRecord | None = self._run(principal, work)
         return found
 
+    def list_unresolved(self, principal: TenantPrincipal, limit: int) -> list[DraftRecord]:
+        tenant = principal.tenant.tenant_id
+
+        def work(c: SqlConnection) -> list[DraftRecord]:
+            return [self._record(row, tenant) for row in _rows(c, _UNRESOLVED, (tenant, limit))]
+
+        found: list[DraftRecord] = self._run(principal, work)
+        return found
+
     def record_reconciled(
         self,
         principal: TenantPrincipal,
@@ -178,7 +192,15 @@ class PostgresDraftLedger:
                 _rows(
                     c,
                     _RECONCILE,
-                    (provider_draft_id, thread_id, task_id, agent_id, tenant, event_id),
+                    (
+                        provider_draft_id,
+                        thread_id,
+                        task_id,
+                        agent_id,
+                        principal.user_id,
+                        tenant,
+                        event_id,
+                    ),
                 )
             )
             return self._record(row, tenant) if row else None

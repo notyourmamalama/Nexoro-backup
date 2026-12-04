@@ -38,7 +38,11 @@ from app.comms.models import (
 from app.comms.repository import ChannelRepository
 from app.connectors import agentidentity
 from app.connectors.executor import ToolExecutor
-from app.core.security.contracts import TenantNotFoundError, TenantPrincipal
+from app.core.security.contracts import (
+    PermissionDeniedError,
+    TenantNotFoundError,
+    TenantPrincipal,
+)
 from app.core.security.infrastructure import InfrastructureUnavailableError
 from app.core.security.service_identity import ServicePrincipal
 from app.skills.errors import ConflictError
@@ -231,7 +235,12 @@ class DraftPlanner:
     def retry_delay(self, attempts_so_far: int) -> int:
         return int(min(self._base * (2 ** max(attempts_so_far, 0)), self._cap))
 
-    def resolve(self, principal: TenantPrincipal, event: ChannelEvent) -> DraftOutcome:
+    def resolve(
+        self,
+        principal: TenantPrincipal,
+        event: ChannelEvent,
+        service: ServicePrincipal | None = None,
+    ) -> DraftOutcome:
         """Create (or find) the pending task, or say in one fixed word why not. Makes no state change to
         the event itself."""
         channel = self._repo.get_channel(principal, event.channel_id)  # tenant-scoped
@@ -252,15 +261,27 @@ class DraftPlanner:
             return DraftOutcome(reason="no_agent" if not usable else "ambiguous_agents")
         agent = usable[0]
         try:
-            tier = self._tasks.agent_tier(
-                principal, agent.id
-            )  # the CURRENT published version's tier
+            if (
+                service is not None
+            ):  # a viewer: the same read the inbound router makes (no manage check)
+                version = self._agents.current_version(principal, agent.id)
+                if version is None:
+                    return DraftOutcome(reason="agent_unavailable")
+                tier = version.tier
+            else:
+                tier = self._tasks.agent_tier(
+                    principal, agent.id
+                )  # the CURRENT published version's tier
         except (ConflictError, TenantNotFoundError):
             return DraftOutcome(reason="agent_unavailable")
         access = next(
             (
                 a
-                for a in self._executor.agent_tools(principal, agent.id)
+                for a in (
+                    self._executor.agent_tools_for_service(service, agent.id)
+                    if service is not None
+                    else self._executor.agent_tools(principal, agent.id)
+                )
                 if a.tool_id == DRAFT_TOOL and a.available
             ),
             None,
@@ -282,15 +303,44 @@ class DraftPlanner:
         pending = spec.model_copy(
             update={"agent_id": None, "skill_id": None, "skill_version": None}
         )
+        if (
+            service is not None
+        ):  # a viewer-only service identity: the narrow connector path, same task shape
+            made = self._tasks.create_pending_for_connector(
+                service,
+                title=pending.title,
+                description=pending.description,
+                input=pending.input,
+                steps=pending.steps,
+                idempotency_key=str(pending.idempotency_key),
+                tool_scope=list(pending.tool_scope),
+                max_attempts=pending.max_attempts,
+            )
+            return DraftOutcome(task_id=made.id)
         return DraftOutcome(task_id=self._tasks.create(principal, pending).id)
 
-    def process(self, principal: TenantPrincipal, event: ChannelEvent) -> EventStatus:
+    def process(
+        self,
+        principal: TenantPrincipal,
+        event: ChannelEvent,
+        service: ServicePrincipal | None = None,
+    ) -> EventStatus:
         """Finish ONE leased event: routed (task made or the same task confirmed), skipped, blocked or dead.
         A failure of the planning itself is a blocked event too, never a lost one."""
         try:
-            outcome = self.resolve(principal, event)
+            outcome = (
+                self.resolve(principal, event)
+                if service is None
+                else self.resolve(principal, event, service)
+            )
         except InfrastructureUnavailableError:
             raise  # nothing is recorded: the lease lapses and the event returns to the pool
+        except PermissionDeniedError:
+            if (
+                service is not None
+            ):  # a viewer-only identity lacking a read it needs is a CONFIGURATION fault:
+                raise  # the event is left exactly as stored (never marked blocked, never dead)
+            outcome = DraftOutcome(reason="planner_error")
         except Exception:  # observable and recoverable; no detail is kept
             outcome = DraftOutcome(reason="planner_error")
         if outcome.task_id is not None:
@@ -327,6 +377,7 @@ class DraftPlanner:
         worker: str = "draft-planner",
         lease_seconds: int = LEASE_SECONDS,
         ignore_backoff: bool = True,
+        service: ServicePrincipal | None = None,
     ) -> DraftSweep:
         """Lease a bounded batch of this tenant's ELIGIBLE planner-owned events and ``process`` each.
         ``ignore_backoff`` is for a person asking now (a fixed prerequisite is retried at once; the attempt
@@ -343,7 +394,7 @@ class DraftPlanner:
         done: list[UUID] = []
         try:
             for event in claimed:
-                counts[self.process(principal, event)] += 1
+                counts[self.process(principal, event, service)] += 1
                 done.append(event.id)
         finally:
             rest = [e.id for e in claimed if e.id not in done]

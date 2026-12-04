@@ -113,6 +113,10 @@ class DraftLedger(Protocol):
 
     def get(self, principal: TenantPrincipal, event_id: UUID) -> DraftRecord | None: ...
 
+    def list_unresolved(self, principal: TenantPrincipal, limit: int) -> list[DraftRecord]:
+        """This tenant's rows whose outcome is unknown (``creating`` or ``uncertain``), oldest first."""
+        ...
+
     def record_reconciled(
         self,
         principal: TenantPrincipal,
@@ -226,6 +230,16 @@ class InMemoryDraftLedger:
 
     def get(self, principal: TenantPrincipal, event_id: UUID) -> DraftRecord | None:
         return self._rows.get((principal.tenant.tenant_id, event_id))
+
+    def list_unresolved(self, principal: TenantPrincipal, limit: int) -> list[DraftRecord]:
+        open_states = (DraftState.CREATING, DraftState.UNCERTAIN)
+        with self._lock:
+            found = [
+                r
+                for r in self._rows.values()
+                if r.tenant_id == principal.tenant.tenant_id and r.state in open_states
+            ]
+        return sorted(found, key=lambda r: r.created_at)[:limit]
 
     def record_reconciled(
         self,

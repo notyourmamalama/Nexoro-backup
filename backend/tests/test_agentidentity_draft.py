@@ -17,7 +17,15 @@ from app.connectors.models import ExecutionStatus, InvokeRequest
 from app.connectors.provider import ProviderError
 from app.core.security.contracts import TenantNotFoundError
 from app.execution.runner import TaskRunner
-from app.llm.contracts import ModelRequest, ModelResponse, ToolSpec, ToolUse, Turn, Usage
+from app.llm.contracts import (
+    ModelError,
+    ModelRequest,
+    ModelResponse,
+    ToolSpec,
+    ToolUse,
+    Turn,
+    Usage,
+)
 from app.tasks.models import TaskAssign, TaskStatus
 from tests.sandbox_support import build_manager
 from tests.test_agentidentity import (
@@ -650,3 +658,64 @@ def test_stronger_tier_agents_may_use_their_own_alias_and_the_gateway_still_refu
     ):
         with pytest.raises(ModelError, match="model_tier_not_allowed"):
             ask(alias, ceiling)
+
+
+# ---------------------------------------------------------------- S4-T12: a draft task that drafts nothing is not a success
+
+
+class _TextOnly:
+    """A model that answers in words and never calls the tool (what a weak or confused model does)."""
+
+    name = "text-only"
+
+    def complete(self, request: ModelRequest) -> ModelResponse:
+        return ModelResponse(
+            text="Thanks, I will reply soon.",
+            stop_reason="end_turn",
+            usage=Usage(input_tokens=1, output_tokens=1),
+            model="m",
+        )
+
+
+def test_a_model_that_answers_without_drafting_fails_the_task_and_makes_no_draft(m: AID) -> None:
+    connection, box, agent, skill, event = stored_event(m)
+    m.script(DRAFTS, CREATED, 201)
+    task = make_task(m, box, agent, skill, event)
+    run(m, _TextOnly())
+    done = m.tasks.get(OWNER, task.id)
+    assert (done.status, done.error_code) == (TaskStatus.FAILED, "draft_not_created")
+    assert m.requests("/drafts", "POST") == [] and not sent_anything(m)  # nothing left the system
+
+
+class _Down:
+    """A provider that fails the way NVIDIA did: a retryable outage on every request."""
+
+    name = "down"
+
+    def __init__(self) -> None:
+        self.requests = 0
+
+    def complete(self, request: ModelRequest) -> ModelResponse:
+        self.requests += 1
+        raise ModelError("provider_unavailable", retryable=True)
+
+
+def test_a_provider_outage_during_a_draft_task_leaves_no_draft_no_ledger_row_and_no_token_usage(
+    m: AID,
+) -> None:
+    connection, box, agent, skill, event = stored_event(m)
+    m.script(DRAFTS, CREATED, 201)
+    other = make_task(
+        m, box, agent, skill, event
+    )  # the only task: another email's task is never touched
+    down = _Down()
+    run(m, down, passes=3)
+    task = m.tasks.get(OWNER, other.id)
+    assert task.status is not TaskStatus.COMPLETED and task.error_code in (
+        None,
+        "provider_unavailable",
+    )
+    assert down.requests >= 1
+    assert m.requests("/drafts", "POST") == [] and not sent_anything(m)  # no draft, no send
+    assert m.drafts.get(OWNER, event.id) is None  # no ledger row: nothing was claimed
+    assert executions(m) == []  # no tool execution happened

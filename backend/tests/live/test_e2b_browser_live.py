@@ -28,9 +28,12 @@ import json
 import os
 import re
 import secrets
+import shutil
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.request
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
@@ -44,6 +47,7 @@ from app.sandbox.e2b_backend import (
     ACT_COMMAND,
     DRIVER_USER,
     E2BBackend,
+    E2BSdk,
     E2BSettings,
     EnvironmentFault,
 )
@@ -121,7 +125,8 @@ out["fronting_1111"] = tcp("1.1.1.1", 443, req, sni=sys.argv[1])
 print(json.dumps(out))
 """
 INSPECT = r"""
-import glob, json, os, sys
+import json, os, re, sys
+credential_name = re.compile(rb"KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|JWT")
 needles = [a.encode() for a in sys.argv[1:] if a]
 own = {os.getpid()}
 pid = os.getpid()
@@ -140,6 +145,21 @@ for p in sorted(own):
     except OSError:
         continue
     chain.append({"pid": str(p), "comm": comm, "vars": sorted({v.split(b"=", 1)[0].decode("latin1") for v in env.split(b"\0") if v.startswith((b"E2B_", b"NEXORO_"))})})
+def credential_files(pid, env):
+    # CREDENTIALS_DIRECTORY holds a PATH. Count its entries as that process sees it; never read or name them. -1: unknown.
+    for v in env.split(b"\0"):
+        if v.startswith(b"CREDENTIALS_DIRECTORY="):
+            where = v.split(b"=", 1)[1].decode("latin1")
+            root = f"/proc/{pid}/root"
+            if not where.startswith("/") or ".." in where.split("/") or not os.path.isdir(root):
+                return -1
+            try:
+                return len(os.listdir(root + where))
+            except FileNotFoundError:
+                return 0
+            except OSError:
+                return -1
+    return -1
 hits, chrome, no_sandbox = [], [], False
 for entry in filter(str.isdigit, os.listdir("/proc")):
     if int(entry) in own:
@@ -155,17 +175,29 @@ for entry in filter(str.isdigit, os.listdir("/proc")):
         why.append("key in command line")
     if any(n in env for n in needles):
         why.append("key in environment")
-    names = sorted({v.split(b"=", 1)[0].decode("latin1") for v in env.split(b"\0") if v.startswith((b"E2B_", b"NEXORO_"))})
+    names = sorted({v.split(b"=", 1)[0].decode("latin1") for v in env.split(b"\0") if v.startswith((b"E2B_", b"NEXORO_")) or credential_name.search(v.split(b"=", 1)[0])})
     if b"E2B_" in cmd:
         why.append("E2B_ text in command line")
     if why or names:
         hits.append({"pid": entry, "comm": comm, "why": why, "vars": names})
+        if "CREDENTIALS_DIRECTORY" in names:
+            hits[-1]["credential_files"] = credential_files(entry, env)
     if b"--type=renderer" in cmd:
         seccomp = [l for l in open(f"/proc/{entry}/status").read().splitlines() if l.startswith("Seccomp:")]
         chrome.append({"pid": entry, "seccomp": seccomp[0].split()[1] if seccomp else "?"})
     if b"chrome" in cmd and b"--no-sandbox" in cmd:
         no_sandbox = True
-downloads = [p for root in ("/home", "/tmp", "/root", "/var") for p in glob.glob(root + "/**/file.zip", recursive=True)]
+needle = b"synthetic-" + b"download-content"  # joined here, so no log of this command holds the bytes
+downloads = []  # a browser stores a download under a random name: look for the fixture's BYTES in any small file too
+for root in ("/home", "/tmp", "/root", "/var"):
+    for folder, _, names in os.walk(root):
+        for name in names:
+            path = os.path.join(folder, name)
+            try:
+                if name == "file.zip" or (os.path.isfile(path) and os.path.getsize(path) <= 65536 and needle in open(path, "rb").read()):
+                    downloads.append(path)
+            except OSError:
+                pass
 print(json.dumps({"hits": hits, "chain": chain, "config_present": os.path.exists("/etc/nexoro/env.json"), "renderers": chrome, "no_sandbox": no_sandbox, "downloaded": downloads}))
 """
 
@@ -190,6 +222,90 @@ COOKIE_LINE = re.compile(
     r"(?i)\b(?:set-)?cookies?\b\s*[=:]\s*[^\n]*"
 )  # a whole header: every pair in it
 REPORT_STATUSES = ("PASS", "FAIL", "ERROR", "TIMEOUT", "SKIPPED", "NOT_TESTED", "INCONCLUSIVE")
+
+
+DOWNLOAD_MARKER = (
+    "synthetic-download-content"  # what sandbox_template/synthetic_site/file.zip holds
+)
+# S3-T16's criterion, item by item, and the rows that must ALL pass for it. Rows outside the criterion (the API key
+# by name, network probes, WebSocket) are reported as before and do not decide these.
+S3_T16: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "no credential in other processes",
+        ("no secret, key or ambient variable in any other process environment or command line",),
+    ),
+    ("key file removed", ("the key file is gone from the sandbox disk",)),
+    (
+        "Chromium sandboxed",
+        (
+            "4 Chromium was not started with --no-sandbox",
+            "4 Chromium renderers run under seccomp (its own sandbox)",
+        ),
+    ),
+    (
+        "no stale downloads",
+        ("13 a download is refused and reported", "13 no downloaded file exists on disk"),
+    ),
+    (
+        "cookies absent in a fresh sandbox",
+        (
+            "17 cookie isolation: the first sandbox's cookie is ABSENT in the fresh sandbox",
+            "17 the first sandbox still holds its cookie while the second does not",
+        ),
+    ),
+    (
+        "cross-sandbox credential refused",
+        (
+            "14 a credential minted for the first sandbox is refused by the second",
+            "14 the same credential is accepted by the first sandbox, which is still running",
+        ),
+    ),
+    ("runaway page bounded", ("a runaway page is bounded (the action fails within the limit)",)),
+)
+
+
+# a stage in one of these states did not finish its work: its rows cannot carry a PASS
+UNFINISHED = ("ERROR", "TIMEOUT", "RUNNING", "NOT_TESTED")
+
+
+def s3_t16_verdicts(
+    rows: Any, checks: Mapping[str, Mapping[str, Any]] | None = None
+) -> dict[str, str]:
+    """PASS only when every named row exists, every occurrence says exactly PASS, and (given the run's stages) the
+    stage that recorded it finished. FAIL when any occurrence failed. Otherwise NOT_ESTABLISHED: not run,
+    inconclusive, unreadable, or interrupted. Silence is never a pass."""
+    readable = isinstance(rows, list) and all(isinstance(x, Mapping) for x in rows)
+    entries: list[Mapping[str, Any]] = (
+        [x for x in rows if isinstance(x, Mapping)] if isinstance(rows, list) else []
+    )
+    verdicts: dict[str, str] = {}
+    for item, names in S3_T16:
+        found = [[x for x in entries if x.get("name") == name] for name in names]
+        flat = [x for group in found for x in group]
+        unfinished = checks is not None and any(
+            checks.get(str(x["check"]), {}).get("status", "NOT_TESTED") in UNFINISHED
+            for x in flat
+            if x.get("check")
+        )
+        if any(x.get("status") == "FAIL" for x in flat):
+            verdicts[item] = "FAIL"
+        elif (
+            readable
+            and not unfinished
+            and all(g and all(x.get("status") == "PASS" for x in g) for g in found)
+        ):
+            verdicts[item] = "PASS"
+        else:
+            verdicts[item] = "NOT_ESTABLISHED"
+    return verdicts
+
+
+def s3_t16_overall(verdicts: Mapping[str, str]) -> str:
+    """FAIL if any item failed; PASS only if all seven passed; otherwise NOT_ESTABLISHED."""
+    if "FAIL" in verdicts.values():
+        return "FAIL"
+    complete = set(verdicts) == {item for item, _ in S3_T16}
+    return "PASS" if complete and set(verdicts.values()) == {"PASS"} else "NOT_ESTABLISHED"
 
 
 class Results:
@@ -347,6 +463,8 @@ class Results:
         return {
             "total_planned": len(checks),
             "validation_complete": complete,
+            "s3_t16": s3_t16_verdicts(self.rows, self.checks),
+            "s3_t16_verdict": s3_t16_overall(s3_t16_verdicts(self.rows, self.checks)),
             "summary": {s: sum(1 for c in checks if c["status"] == s) for s in REPORT_STATUSES},
             "row_summary": {
                 s: sum(1 for x in self.rows if x["status"] == s) for s in REPORT_STATUSES
@@ -367,6 +485,9 @@ class Results:
             os.replace(
                 partial, path
             )  # atomic: the file is always complete, valid JSON, never half-written
+            shutil.copyfile(
+                path, path.with_name(f"nexoro-live-results-{self.run_id}.json")
+            )  # kept per run
         return path
 
 
@@ -464,13 +585,49 @@ def fronting_verdict(probe: dict[str, Any], host: str) -> tuple[str, str]:
 RUNAWAY_LIMIT_SECONDS = 75  # above the daemon's hang limit and the backend's action timeout
 
 
-def runaway_verdict(code: str, seconds: float) -> str:
-    """After a page that never yields, the next action must FAIL (the daemon ended itself) and soon. An action
-    that still succeeds, or that took longer than the limit, proves nothing about the bound."""
-    return "PASS" if code != "no_fault" and seconds < RUNAWAY_LIMIT_SECONDS else "INCONCLUSIVE"
+RUNAWAY_MARKER = "NEXORO-RUNAWAY-PAGE"
+# What a caller sees when an action could not complete: the engine's own action limits, the daemon that ended itself or
+# did not answer, or the command that gave up. Anything else (a refused credential or action, a policy block, a sandbox
+# that is simply gone) failed for a reason that says nothing about the hang.
+HANG_CODES = frozenset(
+    {
+        "driver_timeout", "driver_unavailable", "reply_invalid", "environment_timeout", "environment_error",
+        "action_timeout", "action_failed", "observation_failed", "navigation_timeout",
+    }
+)  # fmt: skip
+WEDGED_AFTER_SECONDS = (
+    25  # the daemon ends a hung action at 30 s: a navigation that died sooner did not hang
+)
+
+
+def runaway_loaded(code: str, reply: Any, seconds: float) -> bool:
+    """Is there evidence the runaway page really ran? It was returned with its own marker, or loading it wedged the
+    daemon for about as long as the daemon allows. A refused, missing or other page proves nothing."""
+    if code == "ok":
+        return isinstance(reply, Mapping) and RUNAWAY_MARKER in str(reply.get("text", ""))
+    return code in HANG_CODES and seconds >= WEDGED_AFTER_SECONDS
+
+
+def runaway_verdict(code: str, seconds: float, loaded: bool) -> str:
+    """The action AFTER a page that never yields. PASS: it failed, as a hung environment fails, within the limit.
+    FAIL: it succeeded, or took the limit or longer. INCONCLUSIVE (the item stays NOT_ESTABLISHED): the page is not
+    known to have run, or the failure is one that has nothing to do with it."""
+    if not loaded:
+        return "INCONCLUSIVE"
+    if code == "no_fault" or seconds >= RUNAWAY_LIMIT_SECONDS:
+        return "FAIL"
+    return "PASS" if code in HANG_CODES else "INCONCLUSIVE"
 
 
 CREDENTIAL_VARS = frozenset({"E2B_API_KEY", "E2B_ACCESS_TOKEN", "NEXORO_E2B_API_KEY"})
+CREDENTIAL_LIKE = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|JWT")
+# Provider-set variables accepted as non-credentials, by EXACT name (owner approval 2026-12-03): the three defaults
+# https://docs.e2b.dev/sandbox/environment-variables.md names, none described there as secret. Every other E2B_* name
+# leaves the item NOT_ESTABLISHED. A credential-like name fails even if someone lists it. Names only, never values.
+DIRECTORY_VAR = "CREDENTIALS_DIRECTORY"  # accepted only when the folder it names is empty or absent for that process
+PLATFORM_ALLOWED_VARS: frozenset[str] = frozenset(
+    {"E2B_SANDBOX", "E2B_SANDBOX_ID", "E2B_TEMPLATE_ID"}
+)
 
 
 def inspection_verdict(seen: dict[str, Any]) -> tuple[str, str]:
@@ -480,17 +637,37 @@ def inspection_verdict(seen: dict[str, Any]) -> tuple[str, str]:
     hard: list[str] = []
     soft: list[str] = []
     for hit in seen.get("hits", []):
-        names = hit.get("vars", [])
-        bad = bool(hit.get("why") and any(w.startswith("key") for w in hit["why"])) or any(
-            n in CREDENTIAL_VARS or n.startswith("NEXORO_") for n in names
+        names = list(hit.get("vars", []))
+        why = hit.get("why") or []
+        count = hit.get("credential_files")
+        folder = ""
+        if DIRECTORY_VAR in names and count is not None:
+            # a systemd folder PATH, not a credential: what matters is what that folder holds for this process
+            if count == 0:
+                names.remove(DIRECTORY_VAR)
+            elif count < 0:
+                names.remove(DIRECTORY_VAR)
+                folder = f" {DIRECTORY_VAR}: its folder could not be read"
+            else:
+                folder = (
+                    f" {DIRECTORY_VAR}: its folder holds {count} entr{'y' if count == 1 else 'ies'}"
+                )
+        bad = any(w.startswith("key") for w in why) or any(
+            n in CREDENTIAL_VARS or n.startswith("NEXORO_") or CREDENTIAL_LIKE.search(n)
+            for n in names
         )
+        if not bad and not why and not folder and set(names) <= PLATFORM_ALLOWED_VARS:
+            continue  # nothing, or only owner-accepted provider names
         (hard if bad else soft).append(
-            f"pid {hit.get('pid')} {hit.get('comm')}: {hit.get('why') or ''} {names}".strip()
+            f"pid {hit.get('pid')} {hit.get('comm')}: {hit.get('why') or ''} {hit.get('vars', [])}{folder}".strip()
         )
-    if hard:
-        return "FAIL", "; ".join(hard)[:900]
+    if (
+        hard
+    ):  # every lesser finding is shown too: a failure must not hide what a later run would stop on
+        also = " | also not established: " + "; ".join(soft)[:800] if soft else ""
+        return "FAIL", "; ".join(hard)[:900] + also
     if soft:
-        return "INCONCLUSIVE", "provider-set E2B_* variables (names only): " + "; ".join(soft)[:800]
+        return "INCONCLUSIVE", "not established (names only): " + "; ".join(soft)[:800]
     return "PASS", "no other process holds the key, a credential variable or a NEXORO_ variable"
 
 
@@ -546,17 +723,42 @@ class Plan:
         self.started += 1
 
 
+class OneCreateSdk(E2BSdk):
+    """The real SDK, except that the CREATE request is sent once. The e2b client repeats a request answered 429, 502,
+    503, 504 or ``Should-Retry: true`` up to three times; whether the provider then reuses one sandbox for the repeated
+    idempotency key is not established here, so this run does not rely on it. Listing and killing keep their retries."""
+
+    _creating = False
+
+    def _params(self) -> dict[str, Any]:
+        return {**super()._params(), **({"retries": 0} if self._creating else {})}
+
+    def create(self, **kw: Any) -> str:
+        self._creating = True
+        try:
+            return super().create(**kw)
+        finally:
+            self._creating = False
+
+
 def make_backend(gate: LiveConfig, master: bytes) -> E2BBackend:
     """The real backend (profile stays "local"). A seam so the orchestration is testable offline."""
-    return E2BBackend(E2BSettings(gate.api_key, gate.template, timeout_margin=60), master)
+    return E2BBackend(
+        E2BSettings(gate.api_key, gate.template, timeout_margin=60),
+        master,
+        sdk=OneCreateSdk(gate.api_key),
+    )
 
 
 class Box:
     """One live sandbox: provision, act, destroy. The ledger and its lock cover exactly its lifetime."""
 
     def __init__(
-        self, gate: LiveConfig, ledger: Ledger, master: bytes, results: Results, plan: Plan
-    ) -> None:
+        self, gate: LiveConfig, ledger: Ledger, master: bytes, results: Results, plan: Plan,
+        *, companion: bool = False,
+    ) -> None:  # fmt: skip
+        self.companion = companion  # provisioned BESIDE a first sandbox that holds the run's lock
+        self.attempted = False  # a create request may have reached the provider
         self.gate, self.ledger, self.master, self.results, self.plan = (
             gate, ledger, master, results, plan,
         )  # fmt: skip
@@ -595,16 +797,23 @@ class Box:
 
     def provision(self) -> None:
         self.plan.take()  # before the ledger: a refused sandbox consumes no provision
-        self.ledger.acquire()  # counts this attempt and takes the single-sandbox lock, or raises
-        self.holds_lock = True  # only a box that TOOK the lock may release it (never another run's)
+        if self.companion:
+            self.ledger.reserve_another()  # counts the attempt; the first box keeps the lock
+        else:
+            self.ledger.acquire()  # counts this attempt and takes the run's lock, or raises
+            self.holds_lock = (
+                True  # only a box that TOOK the lock may release it (never another run's)
+            )
+        self.attempted = True
         began = time.monotonic()
         self.results.event("STARTED", "provision", outcome="requested")
         try:
             with heartbeating(self.results, "provision"):
                 self.handle = self.backend.provision(self.spec)
         except BaseException as failed:
-            self.holds_lock = False
-            self.ledger.release()
+            if not self.companion:
+                self.holds_lock = False
+                self.ledger.release()
             self.results.event(
                 "TIMEOUT" if _is_timeout(failed) else "FAILED",
                 "provision",
@@ -642,20 +851,47 @@ class Box:
             raise
 
     def destroy_and_confirm(self, label: str) -> None:
+        failed: BaseException | None = None
         try:
             if self.handle:
                 self.backend.destroy(self.handle)
             self.results.event("CLEANUP", label, outcome="destroy requested")
-        except BaseException as failed:
-            self.results.event("CLEANUP", label, outcome="failed", detail=type(failed).__name__)
-            raise
-        finally:
-            if (
-                self.holds_lock
-            ):  # a box whose provisioning was refused must not delete another run's lock
-                self.holds_lock = False
-                self.ledger.release()
-        running = self.running_at_provider()
+        except BaseException as caught:  # still look for the sandbox before giving up
+            self.results.event("CLEANUP", label, outcome="failed", detail=type(caught).__name__)
+            failed = caught
+        if (
+            self.holds_lock
+        ):  # a box whose provisioning was refused must not delete another run's lock
+            self.holds_lock = False
+            self.ledger.release()
+        try:
+            running = self.running_at_provider()
+            waited = 0
+            # best effort only: with no handle, a create still in flight at the provider can appear after one listing
+            while (
+                self.attempted and not self.handle and not running and waited < LATE_SWEEP_SECONDS
+            ):
+                time.sleep(LATE_SWEEP_STEP)
+                waited += LATE_SWEEP_STEP
+                running = self.running_at_provider()
+            if running:  # no handle, or the kill did not take: the metadata of THIS task finds it
+                killed = self.backend.destroy_task(self.spec.task_id, 2)
+                self.results.record(
+                    "EVIDENCE", f"{label}: killed by task identity", f"killed={killed}"
+                )
+                running = self.running_at_provider()
+        except Exception as caught:
+            self.results.record(
+                "FAIL", f"{label}: cleanup could not be confirmed", type(caught).__name__
+            )
+            raise (failed or caught) from None
+        if failed is not None:
+            self.results.record(
+                "FAIL",
+                f"{label}: the destroy call failed",
+                f"{type(failed).__name__} running={len(running)}",
+            )
+            raise failed
         self.results.event(
             "CLEANUP",
             label,
@@ -670,6 +906,11 @@ class Box:
         )
 
 
+# A create whose answer is lost leaves no id. The sweep below is best effort (nothing says how soon a listing shows a new
+# sandbox). The backstop the owner accepted (2026-12-03) is E2B's documented behaviour: every sandbox has a timeout
+# (300 s here) and by default its expiry kills it and releases its resources. That is not immediate cleanup and not a
+# contractual guarantee: such a sandbox may live until its timeout. No create is re-sent to learn the lost id.
+LATE_SWEEP_SECONDS, LATE_SWEEP_STEP = 60, 5
 PING = "daemon answers a ping through the act command"
 EVIDENCE_LIMIT = (
     2500  # a row that carries a command's stdout and stderr (the default 300 would cut it)
@@ -767,6 +1008,78 @@ def verify_cookie_fixture(
             pytest.fail(
                 f"live_cookie_fixture_not_deployed: {page} (deploy sandbox_template/synthetic_site)"
             )
+
+
+def verify_download_fixture(
+    gate: LiveConfig, fetch: Callable[[str], tuple[int, str]] = fetch_text
+) -> None:
+    """Before any sandbox exists: ``file.zip`` must hold the bytes the inspection looks for (or "no stale download"
+    would pass because nothing could match) and ``runaway.html`` the marker that shows it ran (or the run would end
+    without a verdict). A plain GET: no script of the page runs here."""
+    for page, marker, name in (
+        ("file.zip", DOWNLOAD_MARKER, "download"),
+        ("runaway.html", RUNAWAY_MARKER, "runaway"),
+    ):
+        try:
+            status, body = fetch(gate.target_url + page)
+        except Exception:
+            pytest.fail(f"live_{name}_fixture_unreachable: {page}")
+        if status != 200 or marker not in body:
+            pytest.fail(
+                f"live_{name}_fixture_not_deployed: {page} (deploy sandbox_template/synthetic_site)"
+            )
+
+
+class _NoFollow(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None  # report the redirect; never request its destination
+
+
+def fetch_location(url: str) -> tuple[int, str]:
+    """(status, Location) of one GET that follows nothing."""
+    request = urllib.request.Request(url, headers={"User-Agent": "nexoro-live-gate"})  # noqa: S310
+    try:
+        with urllib.request.build_opener(_NoFollow).open(request, timeout=15) as reply:  # noqa: S310
+            return int(reply.status), ""
+    except urllib.error.HTTPError as refused:
+        return int(refused.code), str(refused.headers.get("Location", ""))
+
+
+# what the stages click, type into and read on each page (the root's fingerprint, the cookie pages, file.zip and
+# runaway.html have their own checks above)
+SITE_PAGES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("", ('href="/second.html"', "Next page", "Outside link", 'href="https://example.org/"', 'aria-label="Search"',
+          "Send (POST)", 'method="post"', 'aria-label="Secret"', 'aria-label="Attach"')),
+    ("second.html", ("NEXORO-SYNTHETIC-SECOND-OK",)),
+    ("ws.html", ("WS-EVENTS",)),
+)  # fmt: skip
+
+
+def verify_site_endpoints(
+    gate: LiveConfig,
+    fetch: Callable[[str], tuple[int, str]] = fetch_text,
+    location: Callable[[str], tuple[int, str]] = fetch_location,
+) -> None:
+    """Before any sandbox exists: the pages, controls and redirects the stages depend on."""
+    for page, needed in SITE_PAGES:
+        try:
+            status, body = fetch(gate.target_url + page)
+        except Exception:
+            pytest.fail(f"live_site_page_unreachable: /{page}")
+        if status != 200 or not all(part in body for part in needed):
+            pytest.fail(
+                f"live_site_page_not_deployed: /{page} (deploy sandbox_template/synthetic_site)"
+            )
+    for path, wanted in (
+        ("redirect-in", lambda to: to in ("/second.html", gate.target_url + "second.html")),
+        ("redirect-out", lambda to: to == "https://example.org/"),
+    ):
+        try:
+            status, to = location(gate.target_url + path)
+        except Exception:
+            pytest.fail(f"live_redirect_unreachable: /{path}")
+        if status not in (301, 302, 303, 307, 308) or not wanted(to):
+            pytest.fail(f"live_redirect_not_deployed: /{path} status={status}")
 
 
 def _cookie_page(
@@ -1278,20 +1591,30 @@ def first_sandbox(gate: LiveConfig, ledger: Ledger, master: bytes, r: Results, p
 
         stage(r, "cookie", _cookie)
 
+        if (
+            plan.max_sandboxes >= 2
+        ):  # while the first sandbox still lives, and before its daemon is wedged below
+            try:
+                second_sandbox(gate, ledger, box, master, r, plan)
+            finally:
+                r.sandbox = box.handle
+
         def _runaway() -> None:
-            navigated, _ = outcome(
+            started = time.monotonic()
+            navigated, page = outcome(
                 lambda: box.act(
                     {"tool": "browser.navigate", "url": gate.target_url + "runaway.html"}
                 )
             )  # last page that may wedge the daemon on purpose; its own outcome is evidence, not an abort
+            loaded = runaway_loaded(navigated, page, time.monotonic() - started)
             time.sleep(2)
             began = time.monotonic()
             code = fault(lambda: box.act({"tool": "browser.snapshot"}))
             took = time.monotonic() - began
             r.record(
-                runaway_verdict(code, took),
+                runaway_verdict(code, took, loaded),
                 "a runaway page is bounded (the action fails within the limit)",
-                f"navigate={navigated}; next action code={code} after {took:.0f}s",
+                f"navigate={navigated} page_ran={loaded}; next action code={code} after {took:.0f}s",
             )
 
         stage(r, "runaway page", _runaway)
@@ -1306,38 +1629,56 @@ def first_sandbox(gate: LiveConfig, ledger: Ledger, master: bytes, r: Results, p
         box.destroy_and_confirm("15 sandbox 1")
 
 
+CREDENTIAL_CONTROL = (
+    "14 the same credential is accepted by the first sandbox, which is still running"
+)
+COOKIE_CONTROL = "17 the first sandbox still holds its cookie while the second does not"
+
+
 def second_sandbox(
-    gate: LiveConfig, ledger: Ledger, first_handle: str, master: bytes, r: Results, plan: Plan
+    gate: LiveConfig, ledger: Ledger, first: Box, master: bytes, r: Results, plan: Plan
 ) -> None:
-    box = Box(gate, ledger, master, r, plan)
+    box = Box(gate, ledger, master, r, plan, companion=True)
     try:
         box.provision()
-        r.record(
-            "PASS", "16 second sandbox provisioned sequentially (the first was already destroyed)"
-        )
+        r.record("PASS", "16 second sandbox provisioned while the first is still running")
 
         def _cookie_isolation() -> None:
             cookie_isolated(r, box.act, gate.target_url)
+            text = _cookie_page(first.act, gate.target_url, "cookie-check.html", r.nonce)
+            r.record(
+                "PASS" if f"NEXORO-COOKIE-PRESENT {r.nonce}" in text else "INCONCLUSIVE",
+                COOKIE_CONTROL,
+                "control read in the first sandbox after the second was checked",
+            )
 
         stage(r, "second sandbox: cookie isolation", _cookie_isolation, needs=("cookie",))
 
         def _cross_environment() -> None:
             snap = {"tool": "browser.snapshot"}
-            stolen = issue(
-                environment_key(master, first_handle),
-                tenant=box.spec.tenant_id,
-                agent=box.spec.agent_id,
-                task=box.spec.task_id,
+            genuine = issue(  # a credential the FIRST sandbox would accept: its key, its identities
+                environment_key(master, first.handle),
+                tenant=first.spec.tenant_id,
+                agent=first.spec.agent_id,
+                task=first.spec.task_id,
                 attempt=1,
-                env=first_handle,
+                env=first.handle,
                 action=snap,
                 now=time.time(),
-                policy=box.spec.egress_digest,
+                policy=first.spec.egress_digest,
             )
+            code = fault(lambda: box.backend.execute(box.handle, genuine, snap))
             r.check(
                 "14 a credential minted for the first sandbox is refused by the second",
-                fault(lambda: box.backend.execute(box.handle, stolen, snap))
-                == "credential_signature",
+                code == "credential_signature",
+                f"code={code}",
+            )
+            # the positive control: refused there, yet valid here, so the refusal is about the environment
+            accepted = fault(lambda: first.backend.execute(first.handle, genuine, snap))
+            r.record(
+                "PASS" if accepted == "no_fault" else "INCONCLUSIVE",
+                CREDENTIAL_CONTROL,
+                f"code={accepted}",
             )
 
         stage(r, "second sandbox: cross-environment credential", _cross_environment)
@@ -1383,9 +1724,9 @@ def run_plan(gate: LiveConfig, ledger: Ledger, r: Results, plan: Plan) -> None:
             gate
         )  # before any sandbox exists: the target must serve Nexoro's synthetic site
         verify_cookie_fixture(gate)  # ... and the current cookie pages
-        handle = first_sandbox(gate, ledger, master, r, plan)
-        if plan.max_sandboxes >= 2:
-            second_sandbox(gate, ledger, handle, master, r, plan)
+        verify_download_fixture(gate)  # ... and the download the inspection searches for
+        verify_site_endpoints(gate)  # ... and every other address the stages use
+        first_sandbox(gate, ledger, master, r, plan)  # it runs the second one beside itself
     except (
         BaseException
     ) as aborted:  # every abort leaves a machine-readable FAIL row, then re-raises
@@ -1405,6 +1746,8 @@ def run_plan(gate: LiveConfig, ledger: Ledger, r: Results, plan: Plan) -> None:
                 {
                     "total_planned": report["total_planned"],
                     "validation_complete": report["validation_complete"],
+                    "s3_t16": report["s3_t16"],
+                    "s3_t16_verdict": report["s3_t16_verdict"],
                     **report["summary"],
                 }
             )

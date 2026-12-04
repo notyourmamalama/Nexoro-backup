@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from uuid import UUID
 
 from app import telemetry
+from app.comms.automation import MailboxAutomation
 from app.comms.gmail_sync import GmailSync
 from app.comms.inbound import LEASE_SECONDS, InboundRouter, RouteResult
 from app.comms.models import EventStatus
@@ -43,6 +44,8 @@ class TenantSweep:
     results: list[RouteResult] = field(default_factory=list)
     proposals: int = 0  # replies made reviewable this pass
     outcomes: int = 0  # send outcomes recorded this pass
+    pulled: int = 0  # mailboxes pulled this pass (S4-T21)
+    planned: int = 0  # emails that got their pending draft task this pass
 
     def count(self, status: EventStatus) -> int:
         return sum(1 for r in self.results if r.status is status)
@@ -61,12 +64,14 @@ class InboundWorker:
         clock: Callable[[], float] = time.monotonic,
         replies: ReplyService | None = None,
         gmail: GmailSync | None = None,
+        mailbox: MailboxAutomation | None = None,
     ) -> None:
         if not worker or batch < 1 or lease_seconds < 1:
             raise ValueError("a worker name, a positive batch and a positive lease are required")
         self._identities = identities
         self._replies = replies
         self._gmail = gmail
+        self._mailbox = mailbox
         self._router = router
         self._worker = worker
         self._batch = batch
@@ -111,6 +116,14 @@ class InboundWorker:
         for result in results:
             telemetry.count("nexoro.inbound.events", outcome=result.status.value)
         sweep = TenantSweep(tenant, "swept", results=results)
+        if self._mailbox is not None and not should_stop():
+            try:  # pull the Agent Identity mailboxes and plan their emails, with no manual sync call
+                step = self._mailbox.run(service)
+                sweep.pulled, sweep.planned = step.pulled, step.planned
+            except InfrastructureUnavailableError as error:
+                return self._rested(tenant, "error", error.reason.value)
+            except Exception:  # the email step never breaks event routing; no detail is kept
+                logger.warning("mailbox automation error for one tenant (details withheld)")
         if self._replies is not None and not should_stop():
             try:  # make proposed replies reviewable, then record what became of the send tasks
                 sweep.proposals = len(self._replies.collect(service))

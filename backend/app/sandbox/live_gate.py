@@ -47,7 +47,7 @@ RATE_PER_SECOND_USD = (
     2 * 0.000014 + 4 * 0.0000045
 )  # 2 vCPU + 4 GiB at the published per-second rates
 MAX_PROVISIONS = (
-    11  # raised from 9 by the owner (ledger attempts so far: 9): exactly two more provisions
+    15  # raised from 13 by the owner (ledger attempts so far: 13): exactly two more provisions
 )
 PLAN_SANDBOXES = 2  # the live validation runs two sandboxes, one after the other
 # NEXORO_LIVE_FIRST_SANDBOX_ONLY=yes runs sandbox 1's checks alone (ONE provision). Unset: the full plan. Any
@@ -254,6 +254,19 @@ class Ledger:
         except BaseException:
             self.release()  # no attempt was counted, so do not keep the lock either
             raise
+
+    def reserve_another(self) -> None:
+        """Count one more attempt for a second sandbox that runs BESIDE the first, within the same run. Only the
+        instance whose token is on the lock may, so another run still cannot start; the limit still applies."""
+        try:
+            held = json.loads(self._lock.read_text()).get("token")
+        except (OSError, ValueError, AttributeError):
+            held = None
+        if self._token is None or held != self._token:
+            raise LiveGateError("live_lock_not_held")
+        if self.attempts() >= self._limit:
+            raise LiveGateError("live_attempts_exhausted")
+        self._path.write_text(json.dumps({"attempts": self.attempts() + 1, "at": time.time()}))
 
     def release(self) -> None:
         """Remove the lock ONLY if this instance took it and the file still carries its token. A lock that
