@@ -1,0 +1,546 @@
+{
+  "kind": "s4-t12-live",
+  "at": "2026-11-30T02:46:35.834232+00:00",
+  "before": {
+    "tasks": 8,
+    "events": 3,
+    "drafts": 1,
+    "usage": 24,
+    "executions": 2,
+    "uncertain": 0,
+    "sends": 0
+  },
+  "after": {
+    "tasks": 8,
+    "events": 3,
+    "drafts": 1,
+    "usage": 26,
+    "executions": 2,
+    "uncertain": 0,
+    "sends": 0
+  },
+  "event": {
+    "id": "657ee68c-56a6-4fa0-8b35-3a9d850fd04e",
+    "tenant_id": "0980e9ee-c80d-58a4-9e12-7d183223270c",
+    "channel_id": "626a1ef4-df5c-4715-ab3e-1e8139244b76",
+    "event_id": "01a22874-4f89-701d-a99d-acb76c35f9b8",
+    "message_id": "01a22874-4f89-701d-a99d-acb76c35f9b8",
+    "thread_id": "01a22874-4f7c-77d5-aa2c-9b4dc9ffb335",
+    "sender": "notyourmamalama67699@gmail.com",
+    "subject": "Project enquiry \u2014 ORCHID-4471",
+    "text": "Hi,\n\nI'm testing Nexoro's AI email assistant.\n\nReference: ORCHID-4471.\n\nCould you explain what information you would need before preparing a\nproject proposal? Please mention the reference number in your reply.\n\nThanks.\n",
+    "received_at": "2026-11-29 23:27:20.907000+05:30",
+    "created_at": "2026-11-29 23:29:57.673556+05:30",
+    "status": "routed",
+    "attempts": 0,
+    "task_id": "f4f5a539-7239-40ab-a8cb-02ae3147fe6b",
+    "error_code": null,
+    "processed_at": "2026-11-29 23:29:57.865921+05:30",
+    "next_attempt_at": null,
+    "claimed_by": null,
+    "claim_expires_at": null
+  },
+  "snapshot": {
+    "event": {
+      "id": "657ee68c-56a6-4fa0-8b35-3a9d850fd04e",
+      "tenant_id": "0980e9ee-c80d-58a4-9e12-7d183223270c",
+      "channel_id": "626a1ef4-df5c-4715-ab3e-1e8139244b76",
+      "event_id": "01a22874-4f89-701d-a99d-acb76c35f9b8",
+      "message_id": "01a22874-4f89-701d-a99d-acb76c35f9b8",
+      "thread_id": "01a22874-4f7c-77d5-aa2c-9b4dc9ffb335",
+      "sender": "notyourmamalama67699@gmail.com",
+      "subject": "Project enquiry \u2014 ORCHID-4471",
+      "text": "Hi,\n\nI'm testing Nexoro's AI email assistant.\n\nReference: ORCHID-4471.\n\nCould you explain what information you would need before preparing a\nproject proposal? Please mention the reference number in your reply.\n\nThanks.\n",
+      "received_at": "2026-11-29 23:27:20.907000+05:30",
+      "created_at": "2026-11-29 23:29:57.673556+05:30",
+      "status": "routed",
+      "attempts": 0,
+      "task_id": "f4f5a539-7239-40ab-a8cb-02ae3147fe6b",
+      "error_code": null,
+      "processed_at": "2026-11-29 23:29:57.865921+05:30",
+      "next_attempt_at": null,
+      "claimed_by": null,
+      "claim_expires_at": null
+    },
+    "task": {
+      "id": "f4f5a539-7239-40ab-a8cb-02ae3147fe6b",
+      "tenant_id": "0980e9ee-c80d-58a4-9e12-7d183223270c",
+      "title": "Draft a reply: Project enquiry \u2014 ORCHID-4471",
+      "description": "Prepare an unsent reply draft to notyourmamalama67699@gmail.com in research-agent@agent-identity.dev",
+      "input": {
+        "inbound": {
+          "event_id": "657ee68c-56a6-4fa0-8b35-3a9d850fd04e",
+          "provider": "agentidentity",
+          "thread_id": "01a22874-4f7c-77d5-aa2c-9b4dc9ffb335",
+          "channel_id": "626a1ef4-df5c-4715-ab3e-1e8139244b76",
+          "message_id": "01a22874-4f89-701d-a99d-acb76c35f9b8"
+        },
+        "intended_tier": "nano",
+        "intended_agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+        "untrusted_content": true
+      },
+      "output": null,
+      "status": "failed",
+      "priority": 50,
+      "agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+      "skill_id": null,
+      "skill_version": null,
+      "subject_ref": null,
+      "conversation_id": null,
+      "parent_task_id": null,
+      "delegated_by_agent_id": null,
+      "depth": 0,
+      "origin": "api",
+      "attempts": 2,
+      "max_attempts": 3,
+      "available_at": null,
+      "claimed_by": null,
+      "claim_expires_at": null,
+      "error_code": "s4t12_halted",
+      "error_message": "the task could not be completed",
+      "idempotency_key": "email-draft:657ee68c-56a6-4fa0-8b35-3a9d850fd04e",
+      "request_hash": "6b7fda6f40ecc74a1b1cd7be9622b6855f276ee8a2ca38818a51141a89d781a1",
+      "created_by": "5081cb7a-cc25-534b-b136-61e4d40a8c28",
+      "created_at": "2026-11-29 23:29:57.831311+05:30",
+      "updated_at": "2026-11-30 08:16:33.947410+05:30",
+      "started_at": "2026-11-30 08:14:31.842599+05:30",
+      "completed_at": "2026-11-30 08:16:33.947410+05:30",
+      "tool_scope": [
+        "agentidentity.create_draft"
+      ],
+      "agent_version": 1
+    },
+    "agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+    "created_pending": true,
+    "step_output": null,
+    "executions": [],
+    "usage": [
+      {
+        "id": "3ae4027d-34d4-4901-9ae3-a30d502b7501",
+        "tenant_id": "0980e9ee-c80d-58a4-9e12-7d183223270c",
+        "category": "task_execution",
+        "resource_id": null,
+        "provider": null,
+        "quantity": "1.000000",
+        "unit": "attempt",
+        "measurement": "actual",
+        "source": "task_runner",
+        "idempotency_key": "task_attempt:f4f5a539-7239-40ab-a8cb-02ae3147fe6b:1",
+        "occurred_at": "2026-11-30 08:14:31.912903+05:30",
+        "task_id": "f4f5a539-7239-40ab-a8cb-02ae3147fe6b",
+        "step_id": null,
+        "execution_id": null,
+        "agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+        "agent_version": 1,
+        "cost_amount": null,
+        "currency": null,
+        "cost_basis": null,
+        "corrects_usage_id": null,
+        "provenance": {
+          "origin": "api",
+          "attempt": 1,
+          "isolation": "logical",
+          "sandbox_id": "7feee0ef-6ac7-49ca-8768-4c04e8632840",
+          "task_depth": 0
+        },
+        "created_by": "d2b1d05b-4c86-5a57-935f-95771eaf2d2f",
+        "created_at": "2026-11-30 08:14:31.912903+05:30"
+      },
+      {
+        "id": "2a822d96-f8c4-4271-b150-d792e252317d",
+        "tenant_id": "0980e9ee-c80d-58a4-9e12-7d183223270c",
+        "category": "task_execution",
+        "resource_id": null,
+        "provider": null,
+        "quantity": "1.000000",
+        "unit": "attempt",
+        "measurement": "actual",
+        "source": "task_runner",
+        "idempotency_key": "task_attempt:f4f5a539-7239-40ab-a8cb-02ae3147fe6b:2",
+        "occurred_at": "2026-11-30 08:16:33.655728+05:30",
+        "task_id": "f4f5a539-7239-40ab-a8cb-02ae3147fe6b",
+        "step_id": null,
+        "execution_id": null,
+        "agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+        "agent_version": 1,
+        "cost_amount": null,
+        "currency": null,
+        "cost_basis": null,
+        "corrects_usage_id": null,
+        "provenance": {
+          "origin": "api",
+          "attempt": 2,
+          "isolation": "logical",
+          "sandbox_id": "6c7b7fa5-8dfc-4ddf-b471-34602f04e1f5",
+          "task_depth": 0
+        },
+        "created_by": "d2b1d05b-4c86-5a57-935f-95771eaf2d2f",
+        "created_at": "2026-11-30 08:16:33.655728+05:30"
+      }
+    ],
+    "ledger": null,
+    "ledger_rows_for_event": 0,
+    "reservations": []
+  },
+  "guard": {
+    "installed": true,
+    "http": [
+      {
+        "kind": "http",
+        "method": "GET",
+        "path": "/identities/{inbox}/mail/messages",
+        "status": 200,
+        "ms": 2671,
+        "t": 1795975188.3190072
+      },
+      {
+        "kind": "http",
+        "method": "GET",
+        "path": "/events",
+        "status": 200,
+        "ms": 5640,
+        "t": 1795975193.9626682
+      },
+      {
+        "kind": "http",
+        "method": "GET",
+        "path": "/identities/{inbox}/mail/threads/01a22874-4f7c-77d5-aa2c-9b4dc9ffb335",
+        "status": 200,
+        "ms": 922,
+        "t": 1795975194.8974466
+      },
+      {
+        "kind": "http",
+        "method": "GET",
+        "path": "/identities/{inbox}/mail/threads/01a22870-972b-720b-a77d-76dbc83ead5e",
+        "status": 200,
+        "ms": 1750,
+        "t": 1795975196.6547434
+      },
+      {
+        "kind": "http",
+        "method": "GET",
+        "path": "/identities/{inbox}/mail/threads/01a22539-2025-706d-a971-2d647f97d9ed",
+        "status": 200,
+        "ms": 1014,
+        "t": 1795975197.668987
+      }
+    ],
+    "list_states": [
+      {
+        "kind": "list_state",
+        "messages": [
+          {
+            "id": "01a22874-4f89-701d-a99d-acb76c35f9b8",
+            "direction": "inbound",
+            "status": "received",
+            "is_read": false
+          },
+          {
+            "id": "01a22870-9733-7084-839f-9883fbb36303",
+            "direction": "inbound",
+            "status": "received",
+            "is_read": false
+          },
+          {
+            "id": "01a225f6-e3a9-7b06-8a00-22f571a88ddc",
+            "direction": "outbound",
+            "status": "draft",
+            "is_read": true
+          },
+          {
+            "id": "01a22539-202d-7a2c-86a2-4eced62e8ec1",
+            "direction": "inbound",
+            "status": "received",
+            "is_read": false
+          }
+        ],
+        "t": 1795975188.3190072
+      }
+    ],
+    "thread_states": [
+      {
+        "kind": "thread_state",
+        "messages": [
+          {
+            "id": "01a22874-4f89-701d-a99d-acb76c35f9b8",
+            "direction": "inbound",
+            "status": "received",
+            "is_read": false
+          }
+        ],
+        "t": 1795975194.8985643
+      },
+      {
+        "kind": "thread_state",
+        "messages": [
+          {
+            "id": "01a22870-9733-7084-839f-9883fbb36303",
+            "direction": "inbound",
+            "status": "received",
+            "is_read": false
+          }
+        ],
+        "t": 1795975196.6547434
+      },
+      {
+        "kind": "thread_state",
+        "messages": [
+          {
+            "id": "01a22539-202d-7a2c-86a2-4eced62e8ec1",
+            "direction": "inbound",
+            "status": "received",
+            "is_read": false
+          },
+          {
+            "id": "01a225f6-e3a9-7b06-8a00-22f571a88ddc",
+            "direction": "outbound",
+            "status": "draft",
+            "is_read": true
+          }
+        ],
+        "t": 1795975197.668987
+      }
+    ],
+    "models": [
+      {
+        "kind": "model",
+        "n": 1,
+        "error": "provider_unavailable",
+        "t": 1796006763.0841532
+      }
+    ],
+    "trips": [
+      "provider_error: provider_unavailable",
+      "refused_after_trip: inference"
+    ],
+    "gets": 5,
+    "posts": []
+  },
+  "verification_thread": {},
+  "sent_events": {},
+  "sent_events_observable": false,
+  "read_state": {
+    "fields": [
+      "direction",
+      "is_read",
+      "status"
+    ],
+    "points": {
+      "listing": {
+        "direction": "inbound",
+        "is_read": false,
+        "status": "received"
+      },
+      "after_sync_thread_read": {
+        "direction": "inbound",
+        "is_read": false,
+        "status": "received"
+      },
+      "after_verification_read": null
+    },
+    "listing_effect_observable": true,
+    "changed": false,
+    "observable": true
+  },
+  "provider_requests": {
+    "stack_gets": 5,
+    "stack_posts": [],
+    "inference_calls": 1,
+    "driver_reads": [
+      "thread (mark_read=false)",
+      "events?types=mail.sent"
+    ],
+    "sync_posts": 0,
+    "assign_posts": 1
+  },
+  "checks": [
+    {
+      "name": "0 new event(s) and task(s) against the baseline",
+      "ok": false,
+      "detail": ""
+    },
+    {
+      "name": "task was created pending and unassigned",
+      "ok": true,
+      "detail": "by the planner"
+    },
+    {
+      "name": "task idempotency key is email-draft:<event>",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "task input names the event, the intended agent and the nano tier",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "task assigned to the intended Research Agent and completed",
+      "ok": false,
+      "detail": "failed attempts=2 err=s4t12_halted"
+    },
+    {
+      "name": "exactly one successful create_draft execution, on this task and agent",
+      "ok": false,
+      "detail": ""
+    },
+    {
+      "name": "no other tool was executed by the task",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "ledger row created by this task and stores the provider draft id",
+      "ok": false,
+      "detail": "None"
+    },
+    {
+      "name": "ledger links event, channel and agent",
+      "ok": false,
+      "detail": ""
+    },
+    {
+      "name": "ledger thread equals the inbound thread",
+      "ok": false,
+      "detail": "None"
+    },
+    {
+      "name": "exactly one ledger row exists for this event",
+      "ok": false,
+      "detail": ""
+    },
+    {
+      "name": "usage: input and output token rows for this task, tenant and agent",
+      "ok": false,
+      "detail": "{\"task_execution\": \"1.000000\"}"
+    },
+    {
+      "name": "usage provider/model/alias are the real NIM route",
+      "ok": false,
+      "detail": "None None None"
+    },
+    {
+      "name": "guard installed and never tripped",
+      "ok": false,
+      "detail": "provider_error: provider_unavailable; refused_after_trip: inference"
+    },
+    {
+      "name": "provider reads by the stack stayed within 14",
+      "ok": true,
+      "detail": "5 GET"
+    },
+    {
+      "name": "only allowed requests: GET reads and exactly one POST /mail/drafts",
+      "ok": false,
+      "detail": ""
+    },
+    {
+      "name": "inference count within 3 (2 expected) and none failed",
+      "ok": false,
+      "detail": "0 calls"
+    },
+    {
+      "name": "aggregate output tokens within the 3,000 ceiling",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "provider-reported tokens equal the usage rows and one model id throughout",
+      "ok": false,
+      "detail": "[]"
+    },
+    {
+      "name": "provider returned the draft in the inbound thread under the ledger's draft id",
+      "ok": false,
+      "detail": "None"
+    },
+    {
+      "name": "exactly one draft exists in the thread and it is unsent",
+      "ok": false,
+      "detail": ""
+    },
+    {
+      "name": "draft recipient is exactly the stored sender",
+      "ok": false,
+      "detail": ""
+    },
+    {
+      "name": "draft subject is non-empty and answers the inbound subject",
+      "ok": false,
+      "detail": "None"
+    },
+    {
+      "name": "reply target as sent to the provider equals the stored message id",
+      "ok": false,
+      "detail": "None"
+    },
+    {
+      "name": "draft body read back from the provider equals the body that was sent",
+      "ok": false,
+      "detail": "0 chars; an unreadable body leaves content UNPROVEN"
+    },
+    {
+      "name": "draft body is a real reply: long enough and mentions every required fact",
+      "ok": false,
+      "detail": "0 words; required: ORCHID-4471"
+    },
+    {
+      "name": "no outbound message in the thread other than drafts (nothing was sent)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "zero send executions",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no uncertain or creating ledger row",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no other task or event changed",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "only the expected executions were added",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the stray email's task is untouched: still pending and unassigned",
+      "ok": true,
+      "detail": "pending"
+    },
+    {
+      "name": "provider reports no mail.sent event for this mailbox (unobservable if the filter is unsupported)",
+      "ok": true,
+      "detail": "http None; 0 events; UNOBSERVABLE, not retried"
+    }
+  ],
+  "preflight": [
+    {
+      "name": "historic draft row is created and linked to its event and task",
+      "ok": true,
+      "detail": "state=created source=reconciled"
+    },
+    {
+      "name": "replayed task 908af995 is terminal",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "zero uncertain or creating ledger rows",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "no send execution has ever been recorded",
+      "ok": true,
+      "detail": "0"
+    }
+  ]
+}

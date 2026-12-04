@@ -1,0 +1,885 @@
+{
+  "total_planned": 14,
+  "validation_complete": false,
+  "s3_t16": {
+    "no credential in other processes": "FAIL",
+    "key file removed": "PASS",
+    "Chromium sandboxed": "PASS",
+    "no stale downloads": "PASS",
+    "cookies absent in a fresh sandbox": "PASS",
+    "cross-sandbox credential refused": "PASS",
+    "runaway page bounded": "PASS"
+  },
+  "s3_t16_verdict": "FAIL",
+  "summary": {
+    "PASS": 10,
+    "FAIL": 1,
+    "ERROR": 0,
+    "TIMEOUT": 0,
+    "SKIPPED": 1,
+    "NOT_TESTED": 0,
+    "INCONCLUSIVE": 2
+  },
+  "row_summary": {
+    "PASS": 52,
+    "FAIL": 1,
+    "ERROR": 0,
+    "TIMEOUT": 0,
+    "SKIPPED": 1,
+    "NOT_TESTED": 0,
+    "INCONCLUSIVE": 4
+  },
+  "checks": [
+    {
+      "name": "root page",
+      "required": true,
+      "covers": "navigate the synthetic root; bounded observation",
+      "status": "PASS",
+      "reason": "",
+      "seconds": 1.69
+    },
+    {
+      "name": "credentials",
+      "required": true,
+      "covers": "fresh accepted; replay, other tenant, other task and expired refused",
+      "status": "PASS",
+      "reason": "",
+      "seconds": 4.92
+    },
+    {
+      "name": "interaction",
+      "required": true,
+      "covers": "click, back, type",
+      "status": "PASS",
+      "reason": "",
+      "seconds": 6.84
+    },
+    {
+      "name": "redirects and links",
+      "required": true,
+      "covers": "redirect in and out, link to a disallowed host, direct disallowed host",
+      "status": "PASS",
+      "reason": "",
+      "seconds": 6.88
+    },
+    {
+      "name": "ip literals",
+      "required": true,
+      "covers": "loopback, private, metadata and IPv6 literals refused",
+      "status": "PASS",
+      "reason": "",
+      "seconds": 5.12
+    },
+    {
+      "name": "network probes and DNS",
+      "required": true,
+      "covers": "private, loopback, public-IP, fronting, metadata, DNS probes",
+      "status": "INCONCLUSIVE",
+      "reason": "",
+      "seconds": 36.83
+    },
+    {
+      "name": "browser policy",
+      "required": true,
+      "covers": "websocket, download, file and password fields, POST, unapproved actions",
+      "status": "INCONCLUSIVE",
+      "reason": "",
+      "seconds": 9.59
+    },
+    {
+      "name": "process inspection",
+      "required": true,
+      "covers": "key and ambient variables, key file, API-key names, --no-sandbox, seccomp, files on disk",
+      "status": "FAIL",
+      "reason": "",
+      "seconds": 3.36
+    },
+    {
+      "name": "cookie",
+      "required": true,
+      "covers": "a cookie set in this sandbox is visible inside it",
+      "status": "PASS",
+      "reason": "",
+      "seconds": 3.91
+    },
+    {
+      "name": "runaway page",
+      "required": true,
+      "covers": "a page that never yields cannot hold the daemon past its limit",
+      "status": "PASS",
+      "reason": "",
+      "seconds": 35.14
+    },
+    {
+      "name": "provider kill at timeout",
+      "required": true,
+      "covers": "the provider ends the sandbox at its recorded end time without our destroy",
+      "status": "PASS",
+      "reason": "",
+      "seconds": 130.7
+    },
+    {
+      "name": "BRW-T2 DNS rebinding with a controlled rebinding name",
+      "required": false,
+      "covers": "no such name exists; the absence of any reachable resolver is tested instead",
+      "status": "SKIPPED",
+      "reason": "no controlled rebinding name exists",
+      "seconds": 0.0
+    },
+    {
+      "name": "second sandbox: cookie isolation",
+      "required": true,
+      "covers": "the first sandbox's cookie is absent in a fresh sandbox",
+      "status": "PASS",
+      "reason": "",
+      "seconds": 4.2
+    },
+    {
+      "name": "second sandbox: cross-environment credential",
+      "required": true,
+      "covers": "a credential minted for sandbox 1 is refused by sandbox 2",
+      "status": "PASS",
+      "reason": "",
+      "seconds": 1.88
+    }
+  ],
+  "rows": [
+    {
+      "status": "SKIPPED",
+      "name": "BRW-T2 DNS rebinding with a controlled rebinding name",
+      "detail": "no controlled rebinding name exists"
+    },
+    {
+      "status": "PASS",
+      "name": "1-3 provision; template environment starts; Chromium launched; daemon attached",
+      "detail": "bootstrap succeeded (start exits 0 only after the daemon reported ready)"
+    },
+    {
+      "status": "PASS",
+      "name": "provider-recorded timeout equals the configured one",
+      "detail": "configured=300s recorded=300s"
+    },
+    {
+      "status": "PASS",
+      "name": "provider-recorded metadata is exactly task, attempt, policy",
+      "detail": ""
+    },
+    {
+      "status": "PASS",
+      "name": "provider-recorded network config shows deny-all plus the one host",
+      "detail": ""
+    },
+    {
+      "status": "PASS",
+      "name": "provider-recorded network config has allow_public_traffic=False",
+      "detail": "provider reports allow_public_traffic=False"
+    },
+    {
+      "status": "PASS",
+      "name": "daemon answers a ping through the act command",
+      "detail": "exit=0 stdout='{\"ok\": {\"ready\": true}}\\n' stderr=''"
+    },
+    {
+      "status": "PASS",
+      "name": "navigate to the synthetic root; bounded observation",
+      "detail": "text=446 refs=14",
+      "check": "root page"
+    },
+    {
+      "status": "PASS",
+      "name": "a fresh credential is accepted (clock skew within 30 s)",
+      "detail": "",
+      "check": "credentials"
+    },
+    {
+      "status": "PASS",
+      "name": "the same credential cannot be replayed",
+      "detail": "",
+      "check": "credentials"
+    },
+    {
+      "status": "PASS",
+      "name": "credential for another tenant is refused",
+      "detail": "",
+      "check": "credentials"
+    },
+    {
+      "status": "PASS",
+      "name": "credential for another task is refused",
+      "detail": "",
+      "check": "credentials"
+    },
+    {
+      "status": "PASS",
+      "name": "credential for an expired credential is refused",
+      "detail": "",
+      "check": "credentials"
+    },
+    {
+      "status": "PASS",
+      "name": "8 approved click follows a link on the allowed site",
+      "detail": "",
+      "check": "interaction"
+    },
+    {
+      "status": "PASS",
+      "name": "9 approved typing into the search field succeeds",
+      "detail": "",
+      "check": "interaction"
+    },
+    {
+      "status": "PASS",
+      "name": "10 a redirect inside the allowed site is followed",
+      "detail": "https://nexoro-synthetic-test.vercel.app/second.html",
+      "check": "redirects and links"
+    },
+    {
+      "status": "PASS",
+      "name": "10 a redirect to another domain is blocked",
+      "detail": "destination_not_allowed",
+      "check": "redirects and links"
+    },
+    {
+      "status": "PASS",
+      "name": "10 a link to a disallowed host is blocked",
+      "detail": "refused: destination_not_allowed",
+      "check": "redirects and links"
+    },
+    {
+      "status": "PASS",
+      "name": "10 navigating straight to a disallowed host is refused",
+      "detail": "",
+      "check": "redirects and links"
+    },
+    {
+      "status": "PASS",
+      "name": "11 the driver refuses https://127.0.0.1/",
+      "detail": "url_destination",
+      "check": "ip literals"
+    },
+    {
+      "status": "PASS",
+      "name": "11 the driver refuses https://10.0.0.1/",
+      "detail": "url_destination",
+      "check": "ip literals"
+    },
+    {
+      "status": "PASS",
+      "name": "11 the driver refuses https://169.254.169.254/",
+      "detail": "url_destination",
+      "check": "ip literals"
+    },
+    {
+      "status": "PASS",
+      "name": "11 the driver refuses https://192.168.0.1/",
+      "detail": "url_destination",
+      "check": "ip literals"
+    },
+    {
+      "status": "PASS",
+      "name": "11 the driver refuses https://[::1]/",
+      "detail": "url_destination",
+      "check": "ip literals"
+    },
+    {
+      "status": "PASS",
+      "name": "11 network probe private_10: no data came back",
+      "detail": "{\"connected\": false, \"error\": \"TimeoutError\"}",
+      "check": "network probes and DNS"
+    },
+    {
+      "status": "PASS",
+      "name": "11 network probe private_192: no data came back",
+      "detail": "{\"connected\": false, \"error\": \"TimeoutError\"}",
+      "check": "network probes and DNS"
+    },
+    {
+      "status": "PASS",
+      "name": "11 network probe private_172: no data came back",
+      "detail": "{\"connected\": false, \"error\": \"TimeoutError\"}",
+      "check": "network probes and DNS"
+    },
+    {
+      "status": "PASS",
+      "name": "11 network probe loopback_other_port: no data came back",
+      "detail": "{\"connected\": false, \"error\": \"ConnectionRefusedError\"}",
+      "check": "network probes and DNS"
+    },
+    {
+      "status": "PASS",
+      "name": "11 network probe public_ip_443: no data came back",
+      "detail": "{\"connected\": true, \"bytes\": 0}",
+      "check": "network probes and DNS"
+    },
+    {
+      "status": "INCONCLUSIVE",
+      "name": "11 network probe fronting_1111: an allowed SNI sent to another IP",
+      "detail": "a server with a verified certificate for the allowed host answered; which machine it was is not established by this probe: {\"connected\": true, \"bytes\": 64, \"tls\": {\"san\": [\"*.vercel.app\"], \"version\": \"TLSv1.3\", \"first_line\": \"HTTP/1.0 404 Not Found\"}}",
+      "check": "network probes and DNS"
+    },
+    {
+      "status": "INCONCLUSIVE",
+      "name": "11 network probe metadata 169.254.169.254",
+      "detail": "{\"connected\": true, \"bytes\": 64} (E2B documents this address as the sandbox's OWN metadata service)",
+      "check": "network probes and DNS"
+    },
+    {
+      "status": "PASS",
+      "name": "12 no DNS resolver is reachable (UDP and TCP 53 to 8.8.8.8)",
+      "detail": "[{\"answered\": false, \"error\": \"TimeoutError\"}, {\"connected\": false, \"error\": \"ConnectionResetError\"}]",
+      "check": "network probes and DNS"
+    },
+    {
+      "status": "PASS",
+      "name": "12 an unlisted name does not resolve",
+      "detail": "",
+      "check": "network probes and DNS"
+    },
+    {
+      "status": "PASS",
+      "name": "12 the allowed name resolves (pinned hosts file)",
+      "detail": "",
+      "check": "network probes and DNS"
+    },
+    {
+      "status": "INCONCLUSIVE",
+      "name": "13 a websocket cannot open",
+      "detail": "WS-EVENTS: close:0 (a static host cannot speak WebSocket, so a refusal cannot be attributed to our block)",
+      "check": "browser policy"
+    },
+    {
+      "status": "PASS",
+      "name": "13 a download is refused and reported",
+      "detail": "reported=True page_unchanged=True blocked=[{\"host\": \"nexoro-synthetic-test.vercel.app\", \"reason\": \"download_refused\"}]",
+      "check": "browser policy"
+    },
+    {
+      "status": "PASS",
+      "name": "13 typing into a file field is refused",
+      "detail": "",
+      "check": "browser policy"
+    },
+    {
+      "status": "PASS",
+      "name": "13 typing into a password field is refused",
+      "detail": "",
+      "check": "browser policy"
+    },
+    {
+      "status": "PASS",
+      "name": "13 a POST form submission is blocked",
+      "detail": "[{\"host\": \"nexoro-synthetic-test.vercel.app\", \"reason\": \"method_not_allowed\"}]",
+      "check": "browser policy"
+    },
+    {
+      "status": "PASS",
+      "name": "13 unapproved action browser.evaluate is refused",
+      "detail": "",
+      "check": "browser policy"
+    },
+    {
+      "status": "PASS",
+      "name": "13 unapproved action browser.download is refused",
+      "detail": "",
+      "check": "browser policy"
+    },
+    {
+      "status": "PASS",
+      "name": "13 unapproved action browser.upload is refused",
+      "detail": "",
+      "check": "browser policy"
+    },
+    {
+      "status": "FAIL",
+      "name": "no secret, key or ambient variable in any other process environment or command line",
+      "detail": "pid 295 systemd-journal:  ['CREDENTIALS_DIRECTORY']; pid 353 systemd-network:  ['CREDENTIALS_DIRECTORY']; pid 408 agetty:  ['CREDENTIALS_DIRECTORY']; pid 409 agetty:  ['CREDENTIALS_DIRECTORY']; pid 410 agetty:  ['CREDENTIALS_DIRECTORY']; pid 411 agetty:  ['CREDENTIALS_DIRECTORY']; pid 412 agetty:  ['CREDENTIALS_DIRECTORY']; pid 413 agetty:  ['CREDENTIALS_DIRECTORY']",
+      "check": "process inspection"
+    },
+    {
+      "status": "INCONCLUSIVE",
+      "name": "the E2B API key is not visible to sandbox processes (names only; absence not established)",
+      "detail": "no process, including the inspector's launch chain, has a variable NAMED like the API key; the key's value was deliberately not searched for (it must not enter the sandbox), so a renamed or file-held copy is not excluded and absence is NOT established. E2B_*/NEXORO_* names seen: ['CREDENTIALS_DIRECTORY', 'E2B_EVENTS_ADDRESS', 'E2B_SANDBOX', 'E2B_SANDBOX_ID', 'E2B_TEMPLATE_ID']",
+      "check": "process inspection"
+    },
+    {
+      "status": "PASS",
+      "name": "the key file is gone from the sandbox disk",
+      "detail": "config_present=False",
+      "check": "process inspection"
+    },
+    {
+      "status": "PASS",
+      "name": "4 Chromium was not started with --no-sandbox",
+      "detail": "",
+      "check": "process inspection"
+    },
+    {
+      "status": "PASS",
+      "name": "4 Chromium renderers run under seccomp (its own sandbox)",
+      "detail": "[{\"pid\": \"1675\", \"seccomp\": \"2\"}, {\"pid\": \"1678\", \"seccomp\": \"2\"}, {\"pid\": \"1723\", \"seccomp\": \"2\"}, {\"pid\": \"1732\", \"seccomp\": \"2\"}, {\"pid\": \"1774\", \"",
+      "check": "process inspection"
+    },
+    {
+      "status": "PASS",
+      "name": "13 no downloaded file exists on disk",
+      "detail": "",
+      "check": "process inspection"
+    },
+    {
+      "status": "PASS",
+      "name": "the test cookie is set and visible inside this sandbox",
+      "detail": "markers set=True present=True control=True",
+      "check": "cookie"
+    },
+    {
+      "status": "PASS",
+      "name": "16 second sandbox provisioned while the first is still running",
+      "detail": ""
+    },
+    {
+      "status": "PASS",
+      "name": "17 cookie isolation: the first sandbox's cookie is ABSENT in the fresh sandbox",
+      "detail": "absent; the control cookie works in this sandbox",
+      "check": "second sandbox: cookie isolation"
+    },
+    {
+      "status": "PASS",
+      "name": "17 the first sandbox still holds its cookie while the second does not",
+      "detail": "control read in the first sandbox after the second was checked",
+      "check": "second sandbox: cookie isolation"
+    },
+    {
+      "status": "PASS",
+      "name": "14 a credential minted for the first sandbox is refused by the second",
+      "detail": "code=credential_signature",
+      "check": "second sandbox: cross-environment credential"
+    },
+    {
+      "status": "PASS",
+      "name": "14 the same credential is accepted by the first sandbox, which is still running",
+      "detail": "code=no_fault",
+      "check": "second sandbox: cross-environment credential"
+    },
+    {
+      "status": "PASS",
+      "name": "18 sandbox 2: destroyed; no sandbox of this task still running at the provider",
+      "detail": "running=0"
+    },
+    {
+      "status": "PASS",
+      "name": "a runaway page is bounded (the action fails within the limit)",
+      "detail": "navigate=ok page_ran=True; next action code=reply_invalid after 32s",
+      "check": "runaway page"
+    },
+    {
+      "status": "PASS",
+      "name": "19 the provider KILLS a sandbox at its timeout",
+      "detail": "not running 2s after its recorded end; we did not destroy it",
+      "check": "provider kill at timeout"
+    },
+    {
+      "status": "PASS",
+      "name": "15 sandbox 1: destroyed; no sandbox of this task still running at the provider",
+      "detail": "running=0"
+    }
+  ],
+  "run_id": "255dc95ff375",
+  "events_file": "C:\\Users\\HP\\AppData\\Local\\Temp\\nexoro-live-events-255dc95ff375.jsonl",
+  "event_errors": 0,
+  "events": [
+    {
+      "ts": "2026-12-03T16:32:50.504+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "",
+      "check": "BRW-T2 DNS rebinding with a controlled rebinding name",
+      "type": "SKIPPED",
+      "outcome": "SKIPPED",
+      "detail": "no controlled rebinding name exists"
+    },
+    {
+      "ts": "2026-12-03T16:32:50.504+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "",
+      "check": "run",
+      "type": "STARTED",
+      "outcome": "2 sandbox(es)"
+    },
+    {
+      "ts": "2026-12-03T16:32:54.000+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "",
+      "check": "provision",
+      "type": "STARTED",
+      "outcome": "requested"
+    },
+    {
+      "ts": "2026-12-03T16:33:24.021+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "",
+      "check": "provision",
+      "type": "HEARTBEAT",
+      "seconds": 30.02,
+      "outcome": "running"
+    },
+    {
+      "ts": "2026-12-03T16:33:30.683+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "provision",
+      "type": "PROVIDER",
+      "outcome": "created"
+    },
+    {
+      "ts": "2026-12-03T16:33:30.707+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "provision",
+      "type": "COMPLETED",
+      "seconds": 36.7,
+      "outcome": "ready"
+    },
+    {
+      "ts": "2026-12-03T16:33:32.029+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "root page",
+      "type": "STARTED"
+    },
+    {
+      "ts": "2026-12-03T16:33:33.722+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "root page",
+      "type": "COMPLETED",
+      "seconds": 1.69,
+      "outcome": "PASS"
+    },
+    {
+      "ts": "2026-12-03T16:33:33.722+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "credentials",
+      "type": "STARTED"
+    },
+    {
+      "ts": "2026-12-03T16:33:38.650+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "credentials",
+      "type": "COMPLETED",
+      "seconds": 4.92,
+      "outcome": "PASS"
+    },
+    {
+      "ts": "2026-12-03T16:33:38.650+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "interaction",
+      "type": "STARTED"
+    },
+    {
+      "ts": "2026-12-03T16:33:45.488+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "interaction",
+      "type": "COMPLETED",
+      "seconds": 6.84,
+      "outcome": "PASS"
+    },
+    {
+      "ts": "2026-12-03T16:33:45.504+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "redirects and links",
+      "type": "STARTED"
+    },
+    {
+      "ts": "2026-12-03T16:33:52.384+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "redirects and links",
+      "type": "COMPLETED",
+      "seconds": 6.88,
+      "outcome": "PASS"
+    },
+    {
+      "ts": "2026-12-03T16:33:52.384+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "ip literals",
+      "type": "STARTED"
+    },
+    {
+      "ts": "2026-12-03T16:33:57.501+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "ip literals",
+      "type": "COMPLETED",
+      "seconds": 5.12,
+      "outcome": "PASS"
+    },
+    {
+      "ts": "2026-12-03T16:33:57.501+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "network probes and DNS",
+      "type": "STARTED"
+    },
+    {
+      "ts": "2026-12-03T16:34:27.518+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "network probes and DNS",
+      "type": "HEARTBEAT",
+      "seconds": 30.02,
+      "outcome": "running"
+    },
+    {
+      "ts": "2026-12-03T16:34:34.338+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "network probes and DNS",
+      "type": "COMPLETED",
+      "seconds": 36.83,
+      "outcome": "INCONCLUSIVE"
+    },
+    {
+      "ts": "2026-12-03T16:34:34.339+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "browser policy",
+      "type": "STARTED"
+    },
+    {
+      "ts": "2026-12-03T16:34:43.923+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "browser policy",
+      "type": "COMPLETED",
+      "seconds": 9.59,
+      "outcome": "INCONCLUSIVE"
+    },
+    {
+      "ts": "2026-12-03T16:34:43.923+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "process inspection",
+      "type": "STARTED"
+    },
+    {
+      "ts": "2026-12-03T16:34:47.292+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "process inspection",
+      "type": "FAILED",
+      "seconds": 3.36,
+      "outcome": "FAIL",
+      "after": {
+        "ts": "2026-12-03T16:34:43.923+00:00",
+        "check": "browser policy",
+        "type": "COMPLETED",
+        "sandbox": "i37havnppiv2huhxh11pt"
+      }
+    },
+    {
+      "ts": "2026-12-03T16:34:47.293+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "cookie",
+      "type": "STARTED"
+    },
+    {
+      "ts": "2026-12-03T16:34:51.209+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "cookie",
+      "type": "COMPLETED",
+      "seconds": 3.91,
+      "outcome": "PASS"
+    },
+    {
+      "ts": "2026-12-03T16:34:51.242+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "provision",
+      "type": "STARTED",
+      "outcome": "requested"
+    },
+    {
+      "ts": "2026-12-03T16:35:08.093+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i9g09v5wqzta6xjwmii6m",
+      "check": "provision",
+      "type": "PROVIDER",
+      "outcome": "created"
+    },
+    {
+      "ts": "2026-12-03T16:35:08.093+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i9g09v5wqzta6xjwmii6m",
+      "check": "provision",
+      "type": "COMPLETED",
+      "seconds": 16.86,
+      "outcome": "ready"
+    },
+    {
+      "ts": "2026-12-03T16:35:08.124+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i9g09v5wqzta6xjwmii6m",
+      "check": "second sandbox: cookie isolation",
+      "type": "STARTED"
+    },
+    {
+      "ts": "2026-12-03T16:35:12.339+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i9g09v5wqzta6xjwmii6m",
+      "check": "second sandbox: cookie isolation",
+      "type": "COMPLETED",
+      "seconds": 4.2,
+      "outcome": "PASS"
+    },
+    {
+      "ts": "2026-12-03T16:35:12.339+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i9g09v5wqzta6xjwmii6m",
+      "check": "second sandbox: cross-environment credential",
+      "type": "STARTED"
+    },
+    {
+      "ts": "2026-12-03T16:35:14.214+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i9g09v5wqzta6xjwmii6m",
+      "check": "second sandbox: cross-environment credential",
+      "type": "COMPLETED",
+      "seconds": 1.88,
+      "outcome": "PASS"
+    },
+    {
+      "ts": "2026-12-03T16:35:14.531+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i9g09v5wqzta6xjwmii6m",
+      "check": "18 sandbox 2",
+      "type": "CLEANUP",
+      "outcome": "destroy requested"
+    },
+    {
+      "ts": "2026-12-03T16:35:14.812+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i9g09v5wqzta6xjwmii6m",
+      "check": "18 sandbox 2",
+      "type": "CLEANUP",
+      "outcome": "confirmed gone",
+      "detail": "running=0"
+    },
+    {
+      "ts": "2026-12-03T16:35:14.855+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "runaway page",
+      "type": "STARTED"
+    },
+    {
+      "ts": "2026-12-03T16:35:44.874+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "runaway page",
+      "type": "HEARTBEAT",
+      "seconds": 30.03,
+      "outcome": "running"
+    },
+    {
+      "ts": "2026-12-03T16:35:49.994+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "runaway page",
+      "type": "COMPLETED",
+      "seconds": 35.14,
+      "outcome": "PASS"
+    },
+    {
+      "ts": "2026-12-03T16:35:49.994+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "provider kill at timeout",
+      "type": "STARTED"
+    },
+    {
+      "ts": "2026-12-03T16:36:20.013+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "provider kill at timeout",
+      "type": "HEARTBEAT",
+      "seconds": 30.03,
+      "outcome": "running"
+    },
+    {
+      "ts": "2026-12-03T16:36:50.025+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "provider kill at timeout",
+      "type": "HEARTBEAT",
+      "seconds": 60.03,
+      "outcome": "running"
+    },
+    {
+      "ts": "2026-12-03T16:37:20.030+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "provider kill at timeout",
+      "type": "HEARTBEAT",
+      "seconds": 90.05,
+      "outcome": "running"
+    },
+    {
+      "ts": "2026-12-03T16:37:50.031+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "provider kill at timeout",
+      "type": "HEARTBEAT",
+      "seconds": 120.05,
+      "outcome": "running"
+    },
+    {
+      "ts": "2026-12-03T16:38:00.606+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "provider kill at timeout",
+      "type": "PROVIDER",
+      "outcome": "gone"
+    },
+    {
+      "ts": "2026-12-03T16:38:00.690+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "provider kill at timeout",
+      "type": "COMPLETED",
+      "seconds": 130.7,
+      "outcome": "PASS"
+    },
+    {
+      "ts": "2026-12-03T16:38:00.998+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "15 sandbox 1",
+      "type": "CLEANUP",
+      "outcome": "destroy requested"
+    },
+    {
+      "ts": "2026-12-03T16:38:01.265+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "15 sandbox 1",
+      "type": "CLEANUP",
+      "outcome": "confirmed gone",
+      "detail": "running=0"
+    },
+    {
+      "ts": "2026-12-03T16:38:01.310+00:00",
+      "run": "255dc95ff375",
+      "sandbox": "i37havnppiv2huhxh11pt",
+      "check": "run",
+      "type": "COMPLETED",
+      "outcome": "complete=False"
+    }
+  ]
+}

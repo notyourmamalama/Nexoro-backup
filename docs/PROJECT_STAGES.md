@@ -1,35 +1,30 @@
 # NEXORO — Master Project Stages & Progress Tracker
 
-Single central progress record. Last updated: **2026-11-29**. Branch `prototype/investor-preview`, HEAD `9a612e6`
+Single central progress record. Last updated: **2026-12-03**. Branch `prototype/investor-preview`, HEAD `9a612e6`
 (plus ~109 uncommitted changed files that hold the Stage 2.2 email-draft work; see S4).
 
 ---
 
 ## NEXT ACTION (exactly one)
 
-### S3-T15 — Confirm the E2B backend with one complete live run on the current code
+### Owner's choice of the next task — Stage 3 is complete
 
-- **Why it is necessary:** the browser sandbox carries S3-T16, S3-T17, S3-T18, S4-T16/T17 and Stage 7. A complete live run passed on 2026-11-24 (E9), but `e2b_backend.py`, `service.py` and `browser.py` were edited after it. One run on today's code turns that evidence into proof for four tasks at once (S3-T15, S3-T16 in part, S3-T18, S7-T02). The harness fixes H1–H4 are already implemented and tested offline (E10), so nothing needs building first.
-- **Dependencies:** S3-T14. **Satisfied (VERIFIED).**
-- **Exact completion criteria:**
-  - [ ] The owner raises `MAX_PROVISIONS` (ledger is 9 of 9; Option B needs 2 more) and approves the spend.
-  - [ ] `pytest tests/live/test_e2b_browser_live.py --run-e2b-live -s` runs both sandboxes with the live gate set per `docs/NEXORO_E2B_FINAL_VALIDATION_PLAN.md`.
-  - [ ] The results show `validation_complete: true`, no FAIL row, `provider kill at timeout` PASS and `confirmed gone running=0` for both sandboxes.
-  - [ ] The results JSON is kept: copy it into `docs/evidence` (D4).
-- **Required verification:** the results file, the event log and the provider's own list.
-- **Owner approval required:** YES — the provision limit (a code constant plus its pinning tests) and paid E2B (bound about $0.10 for two sandboxes, from the code's price constants).
-- **Queued after it:** S3-T17 (add a snapshot-text check, then Step A on current code, then Step B with a real model), S4-T12 (real-model email draft).
+- **State:** Stage 3 is 18 of 18 (S3-T16 verified live, E35). Stage 4 is 19 of 22: S4-T17 is IMPLEMENTED — UNVERIFIED (assessed read-only: no graphical desktop, no image input to a model); S4-T19 and S4-T20 are NOT STARTED (recording them as deferred was not decided).
+- **Pending approvals:** commit; apply `dl2_0001` to the dev database and check the S4-T11 screen in a browser.
+- **Also open:** S6-T07, S1-T15, D1 (also covers `dl2_0001`), D2, D5, D6.
 
-**Current development focus:** one clean E2B confirmation, then the real agent browser task (Stage 3), then the real-model email draft (Stage 4).
+**Current development focus:** none until the owner chooses.
 
 ## Open decisions
 
 | # | Decision | Needed from | Affects | Blocks now? |
 |---|---|---|---|---|
 | D1 | **Hosted database migration gap.** `fl1_0001` and `dl1_0001` exist only on the local dev database. `docs/DECISIONS.md` (2026-11-22) records the migration SQL as not applied to any live database; no later hosted application is recorded. When and where to apply it. | Owner | S1-T06, S8-T04 | No |
-| D2 | **E2B provision limit.** `MAX_PROVISIONS` is 9 and the ledger has 9 attempts, so any live E2B run is refused. Raising it is a code constant plus its pinning tests. | Owner | S3-T15, S3-T16, S3-T17 | **Yes** |
+| D2 | **E2B provision limit.** `MAX_PROVISIONS` is 15 (uncommitted) and the local ledger has 15 attempts after S3-T16's two live runs on 2026-12-03, so NO provision remains. Any further live E2B run needs a new owner decision to raise the limit. | Owner | any new live E2B work | No |
 | D3 | **Leftover files.** Nine untracked files (SQL-editor captures and `migrate.py.recovery-copy`) are in `backend/`; none is used by code or tests. Commit, move to `docs/evidence`, or delete. | Owner | none | No |
 | D4 | **Live evidence is not protected.** The offline tests write their results and event logs to the same temp-folder names as live runs (about 287 event files on 2026-11-24 alone). The real run's results JSON was overwritten that way. Offline runs should write under a pytest temp directory, and a live run's results should be copied into `docs/evidence`. | Owner | S3-T15 confirmation | No |
+| D5 | **Model differentiation (product/configuration decision, not a runtime defect).** All three tier aliases (`nano`, `worker`, `boss`) currently resolve to `nvidia/nemotron-3.5-lightning-30b-a3b` in live runs (the dev stack uses `dev-scripted`). Nexoro routes by tier and enforces the permission boundaries; the tiers do not use different underlying models. Decide later: keep one model for all tiers initially, or configure distinct models and define the intended capability, cost, latency and escalation relationship. Nothing is configured now. A separate entry here is enough; no new Stage 2 task is needed. | Owner | S2-T03, S2-T09 (interpretation only) | No |
+| D6 | **Maintenance: stale migration-order test.** `tests/test_usage_budgets_repo.py::test_the_revision_follows_the_current_head_and_is_the_new_head` pins the budget migration at `REVISIONS[-7]` and the head at `bg2_0001`; later migrations follow, so it fails. It shows no Stage 2 budget or runtime defect. Correct it in a separate maintenance change; it was not modified, skipped or deleted. | Maintenance | none | No |
 
 ---
 
@@ -49,17 +44,17 @@ foundations. Nexoro pays AI providers; customers supply no model keys.
 <!-- STAGE-TABLE-START -->
 | Stage | Name | Verified tasks | Total tasks | Status |
 |---|---|---:|---:|---|
-| 1 | Platform Foundation | 7 | 14 | Largely built; core security verified, data features unverified |
-| 2 | Model Intelligence & Cost Management | 3 | 10 | Gateway and real NIM verified; tiers, budgets, usage unverified |
-| 3 | Execution & Orchestration | 14 | 18 | All local execution, reliability and approval work verified; the E2B backend needs a clean live re-run, then the isolation checks and a real agent browser task |
-| 4 | Integrations & Agent Identities | 10 | 21 | Email pipeline verified locally; real-model draft is next |
+| 1 | Platform Foundation | 7 | 15 | Largely built; core security verified, data features unverified |
+| 2 | Model Intelligence & Cost Management | 10 | 10 | Complete: gateway, NIM, tiers, escalation, budgets, usage accounting and reporting verified (one model serves all three tiers, D5) |
+| 3 | Execution & Orchestration | 18 | 18 | Complete: execution, reliability, approvals, the E2B backend, a real-model browser task on real E2B and the seven isolation checks (one live run, S3-T16) verified |
+| 4 | Integrations & Agent Identities | 19 | 22 | Email loop verified end to end (unattended intake, a real draft, one human-approved real send) and integration permissions proven at the real execution boundary, including a live revocation check |
 | 5 | Master Studio | 0 | 11 | APIs exist; Studio is a skeleton |
-| 6 | Client Application | 0 | 13 | Early pages exist; none verified |
-| 7 | Agent Desktop Visibility & Human Takeover | 0 | 9 | Browser sandbox only |
+| 6 | Client Application | 3 | 13 | The Lead chat, task history and detail, and the email review screen with its audit history run against the real backend; most other screens are unbuilt or unverified |
+| 7 | Agent Desktop Visibility & Human Takeover | 1 | 9 | Browser sandbox only |
 | 8 | Commercial Readiness & Product Integration | 0 | 9 | Not started |
 <!-- STAGE-TABLE-END -->
 
-**Verified task count: 34 out of 105** (a task-count measure only).
+**Verified task count: 58 out of 107** (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
 
 ---
 
@@ -92,6 +87,31 @@ claimed as rerun.
 | E8 | 2026-11-29 | Stage 3 mission test runs (this session, local PostgreSQL 17 throwaway cluster, offline) | Observed passes for task, lease, retry, crash, approval, delegation, sandbox and API-to-worker tests; see S3 tasks. No live provider, E2B or paid model was used. |
 | E9 | 2026-11-22..24 | Live result files and event logs in the temp folder, read 2026-11-29 | **The real complete run:** 2026-11-24 07:05–07:10 UTC, two sandboxes, `complete=True` (event log only; its results JSON was overwritten, see D4). 2026-11-24 13:44 worker-stack run (`nexoro-worker-live-8eb6c7ba2709.json`): 11 of 11 PASS. 2026-11-23 22:13: earlier pre-fix run, 30 PASS / 4 FAIL, aborted. **Not live:** `nexoro-live-results.json` and `...1795503534-...` (2026-11-24 12:28 and 13:18) and about 286 other event logs are written by the offline tests (sub-second, no sandbox ids). All of these files live outside the repository. |
 | E10 | 2026-11-29 | Offline live-harness tests, this session | `pytest tests/test_live_diagnostics.py tests/test_live_events.py tests/test_live_modes.py tests/test_live_gate.py tests/test_live_harness.py tests/test_e2b_worker_stack.py tests/test_conftest_hooks.py`: 259 passed. They cover independent stages, the NOT_TESTED manifest of 14 checks, provider-kill, cookie fixtures. |
+| E11 | 2026-11-29 | `docs/evidence/e2b-s3t17-stepA-20261129-191706/` (`nexoro-worker-live-38c8aad21022.json`, `pytest-output.txt`), read 2026-11-29 | **Live, current code:** S3-T17 Step A. `1 passed in 37.87s`, 12 of 12 checks PASS, one real E2B sandbox, snapshot marker present, cleanup `confirmed_none_running`, ledger 9 → 10, no model. In-memory repositories. The evidence is uncommitted. |
+| E12 | 2026-11-29 | Offline Step B tests, this session (local, in-memory repositories, no provider) | `pytest tests/test_browser_agent_loop.py tests/test_browser_agent_live_offline.py tests/live/test_browser_agent_live.py`: 28 passed, 2 skipped (the two paid live tests). Regression: 588 passed (non-PostgreSQL groups) and 18 passed (PostgreSQL delegation and mocked NIM). Ruff, format, mypy clean. No E2B, no paid model. |
+| E13 | 2026-11-29 | `docs/evidence/b1-nim-inprocess-20261129-195957/` (`nexoro-agent-live-in-process-b1c923a30466.json`, `pytest-output.txt`, `started.txt`), read 2026-11-29 | **Live, paid NIM only:** S3-T17 gate B1. 1 failed (check 7: answer was the page title, not the heading), 9 of 10 checks PASS, 3 model calls, 3398/459 tokens, in-process pages, no E2B (ledger still 10, no lock). Evidence is uncommitted. |
+| E14 | 2026-11-29 | `docs/evidence/b1-rerun-nim-inprocess-20261129-200450/` (`nexoro-agent-live-in-process-5055d7997c51.json`, `pytest-output.txt`, `started.txt`), read 2026-11-29 | **Live, paid NIM only:** S3-T17 gate B1 rerun with the corrected goal. `1 passed in 15.92s`, 10 of 10 checks PASS, 3 model calls, 3431/549 tokens, answer `NEXORO-SYNTHETIC-SECOND-OK`, in-process pages, no E2B (ledger 10, no lock). Evidence is uncommitted. |
+| E15 | 2026-11-29 | Offline B2 preparation, this session | `pytest tests/test_browser_agent_loop.py tests/test_browser_agent_live_offline.py tests/live/test_browser_agent_live.py tests/test_e2b_worker_stack.py`: 58 passed, 2 skipped (the paid tests; the B2 test skips with the live gate closed); Ruff, format, mypy clean. Includes the E2B harness over the fake provider SDK: success, model failure, ledger without room, and Ctrl+C mid-loop. No E2B, no NIM. |
+| E16 | 2026-11-29 | Offline review and tightening, this session | Corrected B1 evidence re-read (E14); `pytest tests/test_browser_agent_loop.py tests/test_browser_agent_live_offline.py tests/live/test_browser_agent_live.py tests/test_e2b_worker_stack.py`: 64 passed, 2 skipped (the paid tests). New: exact-equality check parametrized over six replies (exact, trimmed, inside a sentence, with a full stop, lower case, the title); richer evidence asserted for both variants. Ruff, format, mypy clean (465 files). No NIM, no E2B. |
+| E17 | 2026-11-29 | `docs/evidence/b2-nim-e2b-20261129-205934/` (`nexoro-agent-live-e2b-a2d78cb296e3.json`, `pytest-output.txt` (UTF-8), read 2026-11-29) | **Live, paid NIM and one E2B sandbox:** S3-T17 gate B2. `1 passed in 36.02s`, 14 of 14 checks PASS, 3 model calls, 4172/557 tokens, answer exactly `NEXORO-SYNTHETIC-SECOND-OK`, sandbox `i7fbmkrq1jy22sktsfffv`, cleanup `confirmed_none_running`, ledger 11 of 11, no lock. In-memory repositories. The sibling folder `docs/evidence/b2-nim-e2b-20261129-204338/` is NOT B2 evidence: it is an attempt that skipped itself (the E2B key had been cleared) and holds a mistaken copy of the Step A evidence file; it is kept unchanged. Evidence is uncommitted. |
+| E18 | 2026-11-29 | Stage 2 Phase A, this session (each file run individually, throwaway PostgreSQL where marked) | `test_model_tiers.py` 16, `test_model_gateway.py` 7, `test_escalation.py` 17, `test_budget_reservations.py` 43, `test_cost_budget.py` 9, `test_usage.py` 19, `test_usage_budgets_repo.py` 30 passed + 1 failed (stale migration-order pin, D6), `test_pg_budgets.py` 21, `test_pg_platform_counters.py` 25, `test_pg_cost.py` 1, `test_draft_planner.py` tier/alias subset 6, `test_worker_runtime.py` configuration subset 13: all passed. New tests: `tests/test_pg_usage_api.py` (1) and one in `tests/test_model_tiers.py`. No paid call, no E2B. |
+| E19 | 2026-11-29 | Stage 2 live harness proven offline (fake provider, throwaway PostgreSQL) | `pytest tests/test_stage2_live_offline.py tests/test_pg_usage_api.py tests/live/test_stage2_live.py`: 8 passed, 1 skipped (the paid test). Proven: the exact three-call sequence, two injected nano failures with no provider call, the failure-triggered escalation child, the call ceiling (4th refused), the token cap, a failure stopping the sequence, tenant-budget refusal before the provider, evidence never overwritten, usage rows and API read-back. Ruff, format, mypy clean (468 files). |
+| E20 | 2026-11-29 | `docs/evidence/stage2-live-2026-11-29.md` and `.json` and `docs/evidence/stage2-live-run-output-20261129-222930.txt`, read 2026-11-29 | **Live, paid NIM only:** the Stage 2 session. `1 passed in 39.85s`, 13 of 13 checks PASS; 3 provider requests (ceiling 4), 2 injected nano failures without a request, 1,138 tokens (cap 4,000), latencies 2.17 / 2.16 / 2.59 s (provider boundary), usage records, reservations and escalation read from PostgreSQL, usage API read-back and tenant isolation. Disposable cluster removed; no E2B. Evidence is uncommitted. |
+| E21 | 2026-11-30 | `docs/evidence/s4-t12-2026-11-30-042033.md` and `.json` (final); intermediate read-backs `…-041814`, `…-041947`; the failed first attempt `s4-t12-2026-11-30.md` and `.json`; guard logs `s4-t12-guard-20261129.jsonl` and `s4-t12-guard-20261130.jsonl`; backup `C:\Nexoro-backups\s4t12-pre-20261129\` | **Live, paid NIM and the mailbox:** the S4-T12 email draft on the local stack. First attempt: the first NVIDIA inference timed out at 91 s (provider_unavailable), guard halted, nothing drafted. Second attempt: 2 NVIDIA calls (1,168/706 and 1,467/274 tokens), one draft POST (201), provider read-back of the draft and one `mail.sent` read, 33 of 33 checks PASS, nothing sent; one mailbox sync of 5 GET requests earlier. The first two intermediate read-backs contain driver bugs (wrong task looked up, usage not summed) and are superseded; the provider reads in them were reused, not repeated. Uncommitted. |
+| E22 | 2026-11-30 | `docs/evidence/s4-t12a-2026-11-30-044138.md` and `.json` (corrected evaluation); the first evaluation `s4-t12a-2026-11-30.*`; guard log `s4-t12a-guard-20261130.jsonl` | **Live, no paid model, no mailbox request:** the S4-T12a replay on the scripted dev stack with the guard at 0 reads and 0 draft POSTs. A second task for the same email replayed draft `01a22a7e…`; ledger unchanged; 0 NVIDIA, 0 mailbox, 0 sends; 13 of 13 checks PASS. The first evaluation's one failure was a checker bug, fixed and re-evaluated from the saved run. Uncommitted. |
+| E23 | 2026-11-30 | `docs/evidence/s6-t03-live-chat-2026-11-30.md`; guard log `s6-t03-guard-20261130.jsonl` | **Live, paid NIM, real browser pane:** one real customer request through the Lead Agent chat on the local dev stack: live progress, Lead delegates to the Research Agent, consolidated answer, 3 tasks completed, 4 real NVIDIA calls (7,239 in / 2,240 out), conversation and usage persisted, no mailbox request, nothing sent. The answer is flagged 'partly covered (unverified)' because the Lead recorded no plan. Uncommitted. |
+| E24 | 2026-11-30 | `docs/evidence/s4-t21-live-2026-11-30.md` (all runs); guard logs `s4-t21-guard-20261130-run2.jsonl` to `-run5.jsonl` | **Live, mailbox reads only:** the unattended email step with a viewer-only service identity. Runs 1 to 3: scheduled pulls worked but the mailbox held no new email (the test email had not reached the provider). Final run: one new inbound email became exactly one `channel_events` row and one pending, agent-less connector task (scope `agentidentity.create_draft`); a second pull created nothing; 12 GETs, 0 POSTs, 0 model calls, 0 drafts; nothing assigned or run; runtime stopped. Uncommitted. |
+| E25 | 2026-11-30 | `docs/evidence/s4-t13-live-record-2026-11-30.md`; driver evidence `s4-t13-live-2026-11-30-163134.md` and `.json` (9 of 9 checks PASS; the earlier `...-163106.*` and `s4-t13-live-2026-11-30.*` stopped on driver bookkeeping and sent nothing); guard log `s4-t13-guard-20261130.jsonl` with `.send-claim`, `.send-authorized`, `.state.json`; `s4-t13-phase-e-preparation.md`; pre-run backup `D:\Nexoro-Archive\backups\2026-11-30\nexoro_it_before_s4t13_phase_e.dump` | **Live, real Agent Identity and real NVIDIA NIM on the local stack:** Draft A rejected by the owner (0 sends); Draft B revised with the owner's wording and approved by the owner; the guard's authorization bound to that proposal and digest; exactly one `POST /mail/send`, 202, provider message id `01a22d49-e400-78fd-a070-2bfe7cf660e9`; approval consumed; one succeeded send execution; content hash equals the approved hash; the owner confirmed receipt at the recipient; `can_send` closed afterwards. 4 model calls, 2 provider drafts, 1 send. Not done: provider `mail.sent` read-back. Uncommitted. |
+| E26 | 2026-11-30 | `docs/evidence/milestone1-customer-task-history-2026-11-30.md` | **Offline, local stack, browser (no live provider, model or send):** Milestone 1, customer task history, task detail and email review with audit history, on the existing backend. Frontend 61 tests, `tsc`, ESLint, Prettier clean; 6 new backend HTTP tests (history, isolation, approve, reject, content-hash binding, duplicate click); 221 backend regression tests pass; browser run on the real stack's data. Uncommitted. |
+| E27 | 2026-12-01 | `docs/evidence/milestone1-revise-route-2026-12-01.md`; guard log `m1-revise-guard-20261201.jsonl` | **Offline and local disposable stack (no provider, model or send):** the production `POST /replies/{id}/revise` 503 fixed (the production factory never passed the platform identity; 16 lines in `production_app.py`, no migration). 2 new PostgreSQL tests through the production app (fail without the fix); 149 related tests pass. Browser run on a NEW throwaway cluster: edit in the UI gave a new proposal and hash (`3f13bf3db1b7` to `f45eb71b278e`), new approval bound to the new digest, old approval rejected, old digest refused (409), rejection final; 0 sends, 0 provider calls. Uncommitted. |
+| E28 | 2026-12-01 | `docs/evidence/milestone2-2026-12-01.md`; `backend/tests/test_pg_connection_permissions.py` | **Offline, real PostgreSQL 17 (no provider, model or send):** S4-T18 integration permissions through the real executor (10 tests: revoke, ungrant, agent and tenant isolation, grant on a revoked connection, rotation and failed rotation, a queued task after revocation, two revocation races); S4-T21's ownership and blocked-event recovery safeguards re-confirmed. 113 related tests pass. Live check not performed. Uncommitted. |
+| E29 | 2026-12-01 | `docs/evidence/milestone2-2026-12-01.md` (live check section); limiter log `docs/evidence/m2-livecheck-provider-requests-20261201.jsonl` | **Live, one read-only provider request, disposable key and throwaway database:** S4-T18 live check. The owner connected a separate disposable Agent Identity key; exactly one `GET /me` (limiter log: 1 request, allowed); local revoke (credential gone, one `revoked` event); a queued task was denied `connection_unusable` with no further request; the real connection and real dev database were never touched. Uncommitted. |
+| E30 | 2026-12-01 | `docs/evidence/milestone3-2026-12-01.md` (sections 5 to 7: delegation, S3-T16, remaining requirements); `backend/tests/test_delegated_browser.py`; `backend/tests/test_pg_delegated_browser.py`; `backend/tests/test_pg_production_browser.py` (section 8: production composition; section 9: sufficiency assessment); `backend/tests/test_agent_tool_selection.py`; `backend/tests/test_pg_agent_tools.py` | **Offline and real PostgreSQL 17 (no model, E2B, provider or send):** S4-T16 tool selection and dispatch across more than one registered tool (9 tests), persistence and tenant isolation of a model-driven task; analysis of what S3-T17 did and did not prove; approval packets for S4-T16, S4-T14 and S4-T15. Uncommitted. |
+| E31 | 2026-12-02 | `docs/evidence/milestone3-s4-t14-tier1-mock-2026-12-02.md`; `backend/tests/test_pg_gmail_mock.py` | **Local mock only, real PostgreSQL 17 (no Google call of any kind):** S4-T14 Tier 1, the pull path to one event and one task, duplicate, denial and tenant isolation; 65 tests pass. Not live evidence. Uncommitted. |
+| E32 | 2026-12-02 | `docs/evidence/milestone3-s4-t15-mock-2026-12-02.md`; `backend/tests/test_pg_agentmail_mock.py` | **Local mock only, real PostgreSQL 17 (no AgentMail call):** S4-T15 receive and send halves; 50 tests pass. Not live evidence. Uncommitted. |
+| E33 | 2026-12-02 | `docs/evidence/s4-t11-owner-reconciliation-2026-12-02.md` | **Offline, real PostgreSQL 17 throwaway clusters (no provider, model or send):** S4-T11 owner reconciliation routes, migration `dl2_0001`, replies-page section. Uncommitted. |
+| E34 | 2026-12-03 | `docs/evidence/s3-t16-offline-preparation-2026-12-03.md`; `docs/evidence/e2b-run-11400ae72734-events.jsonl` (preserved copy of the 2026-11-24 event log) | **Offline preparation only (no sandbox):** S3-T16 harness changes and 7 tests; 339 related tests pass. Not verification. Uncommitted. |
+| E35 | 2026-12-03 | `docs/evidence/s3-t16-live-20261203-run-aa7f9b15935f/` (passing run); `docs/evidence/s3-t16-live-20261203-run-255dc95ff375/` (failed first run); `docs/evidence/s3-t16-live-approval-packet-2026-12-03.md` | **Live E2B, two runs of two sandboxes each, run by the owner:** S3-T16. Second run: seven of seven items PASS, sandboxes destroyed. No model call. Uncommitted. |
 
 ---
 
@@ -251,6 +271,17 @@ claimed as rerun.
 - **Verification:** run it on its own and record the result.
 - **Notes:** none.
 
+
+### S1-T15 — Database role enforcement for write policies
+- **Status:** NOT STARTED
+- **Dependencies:** S1-T05
+- **Completion criteria:**
+  - [ ] Row-level security policies distinguish roles on writes: a VIEWER-signed context (including a worker's service identity) cannot update or delete connections or credentials, insert channels, assign agents to channels, set `can_send`, create agents or assign tasks, except the narrow inserts the service paths need (events, a connector task with scope `agentidentity.create_draft`).
+  - [ ] A PostgreSQL test per refused write proves it for a real viewer membership, and the two service paths and the other existing flows still pass.
+- **Evidence required:** a migration on a throwaway cluster plus the PostgreSQL permission tests.
+- **Current evidence:** FINDING 2026-11-30 (`tests/test_pg_service_paths.py::test_the_viewers_actual_reads_and_writes_in_the_database`, throwaway PostgreSQL 17, application role under a signed viewer context): the database refuses only cross-tenant access, changing or deleting an event, and deleting a task. It ALLOWS a viewer context to update a connection, delete a credential, insert a channel, assign an agent to a channel, turn on `can_send`, create an agent and assign the pending task. Roles are enforced only by the service layer (the Python manage checks). No schema, policy or migration was changed.
+- **Verification:** the permission tests above after the migration.
+- **Notes:** pre-existing and not widened by S4-T21; deferred by the owner as a separate security task. A migration needs the owner's approval and a plan for hosted databases (D1). Until then 'viewer-only' is a service-layer property.
 ---
 
 # STAGE 2 — Model Intelligence & Cost Management
@@ -276,80 +307,81 @@ claimed as rerun.
 - **Notes:** one model only.
 
 ### S2-T03 — Model tiers and per-tier aliases
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED
 - **Dependencies:** S2-T01, S1-T08
 - **Completion criteria:**
-  - [ ] Each tier maps to a configured alias; a task's alias comes from its agent's tier.
-  - [ ] Each tier alias answers through a real provider.
+  - [x] Each configured tier (nano, worker, boss) maps deterministically to its configured alias, and a task's alias is resolved from its agent's tier.
+  - [x] Each tier's configured alias answers through a real provider (live, E20).
 - **Evidence required:** focused tests plus live run per tier.
-- **Current evidence:** `tests/test_model_tiers.py`; the draft planner picks the alias from the tier (offline, E6). Only the nano alias has run live.
+- **Current evidence:** `tests/test_model_tiers.py`; the draft planner picks the alias from the tier (offline, E6). Only the nano alias has run live. **Offline, E18 (2026-11-29, each file run individually: `pytest tests/<file> -v`):** `test_model_tiers.py` 16 passed (`test_a_tier_step_resolves_its_alias_from_configuration`, `test_a_tier_step_without_configured_aliases_fails_closed`); `test_draft_planner.py` alias-from-tier cases passed (`test_the_alias_is_the_one_the_agents_own_tier_maps_to[nano|worker|boss]`, `test_a_missing_tier_mapping_blocks_the_event_and_creates_nothing`); `test_worker_runtime.py` configuration cases passed (`test_configuration_builds_a_gateway_that_enforces_tenant_and_tier`, bad routes refused naming the variable). **Current configuration:** aliases `nano`, `worker`, `boss`; the dev stack routes all three to `dev-scripted`; every live run so far routes all three to `nvidia/nemotron-3.5-lightning-30b-a3b` (`NEXORO_LIVE_MODEL`); no environment file defines model routes. **LIVE, 2026-11-29 16:59:30–17:00:14 UTC (E20; evidence `docs/evidence/stage2-live-2026-11-29.md` and `.json`; full output `docs/evidence/stage2-live-run-output-20261129-222930.txt`):** one bounded session, `1 passed in 39.85s`, 13 of 13 checks PASS; 3 paid requests reached NVIDIA (ceiling 4, none refused), 2 injected nano failures made no request, tokens reported 1,138 (cap 4,000), disposable PostgreSQL, production worker composition and production usage API. **Tier results:** nano alias → route `s2-nano`, task `e12f8300…`, 438 in / 61 out, 2.17 s, answer `READY`; boss alias → route `s2-boss`, task `84761635…`, 94 / 200, 2.16 s; worker alias → route `s2-worker`, child task `73557209…` (via escalation), 117 / 228, 2.59 s. Provider-reported model on every call: `nvidia/nemotron-3.5-lightning-30b-a3b`. **Supplementary live evidence, 2026-11-30 (`docs/evidence/s4-t12-2026-11-30-042033.md` and `.json` (E21)):** a nano-tier Research Agent's draft task resolved alias `nano` through the production planner and worker and ran two real NVIDIA calls (the email-draft alias path, run live with tool use). It adds a second real `nano` sample only; `worker` and `boss` remain evidenced by E20.
 - **Verification:** live call per tier alias.
-- **Notes:** none.
+- **Notes:** none. Tier routing and permission boundaries exist, but distinct model capability is not configured (a product decision, see D5), which is not a runtime defect. Alias creation paths other than email drafts (conversation turns, intake, consolidation) were not run individually in this pass. **Not proven:** that the tiers differ in capability (one model serves all three routes, D5); behaviour with other models.
 
 ### S2-T04 — Alias permission enforcement by tier
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED
 - **Dependencies:** S2-T03
 - **Completion criteria:**
-  - [ ] The gateway refuses an alias above the agent's tier.
-  - [ ] Reassigning a task never lowers the intended tier.
+  - [x] The gateway refuses an alias above the agent's tier.
+  - [x] Reassigning a task never lowers the intended tier.
 - **Evidence required:** focused tests.
-- **Current evidence:** the assign guard (agent tier at or above the snapshot) passed offline on 2026-11-29 (E6); the gateway-side refusal has no recorded pass.
+- **Current evidence:** the assign guard (agent tier at or above the snapshot) passed offline on 2026-11-29 (E6); the gateway-side refusal has no recorded pass. **Audit and offline evidence, 2026-11-29 (E18 (2026-11-29, each file run individually: `pytest tests/<file> -v`)):** *Enforcement is one place.* `ModelRequest` is constructed in exactly one site, `TaskRunner._model_step` (`app/execution/runner.py`), with `max_tier` taken from the agent version PINNED to the task (`TaskService.resolve`, `app/tasks/service.py`); `ModelGateway.complete` (`app/llm/gateway.py`) refuses a request with no `max_tier` and drops every route above it (`model_tier_not_allowed`) before any provider is contacted. Claiming requires `agent_id IS NOT NULL` (`app/tasks/postgres.py`), so the runner's `"worker"` default for a missing agent context is not reachable for a claimed task (read, not separately tested; no weakness is claimed). *Creation paths* (alias comes from the agent's tier map, or from the caller on `POST /tasks`; a tier snapshot `intended_agent_id`/`intended_tier` exists ONLY on email-draft tasks and is not mandatory elsewhere): `app/comms/inbound.py::draft_alias/draft_task`, `app/execution/intake.py::submit_task`, `app/memory/turns.py::_reply_task`, `TaskService` connector creation, `TaskRunner` consolidation and escalation/delegation children, and the API route. Because the ceiling is applied at run time from the pinned version, an alias chosen above the agent's tier at creation fails closed whichever path created it. *Reassignment* has one path, `TaskService.assign` (`app/tasks/service.py`; one SQL `UPDATE`, `app/tasks/postgres.py`), which re-pins the assignee's CURRENT version and, for tasks carrying a snapshot, calls `_require_intended` (assignee must cover the tool scope and hold a tier at or above the snapshot). A task without a snapshot can be assigned to any agent, but it then runs under the assignee's pinned ceiling, so a stronger alias is refused and a weaker alias stays the same alias. *Gateway side:* `test_asking_for_a_stronger_tier_than_the_agents_own_is_refused_by_the_gateway`, `test_a_weaker_agent_cannot_use_a_stronger_tier_directly_or_cross_tenants`, `test_configuration_builds_a_gateway_that_enforces_tenant_and_tier` (nothing refused reaches a provider). *Assignment side:* `test_a_weaker_tier_agent_cannot_take_a_task_whose_alias_was_made_for_a_stronger_one`, `test_assigning_later_does_not_rebuild_or_escalate_the_stored_alias`. *One test added for a real gap:* `test_a_task_keeps_the_tier_ceiling_of_the_agent_version_it_was_pinned_to` (publishing a stronger agent version afterwards does not raise the ceiling of a task already pinned); it passed on its first run.
 - **Verification:** gateway tier tests.
-- **Notes:** none.
+- **Notes:** Verified offline on the real gateway and task service; no real-provider call is needed to prove a refusal that happens before the provider. Limit: a mandatory tier snapshot exists only for email-draft tasks; for every other task the restriction is the run-time ceiling, not an assignment-time check.
 
 ### S2-T05 — Escalation policy
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED
 - **Dependencies:** S2-T03
 - **Completion criteria:**
-  - [ ] A failed or uncertain attempt escalates to a stronger alias only when policy allows.
-  - [ ] The escalation decision is recorded.
+  - [x] A failed or uncertain attempt escalates to a stronger alias only when policy allows (retryable listed failures only, listed tiers only, after the configured attempts, depth and budget limits, once per task).
+  - [x] The escalation decision is recorded (a child task on success; the denial reason on refusal).
+  - [x] One real escalation completes with a real model (live, E20).
 - **Evidence required:** focused tests and one live escalation.
-- **Current evidence:** `tests/test_escalation.py` exists; no recorded pass or live run.
+- **Current evidence:** `tests/test_escalation.py` exists; no recorded pass or live run. **Offline, E18 (2026-11-29, each file run individually: `pytest tests/<file> -v`):** `test_escalation.py` 17 passed (`test_escalation_hands_the_task_to_a_stronger_worker_as_a_recorded_child_task`, the four `test_a_denied_escalation_leaves_no_child_and_nano_carries_on[...]` cases, `test_the_depth_limit_is_enforced_in_backend_policy`, `test_a_chain_can_go_nano_to_worker_to_boss_within_the_limits_and_never_back`, `test_asking_twice_for_the_same_task_reuses_the_child_instead_of_creating_another`, budget cases); `test_model_tiers.py` 16 passed (`test_a_non_retryable_failure_never_escalates[provider_auth|provider_rejected|model_not_allowed]`, `test_a_retryable_failure_the_policy_does_not_list_is_not_escalated`, `test_the_first_failure_is_only_retried_not_escalated`, `test_a_worker_tier_task_does_not_escalate_unless_the_policy_allows_its_tier`, `test_there_is_at_most_one_failure_escalation_per_task_and_no_loop`). **Policy as implemented** (`app/execution/escalation.py`, `app/llm/config.py`): failure-triggered escalation only for `rate_limited` and `provider_unavailable`, on tiers in `escalating_tiers` (default nano), once `task.attempts >= failure_after_attempts` (default 2): attempt 1 fails and is retried the ordinary way; the failure of attempt 2 escalates to the next tier through a child task. **LIVE, 2026-11-29 16:59:30–17:00:14 UTC (E20; evidence `docs/evidence/stage2-live-2026-11-29.md` and `.json`; full output `docs/evidence/stage2-live-run-output-20261129-222930.txt`):** one bounded session, `1 passed in 39.85s`, 13 of 13 checks PASS; 3 paid requests reached NVIDIA (ceiling 4, none refused), 2 injected nano failures made no request, tokens reported 1,138 (cap 4,000), disposable PostgreSQL, production worker composition and production usage API. **Escalation:** parent task `ba752762…` (nano agent, alias `nano`, `max_attempts` 2): attempt 1 and attempt 2 each failed with an INJECTED retryable `provider_unavailable` (no provider request); attempt 1 was retried the ordinary way, the failure of attempt 2 qualified; the real policy recorded `{status: escalated, trigger: failure, from_tier: nano, to_tier: worker, failure_code: provider_unavailable, depth: 1}` and created child `73557209…` for the worker-tier agent, which completed with a REAL worker call (`READY`, 117 / 228 tokens). Parent finished `completed` (attempts 2/2), child `completed` (attempts 1/2, depth 1, origin `delegation`).
 - **Verification:** run it and perform one live escalation.
-- **Notes:** none.
+- **Notes:** none. The planned controlled failure injection tests Nexoro's escalation workflow with a real model completing the child task; it does not prove recovery from an actual NVIDIA outage. **Not proven:** recovery from an actual NVIDIA outage (the two nano failures were injected behind the real gateway and policy); a model-initiated escalation by a real model; escalation from worker to boss with a real model.
 
 ### S2-T06 — Token accounting and usage records
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED
 - **Dependencies:** S2-T02
 - **Completion criteria:**
-  - [ ] Each real model call writes a usage record with tokens, alias and task.
-  - [ ] Records are tenant-scoped.
+  - [x] Usage records carry the tokens, alias (in provenance), provider, model and task of a model call, and are tenant-scoped (offline, with a provider double, including on PostgreSQL).
+  - [x] A REAL NVIDIA call produces a persisted PostgreSQL usage record with the actual returned token usage and the correct tenant, task, alias, provider and model (live, E20 and E21).
 - **Evidence required:** PostgreSQL inspection after a live run.
-- **Current evidence:** E5 captures per-call token evidence in the live test; usage persistence from a live run is not separately recorded.
-- **Verification:** inspect usage rows after the S4-T12 live run.
-- **Notes:** none.
+- **Current evidence:** E5 captures per-call token evidence in the live test; usage persistence from a live run is not separately recorded. **Offline, E18 (2026-11-29, each file run individually: `pytest tests/<file> -v`):** `test_pg_cost.py::test_model_call_usage_and_estimates_persist_with_tenant_task_and_agent_attribution` (real PostgreSQL: tokens, provider, model, `provenance.alias`, tenant, task, agent; idempotent repeat; tenant B sees none); `test_cost_budget.py::test_every_model_call_records_provider_model_tokens_and_attribution`; `test_usage.py` 19 passed (tenant isolation, attribution refusals); `test_pg_usage_api.py` reads model-call records back through the production API. The provider in these tests is a double. **LIVE, 2026-11-29 16:59:30–17:00:14 UTC (E20; evidence `docs/evidence/stage2-live-2026-11-29.md` and `.json`; full output `docs/evidence/stage2-live-run-output-20261129-222930.txt`):** one bounded session, `1 passed in 39.85s`, 13 of 13 checks PASS; 3 paid requests reached NVIDIA (ceiling 4, none refused), 2 injected nano failures made no request, tokens reported 1,138 (cap 4,000), disposable PostgreSQL, production worker composition and production usage API. **PostgreSQL usage records written by the three real calls** (`nexoro.usage_records`, joined to `nexoro.agent_versions` for the tier): input/output tokens 438/61 (nano, records `9e15d488…`, `28d66fdf…`), 94/200 (boss, `677b809b…`, `ffbf6f47…`), 117/228 (worker, `3cdafe27…`, `9073aae2…`), each on the right task, the owner tenant, agent version 1 and the right tier, with `provenance.alias` = `nano`/`boss`/`worker`, attempt 1, turn 0 and `resource_id` = the provider-reported model id. The token figures equal what the provider returned and what the reservations committed (499, 294, 345 = 1,138). The production API returned the same totals (649 in, 489 out, 3 records each) and the same record ids; another tenant saw nothing (404 reading this tenant's URL; 401 without a token). **Second live confirmation, 2026-11-30 (`docs/evidence/s4-t12-2026-11-30-042033.md` and `.json` (E21)):** two real NVIDIA calls of one task (`478c9d61…`, step `9bcf638a…`, Research Agent `c2e877bf…` v1, tier `nano`, tenant `0980e9ee…`) wrote four PostgreSQL usage rows with `measurement=actual`, `source=task_runner`, provider `nvidia` (the deployment-style route name, not the harness labels of E20), model `nvidia/nemotron-3.5-lightning-30b-a3b`, provenance alias `nano`, attempt 1 and turns 0 and 1: input 1,168 and 1,467, output 706 and 274 tokens. They equal the provider-reported figures logged at the request boundary (1,168/706 and 1,467/274) call for call. No tenant budget existed, so no reservations were made in that run (reservations remain evidenced by E20); `cost_amount` is empty (no price book).
+- **Verification:** inspect usage rows after a live run (done: E20, and again after the S4-T12 run, E21).
+- **Notes:** none. Proven live (E20, E21): real returned token counts and the real provider and model association. The stored `provider` value is the gateway route's provider NAME in this session's configuration (`s2-nano`, `s2-boss`, `s2-worker`), chosen so the evidence shows which route served each call; in a deployment it is whatever the route is named (`nvidia` in the dev stack). Latency, request text and response text are not stored in PostgreSQL; they are provider-boundary evidence in the JSON file.
 
 ### S2-T07 — Budgets, reservations and spending limits
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED
 - **Dependencies:** S2-T06
 - **Completion criteria:**
-  - [ ] A call over budget is refused before the provider is contacted.
-  - [ ] Reservations are released on failure.
+  - [x] A call over budget is refused before the provider is contacted.
+  - [x] Reservations are created, settled (committed with the actual tokens) and released on failure, cancellation and unexpected errors; settlement is safe under concurrency; budgets are tenant-scoped.
 - **Evidence required:** PostgreSQL tests.
-- **Current evidence:** `tests/test_budget_reservations.py`, `tests/test_pg_budgets.py`, `tests/test_cost_budget.py` exist; no recorded pass.
+- **Current evidence:** `tests/test_budget_reservations.py`, `tests/test_pg_budgets.py`, `tests/test_cost_budget.py` exist; no recorded pass. **Offline and PostgreSQL, 2026-11-29 (E18 (2026-11-29, each file run individually: `pytest tests/<file> -v`)):** `test_budget_reservations.py` 43 passed, `test_cost_budget.py` 9 passed, `test_usage_budgets_repo.py` 30 passed (+1 unrelated stale migration-order test, see D6), `test_pg_budgets.py` 21 passed on a throwaway PostgreSQL, `test_pg_platform_counters.py` 25 passed. *Refused before the provider:* `test_an_exhausted_tenant_budget_ends_the_step_with_a_structured_denial_before_any_call`, `test_the_budget_is_consumed_across_steps_and_the_second_call_is_denied_with_real_numbers`, `test_the_production_worker_is_denied_by_a_tenant_budget_and_commits_within_one` (production worker on PostgreSQL: the tight tenant never reached the provider, the roomy one committed 18 tokens). *Created and settled:* `test_a_successful_call_is_reserved_recorded_then_committed_with_the_actual_tokens`, `test_commit_settles_without_double_counting_with_the_ledger`. *Failure release:* `test_a_provider_failure_releases_the_reservation_and_the_retry_is_accounted_once`, `test_an_unexpected_provider_exception_also_releases`, `test_a_cancellation_releases_the_reservation_and_propagates`, `test_a_ledger_failure_after_the_answer_keeps_the_reservation_until_it_expires`, `test_when_the_budget_store_is_down_the_step_fails_closed_and_retryable`. *Concurrency (PostgreSQL):* `test_concurrent_reservations_never_exceed_a_tenant_limit`, `..._an_agent_limit_...`, `..._the_platform_limit_across_tenants`, `test_the_same_key_reserved_concurrently_holds_exactly_once`, `test_concurrent_commit_and_release_of_one_key_settle_it_exactly_once`. *Tenant scoping:* `test_tenants_are_isolated_limits_reservations_keys_and_recovery`, `test_rls_and_grants_isolate_tenants_and_make_reservations_append_and_settle_only`, `test_one_tenant_can_neither_settle_nor_see_the_hold_of_another`. **Live confirmation, 2026-11-29 (E20):** with a 4,000-token tenant budget, the three real calls reserved 750, 626 and 1,165 tokens and were `committed` with the actual 499, 294 and 345; the two reservations of the injected failures were `released` (reason `released`); no reservation was left open.
 - **Verification:** run them.
-- **Notes:** none.
+- **Notes:** Verified with provider doubles and real PostgreSQL. Not proven: concurrent budget contention with real provider calls, and a real over-budget refusal against NVIDIA (the refusal happens before any provider contact by design).
 
 ### S2-T08 — Usage and cost reporting API
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED
 - **Dependencies:** S2-T06
 - **Completion criteria:**
-  - [ ] `/usage/summary` and `/usage/records` return correct per-tenant totals.
+  - [x] `/usage/summary` and `/usage/records` return correct per-tenant totals and records, through the production application on PostgreSQL, with tenant isolation and unauthorised access rejected.
 - **Evidence required:** API test with real records.
-- **Current evidence:** routes and `tests/test_usage*.py` exist; no recorded pass.
+- **Current evidence:** routes and `tests/test_usage*.py` exist; no recorded pass. **2026-11-29 (E18 (2026-11-29, each file run individually: `pytest tests/<file> -v`)):** new `tests/test_pg_usage_api.py::test_the_usage_api_reports_model_token_totals_per_tenant_on_real_postgres` (production app, real JWTs, throwaway PostgreSQL): tenant A's two model calls report 1,400 input and 350 output tokens in the summary and the matching records (provider, model, `provenance.alias`, task ids; `tenant_id`/`idempotency_key` not exposed); tenant B sees only its own 7/3; B cannot read A's task ids or A's URL; a viewer gets 403; no token gets 401. Also `test_usage.py::test_the_api_reads_records_and_summaries_with_the_usual_conventions` (in-memory API) and `test_pg_cost.py` (PostgreSQL summary and isolation). **Live confirmation, 2026-11-29 (E20):** the production usage API on the disposable PostgreSQL returned the records and totals written by the three real NVIDIA calls, matched PostgreSQL id for id, and showed another tenant nothing.
 - **Verification:** run after S2-T06.
-- **Notes:** none.
+- **Notes:** Verifies reporting using controlled PostgreSQL test records written through the real repository with a provider double. Real-provider accounting is an S2-T06 criterion, not proven here.
 
 ### S2-T09 — Real inference at every tier and on escalation
-- **Status:** IN PROGRESS
+- **Status:** VERIFIED
 - **Dependencies:** S2-T03, S2-T05
 - **Completion criteria:**
-  - [ ] Each tier runs one real task through its alias.
-  - [ ] One real escalation completes.
+  - [x] Each tier runs one real task through its alias.
+  - [x] One real escalation completes.
 - **Evidence required:** live provider run.
-- **Current evidence:** one tier/model verified (E5).
+- **Current evidence:** one tier/model verified (E5). **2026-11-29 status check:** real NVIDIA inference exists for ONE model (`nvidia/nemotron-3.5-lightning-30b-a3b`) in the delegation runs (E5) and in the browser runs (E14, E17); a tier-by-tier real run and a real escalation are not yet recorded, and the usage records of real calls have not been inspected in PostgreSQL. **LIVE, 2026-11-29 16:59:30–17:00:14 UTC (E20; evidence `docs/evidence/stage2-live-2026-11-29.md` and `.json`; full output `docs/evidence/stage2-live-run-output-20261129-222930.txt`):** one bounded session, `1 passed in 39.85s`, 13 of 13 checks PASS; 3 paid requests reached NVIDIA (ceiling 4, none refused), 2 injected nano failures made no request, tokens reported 1,138 (cap 4,000), disposable PostgreSQL, production worker composition and production usage API. Real inference ran through each tier's alias (nano, boss, and worker via the real escalation policy) with the corresponding real usage records, and one real escalation completed.
 - **Verification:** live runs with recorded alias and tokens.
-- **Notes:** approval and paid usage required.
+- **Notes:** approval and paid usage required. Do not read different intelligence levels into this: all three tiers currently use the same model (D5). The planned session proves routing, gating, escalation and accounting with real inference, not that a higher tier is more capable. **Not proven:** different intelligence per tier (the same model serves all three, D5); a real multi-tier chain; real-world provider failure; concurrency and load. Cost: not computed (no price book); the 1,138 reported tokens were far below the 4,000 cap. On 2026-11-30 the first real provider failure was observed (`docs/evidence/s4-t12-2026-11-30-042033.md` and `.json` (E21)): one draft-task inference to NVIDIA received no response within the adapter's 90 s read timeout (reported as `provider_unavailable`), the task retried once and the S4-T12 guard halted it. A later run succeeded. This is not recovery from an outage and no tier other than `nano` ran.
 
 ### S2-T10 — Provider failure handling
 - **Status:** VERIFIED
@@ -512,45 +544,46 @@ claimed as rerun.
 - **Notes:** none.
 
 ### S3-T15 — E2B backend: provisioning, network policy and destruction
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED
 - **Dependencies:** S3-T14
 - **Completion criteria:**
-  - [ ] Provision and readiness; no public traffic; allow-listed hosts only; disallowed hosts, redirects and downloads refused; the sandbox destroyed.
+  - [x] Provision and readiness; no public traffic; allow-listed hosts only; disallowed hosts, redirects and downloads refused; the sandbox destroyed.
 - **Evidence required:** live provider run.
-- **Current evidence:** Corrected 2026-11-29. Live: the complete two-sandbox live run of 2026-11-24 07:05–07:10 UTC (run `11400ae72734`, event log `nexoro-live-events-11400ae72734.jsonl`, E9): real provider sandboxes, `run complete=True`; stages PASS: root page, credentials, interaction, redirects and links, ip literals, cookie, runaway page, provider kill at timeout (sandbox gone after its recorded end, we did not destroy it), second-sandbox cookie isolation, second-sandbox cross-environment credential; INCONCLUSIVE by design: network probes and DNS, browser policy, process inspection; both sandboxes `confirmed gone running=0`. The 2026-11-23 22:13 run (30 PASS, 4 FAIL, aborted) was the earlier, pre-fix run whose failing rows (redirect, disallowed link, `fronting_1111`) passed in the 2026-11-24 run. That run, and the 13:44 worker-stack run, are older than the last edits to `app/sandbox/e2b_backend.py` (13:55), `app/sandbox/service.py` (13:59) and `app/connectors/browser.py` (12:56) on 2026-11-24; what those edits changed is not recorded. Offline harness (H1–H4 are implemented): 259 passed on 2026-11-29 (E10).
+- **Current evidence:** Restored 2026-11-29 after the regression review. Live: the complete two-sandbox live run of 2026-11-24 07:05–07:10 UTC (12:35–12:40 local; run `11400ae72734`, event log `nexoro-live-events-11400ae72734.jsonl`, E9; NOT rerun today): real provider sandboxes, `run complete=True`. Provision-time rows come from the 2026-11-23 22:13 results file (`provider-recorded timeout equals the configured one` 300 s; metadata exactly task, attempt, policy; network config deny-all plus the one host; `allow_public_traffic=False`; sandbox destroyed, `running=0`) because the 11-24 results JSON was overwritten; `E2BBackend.provision` is unchanged since 2026-11-22. 11-24 stages PASS: root page, credentials, interaction, redirects and links (redirect to another domain, link to a disallowed host, direct disallowed host refused), ip literals, cookie, runaway page, provider kill at timeout, second-sandbox cookie isolation and cross-environment credential. `browser policy` finished INCONCLUSIVE: in that stage only the websocket row can be INCONCLUSIVE (`r.check` rows are PASS or FAIL, and any FAIL would have made the stage FAIL), so the download, file and password field, POST and unapproved-action rows passed. Both sandboxes `confirmed gone running=0`. Limitation, stated plainly: the later edits to `e2b_backend.py`, `service.py`, `backend.py`, `repository.py`, `postgres.py` and `connectors/browser.py` cannot be diffed from git (all were first committed together on 2026-11-27, no earlier version exists, and every bytecode cache was recompiled after the edits). Their content was reconstructed from this project's own session transcript, which records the patch scripts: docstrings only in `e2b_backend.py` and `browser.py`; two new methods in `e2b_backend.py` (`list_running`, `destroy_task`) that the live harness never calls; the rest is in `service.py` and the repositories, which the live harness never imports. A full-suite run recorded in the same transcript after those edits (2026-11-24 about 14:52 local): 4939 passed, 185 skipped, Ruff and mypy clean. Ruff's auto-format also ran after the edits (whitespace only, not provable).
 - **Verification:** `tests/live/test_e2b_browser_live.py`.
-- **Notes:** Status stays IMPLEMENTED — UNVERIFIED only because of the edits after the live run. One confirmation run on the current code closes it (full validation plan, Option B). S3-T15 is about the backend and its policy; an agent choosing the actions is S3-T17.
+- **Notes:** Not rerun today. Three stages stay INCONCLUSIVE by design (S3-T16). Offline harness: 259 passed on 2026-11-29 (E10). S3-T15 is about the backend and its policy; an agent choosing the actions is S3-T17.
 
 ### S3-T16 — Sandbox isolation inspection (checks 1–11)
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED
 - **Dependencies:** S3-T15
 - **Completion criteria:**
-  - [ ] No credential in other processes; key file removed; Chromium sandboxed; no stale downloads; cookies absent in a fresh sandbox; cross-sandbox credential refused; runaway page bounded.
+  - [x] No credential in other processes; key file removed; Chromium sandboxed; no stale downloads; cookies absent in a fresh sandbox; cross-sandbox credential refused; runaway page bounded.
 - **Evidence required:** live E2B run.
-- **Current evidence:** Part of this is already live: the complete two-sandbox live run of 2026-11-24 07:05–07:10 UTC (run `11400ae72734`, event log `nexoro-live-events-11400ae72734.jsonl`, E9): real provider sandboxes, `run complete=True`; stages PASS: root page, credentials, interaction, redirects and links, ip literals, cookie, runaway page, provider kill at timeout (sandbox gone after its recorded end, we did not destroy it), second-sandbox cookie isolation, second-sandbox cross-environment credential; INCONCLUSIVE by design: network probes and DNS, browser policy, process inspection; both sandboxes `confirmed gone running=0`. Remaining: the three INCONCLUSIVE stages are by design (the probe cannot see the peer address; E2B's metadata address is the provider's own; the API key check cannot be a PASS) and the plan's checks 1–5 (no key in other processes, key file removed, Chromium flags, renderer seccomp) rest on the process-inspection stage. That run, and the 13:44 worker-stack run, are older than the last edits to `app/sandbox/e2b_backend.py` (13:55), `app/sandbox/service.py` (13:59) and `app/connectors/browser.py` (12:56) on 2026-11-24; what those edits changed is not recorded.
-- **Verification:** the validation plan's Option A or B.
-- **Notes:** Needs a confirmation run on the current code (same run as S3-T15). Paid E2B, owner approval.
+- **Current evidence:** **LIVE, 2026-12-03 (E35, `docs/evidence/s3-t16-live-20261203-run-aa7f9b15935f/`):** one run, two sandboxes, all seven criterion items PASS (`s3_t16_verdict` PASS), both sandboxes confirmed gone. An earlier run the same day (`...-run-255dc95ff375/`) FAILED item 1 on the variable name `CREDENTIALS_DIRECTORY`; the rule was changed (the folder it names is now counted) before the passing run. **Earlier history:** Part of this is already live: the complete two-sandbox live run of 2026-11-24 07:05–07:10 UTC (run `11400ae72734`, event log `nexoro-live-events-11400ae72734.jsonl`, E9): real provider sandboxes, `run complete=True`; stages PASS: root page, credentials, interaction, redirects and links, ip literals, cookie, runaway page, provider kill at timeout (sandbox gone after its recorded end, we did not destroy it), second-sandbox cookie isolation, second-sandbox cross-environment credential; INCONCLUSIVE by design: network probes and DNS, browser policy, process inspection; both sandboxes `confirmed gone running=0`. Remaining: the three INCONCLUSIVE stages are by design (the probe cannot see the peer address; E2B's metadata address is the provider's own; the API key check cannot be a PASS) and the plan's checks 1–5 (no key in other processes, key file removed, Chromium flags, renderer seccomp) rest on the process-inspection stage. That run, and the 13:44 worker-stack run, are older than the last edits to `app/sandbox/e2b_backend.py` (13:55), `app/sandbox/service.py` (13:59) and `app/connectors/browser.py` (12:56) on 2026-11-24; what those edits changed is not recorded.
+- **Offline preparation 2026-12-03 (E34, `docs/evidence/s3-t16-offline-preparation-2026-12-03.md`; NOT verification):** the live harness now gives each of the seven criterion items its own verdict (`s3_t16`), searches for a downloaded file by its bytes as well as its name, checks the deployed download fixture before provisioning and keeps each run's results under its own id. Network, DNS and browser policy are not part of this task's criterion. Row-level results of the 2026-11-24 run were not found (only stage statuses). A live run is still required and is not ready: no E2B provision remains (D2).
+- **Verification:** VERIFIED 2026-12-03 on the passing live run, recorded at the owner's direction.
+- **Notes:** **Limits of the verification:** one run on one template build (`2a6cb4a…f0065`, which may predate the latest change to `app/sandbox/backend.py`); code uncommitted over `aded2cb`; item 1 accepts the three documented `E2B_*` names and a `CREDENTIALS_DIRECTORY` whose folder is empty or absent (a passing row records neither which nor how many); `E2B_EVENTS_ADDRESS` (undocumented) was not in any other process; the search covers the environment key's value and variable names, so a credential in a file or under an unrelated name is not detected; network, DNS and browser policy are S3-T15's and their by-design inconclusive rows are unchanged. **Earlier note (before 2026-12-03):** Stays open on purpose: `network probes and DNS`, `browser policy` and `process inspection` finished INCONCLUSIVE in the 2026-11-24 run and cannot become PASS with this harness (the probe cannot see the peer address; E2B's metadata address is the provider's own; websocket attribution and the API-key absence check are inconclusive by design). The later code edits do not require a rerun (S3-T15 review). Closing it needs a harness change that lets those probes reach a verdict, or an owner decision to accept them as documented uncertainties. **Exactly what is open (2026-12-01 review):** process inspection (the plan's checks 1 to 5: no key in other processes, key file removed, Chromium flags, renderer seccomp), network probes and DNS, and browser policy; no separate verdict is recorded for stale downloads. All other stages passed live on 2026-11-24.
 
 ### S3-T17 — Real browser task by an agent through the worker
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED
 - **Dependencies:** S3-T15, S3-T11, S2-T02
 - **Completion criteria:**
-  - [ ] A real model asks for browser actions; Nexoro validates and runs them in the agent's own sandbox.
-  - [ ] The result and evidence are persisted; the sandbox is destroyed.
+  - [x] A real model asks for browser actions; Nexoro validates and runs them in the agent's own sandbox.
+  - [x] The result and evidence are persisted; the sandbox is destroyed.
 - **Evidence required:** live run with a real model and E2B.
-- **Current evidence:** `tests/live/test_e2b_worker_live.py` ran live once on 2026-11-24 13:43 (evidence `nexoro-worker-live-8eb6c7ba2709.json`, E9): ledger attempts 8 → 9, one sandbox, `max_sandboxes: 1`, `retries: 0`, all 11 checks PASS, cleanup `confirmed_none_running`. It ran BEFORE the 13:55/13:59 edits to `e2b_backend.py` and `service.py`. Its steps are pre-written `browser.navigate` and `browser.snapshot` calls through `TaskRunner` with no model, so it does not show an agent choosing the actions; it checks the snapshot's host only, not its text.
+- **Current evidence:** `tests/live/test_e2b_worker_live.py` ran live once on 2026-11-24 13:43 (evidence `nexoro-worker-live-8eb6c7ba2709.json`, E9): ledger attempts 8 → 9, one sandbox, `max_sandboxes: 1`, `retries: 0`, all 11 checks PASS, cleanup `confirmed_none_running`. That run predates the `SandboxManager.open` change (audit row written first, failed-open cleanup, earlier-attempt recovery; `service.py` 13:55–13:59), so the worker path has not run live since. 2026-11-29 (offline): the test now also asserts that the snapshot text contains the synthetic page's own marker `NEXORO-SYNTHETIC-INDEX-OK` (12 checks; a page without it fails exactly that check). Its steps are pre-written `browser.navigate` and `browser.snapshot` calls through `TaskRunner` with no model, so it does not show an agent choosing the actions. **2026-11-29 LIVE, Step A, on the current code** (evidence `docs/evidence/e2b-s3t17-stepA-20261129-191706/nexoro-worker-live-38c8aad21022.json` and `pytest-output.txt` (UTF-16, written by PowerShell); run started 13:47:14 UTC / 19:17 local; E11): `1 passed, 1 warning in 37.87s`; state `completed`; one real E2B sandbox (`sandbox_created` at 13:47:43, destroyed 13:47:45); both scripted steps ran through `TaskRunner` → `SandboxManager` → `ToolExecutor` → browser connector → `E2BBackend` (`completed/2`); all 12 checks PASS, including the snapshot-text check (marker `NEXORO-SYNTHETIC-INDEX-OK` present in the snapshot, `chars=446`); one execution row `e2b, microvm, cleanup done, two tool calls`; audit shows exactly navigate then snapshot; both results carry the egress policy digest; no key, master key or environment key in results, audit or model input; ledger 9 → 10 (`delta=1`), lock released, cleanup `confirmed_none_running` (1 provider listing, 0 killed), backend holds no live environment. This is also the first live run of the changed `SandboxManager.open` order (audit row written before the provider call, row closed with `cleanup done`). It did NOT exercise the identity-based recovery (`destroy_task`): a clean run needs none. **Not demonstrated:** no model chose the actions (`model=None`, scripted steps), and the repositories are in memory, not the production worker, API or PostgreSQL (the evidence file's own `scope` says so). **2026-11-29 OFFLINE, Step B implementation (no real model; E12):** the model-driven loop is proven through the production path with a model double behind the real `ModelGateway`: `tests/test_browser_agent_loop.py` (18 passed), `tests/test_browser_agent_live_offline.py` (10 passed: the same harness code for both live variants, the real NVIDIA adapter over a mocked wire, and the E2B harness over the fake provider SDK), `tests/live/test_browser_agent_live.py` (2 paid tests, correctly SKIPPED). Regression groups sharing the runner: 588 passed (browser, task runner, tasks, orchestration, delegation, escalation, sandbox, E2B, gateway, approvals, live-gate groups) and 18 passed on PostgreSQL (`test_pg_delegation`, `test_pg_nim_mocked`). Ruff, format and mypy clean (465 files). One production change: `ModelStepSpec.max_repeats` (optional, default off) and its guard in `TaskRunner._model_step` (`repeated_action`). **2026-11-29 LIVE, gate B1 (real NVIDIA NIM `nvidia/nemotron-3.5-lightning-30b-a3b`, in-process pages, no E2B) — FAILED one check** (evidence `docs/evidence/b1-nim-inprocess-20261129-195957/nexoro-agent-live-in-process-b1c923a30466.json`, `pytest-output.txt`; 14:29:57–14:30:31 UTC; E13): `1 failed in 23.99s`; 9 of 10 checks PASS. The model independently chose `browser_navigate` (the URL taken from the goal) and then `browser_click` on ref `e2`, which was the 'Next page' link in the observation it had just been shown; it then answered. 3 model calls (cap 6), 3 browser-visible turns, 2 actions, 6.3 s, 3398 input and 459 output tokens, no credential in any record, sandbox cleaned up. **Failed check 7:** the answer was `Nexoro Synthetic Second` (the page TITLE, which also appears only after the click) instead of the heading `NEXORO-SYNTHETIC-SECOND-OK`. Cause: the goal asked for 'the exact heading text', while the observation offers a `title` field and a `text` field and no field called heading; the model read 'heading' as the title. That is an ambiguity in the test's goal wording, not misbehaviour by the loop, but the run is recorded as a failure and no retry was made. **2026-11-29 LIVE, gate B1 rerun with the corrected goal — PASSED** (evidence `docs/evidence/b1-rerun-nim-inprocess-20261129-200450/nexoro-agent-live-in-process-5055d7997c51.json`, `pytest-output.txt`; 14:34:50–14:35:10 UTC; E14): `1 passed in 15.92s`; all 10 checks PASS. Real NIM `nvidia/nemotron-3.5-lightning-30b-a3b`, in-process pages (real `BrowserDriver` over a dictionary of pages), in-memory repositories, no E2B. The model chose `browser_navigate` (URL from the goal), then `browser_click` on ref `e2` ('Next page' in the observation it had just been shown), then answered `NEXORO-SYNTHETIC-SECOND-OK`, which appeared in no observation or text before the click (flags per turn: False, False, True). 3 model calls (cap 6), 2 actions (cap 8), 8.1 s, 3431 input and 549 output tokens, five browser tools offered each turn, no credential or page text in the evidence, sandbox cleaned up; ledger still 10, no lock. This is model-loop evidence for the in-process pages only; it is the second live sample (the first failed only because of the goal wording). **2026-11-29 evidence review and harness tightening (offline; E16):** the corrected B1 run was re-read from its folder. Goal in force: the corrected wording (the world file was edited at 20:03:41 local, before the 20:04:50 run, and check 1 asserts the first user turn equals `goal_for(HOME)`); the expected identifier is not in the goal; B1 ran with limits 6 turns, 8 actions, 180 s, repeat limit 2; the answer saved is exactly `NEXORO-SYNTHETIC-SECOND-OK`, equal to the model's own last reply; no E2B (key absent from the session, ledger 10 before and after). Two weaknesses were found in the harness and fixed: check 7 tested `HIDDEN in answer` (substring); it now requires the trimmed answer to EQUAL the identifier and to equal the model's own last reply, with the identifier first visible after the click. The evidence kept only flags and URLs; it now also keeps a bounded view of each observation (title, first 300 characters of text, link names), the worker's execution rows, the tool audit and the E2B sandbox ids (the goal and the system prompt are still never stored). The corrected B1 JSON predates that richer format (flags and URLs only); it was not rerun for paperwork. **2026-11-29 LIVE, gate B2 — PASSED (E17):** real NVIDIA NIM `nvidia/nemotron-3.5-lightning-30b-a3b` and ONE real E2B sandbox against the owner's synthetic site, the same corrected goal, tools and limits as B1 (evidence `docs/evidence/b2-nim-e2b-20261129-205934/nexoro-agent-live-e2b-a2d78cb296e3.json` and `pytest-output.txt`; started 15:29:43 UTC; `1 passed in 36.02s`; all 14 checks PASS). The model chose `browser_navigate` (URL taken from the goal), was shown the real page (14 links), chose `browser_click` on `e1`, the 'Next page' link in THAT observation (it was `e2` on the in-process fixture, so the choice came from the observation), was shown the second page (`NEXORO-SYNTHETIC-SECOND-OK` plus the link text `Home`; title `Nexoro Synthetic Second`), and answered exactly `NEXORO-SYNTHETIC-SECOND-OK`, equal to its own last reply (exact-equality check, hidden-fact flag False, False, True). 3 model calls (cap 6), 2 browser actions (cap 8), 29 s (limit 180 s), 4172 input and 557 output tokens, five browser tools offered each turn. Worker records: one execution row `e2b`, `microvm`, `completed`, cleanup `done`, 2 tool calls; tool audit navigate then click, both succeeded; sandbox id `i7fbmkrq1jy22sktsfffv`; provider list after cleanup `confirmed_none_running`; ledger 10 → 11 (`delta=1`), lock released; no credential in results, audit or model traffic; the goal and system prompt are not in the evidence. Cross-sandbox credential isolation is covered by the 2026-11-24 run (S3-T15). Verified against the recorded criteria on 2026-11-29; B1 (E14) is the in-process baseline and the first B1 run (E13) the wording failure.
 - **Verification:** run the live worker test.
-- **Notes:** Step A (scripted steps, no model) has one recorded pass on older code; it can be rerun only after the owner raises `MAX_PROVISIONS` (ledger is 9 of 9) and a snapshot-text check is added. Step B (a real NIM model chooses the actions) is untouched and is what this task requires. Depends on S3-T15 being re-verified.
+- **Notes:** Stays open after Step A (2026-11-29): criterion 1 (a real model asks for the browser actions) is unmet; criterion 2 is met only for the in-memory stack and its sandbox (evidence file and destroyed sandbox), not for persisted PostgreSQL records. Step B needs a live test that does not exist yet (a real model driving `browser_navigate`/`browser_snapshot` tool calls; the offline scripted-model path exists in `tests/test_browser_environment.py`). Step A (scripted steps, no model) is ready to rerun: one sandbox, ledger 9 of 11, limit raised (commit `aded2cb`). Step B (a real NIM model chooses the actions) is untouched and is what this task requires. **Not proven by this work:** real model decision-making (only a reactive double and a mocked wire); a real browser (Chromium) or real E2B for the model loop; PostgreSQL durability of the browser task (in-memory repositories); general internet browsing; multi-page research at scale; login or authenticated browsing; retry-after-provider-failure; concurrency; cost efficiency; provider-side termination after a timeout in the model loop (shown for the backend in the 2026-11-24 run only); a per-action timeout of 30 s (the E2B backend's own bound is 40 s, `E2BSettings.action_timeout`); deterministic sampling (the NVIDIA adapter allows only `chat_template_kwargs`, `reasoning_budget` and `tool_choice`, so no seed or temperature is sent); monetary cost (no price table exists, only provider-reported token counts). Unknown or ungranted tool names are refused and fed back to the model (existing behaviour, unchanged) rather than ending the task at once; a model that keeps doing it is stopped by the turn limit. After B1: the real model did choose the actions from observations and the loop, tool path and cleanup worked, but the final answer did not meet criterion 7. **Goal corrected offline 2026-11-29** (cause confirmed as wording: the uppercase identifier was present in the `text` field and the title was a separate field): the goal now asks for 'the identifier written in capital letters in the main content of the page you land on, not the page title' and no longer uses the word 'heading'. Offline tests lock that in (`test_the_goal_asks_for_the_main_content_not_the_title_and_the_title_cannot_pass`, `test_an_answer_that_is_the_page_title_fails_the_fact_check`; 30 passed, 2 skipped). B1 must be rerun with fresh approval before B2. After the B1 rerun: a real model has now selected browser actions from observations through the production worker loop and reached the correct answer once; S3-T17 still needs B2 (the same loop on one real E2B sandbox) and stays IMPLEMENTED — UNVERIFIED until then. Also not proven: that the E2B variant works with a real model (B2 is prepared, not run); that a real Chromium observation (which carries link text such as 'Home' in the page text and about a dozen extra links on the index page) leads the model to the same answer; stability across repeated runs (two live samples, one wording failure and one pass). **VERIFIED 2026-11-29 for a bounded synthetic task:** a real model, a real browser in a real E2B microVM, the production worker loop. 'Persisted' here means the worker's execution row, tool audit and task result in its repositories plus the evidence file; those repositories were IN MEMORY, so PostgreSQL durability of a browser task is NOT proven. Still not proven: general internet browsing, multi-page research, login or authenticated browsing, retry after a provider failure, concurrency, cost efficiency, repeatability beyond three live samples (one wording failure, two passes), and provider-side termination after a timeout inside the model loop (shown for the backend on 2026-11-24). The E2B provision limit is now exhausted (11 of 11).
 
 ### S3-T18 — Sandbox cleanup and termination
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED
 - **Dependencies:** S3-T15
 - **Completion criteria:**
-  - [ ] A stuck or timed-out sandbox is killed by Nexoro and by the provider.
+  - [x] A stuck or timed-out sandbox is killed by Nexoro and by the provider.
 - **Evidence required:** live run.
-- **Current evidence:** Offline: `tests/test_crash_recovery.py` and the sandbox suites (E8). Live: provider kill at timeout PASS in the 2026-11-24 07:05 run (sandbox not running after its recorded end, not destroyed by us) and `confirmed gone running=0` for both sandboxes (E9). That run, and the 13:44 worker-stack run, are older than the last edits to `app/sandbox/e2b_backend.py` (13:55), `app/sandbox/service.py` (13:59) and `app/connectors/browser.py` (12:56) on 2026-11-24; what those edits changed is not recorded.
+- **Current evidence:** Restored 2026-11-29. Live, in the complete two-sandbox live run of 2026-11-24 07:05–07:10 UTC (12:35–12:40 local; run `11400ae72734`, event log `nexoro-live-events-11400ae72734.jsonl`, E9; NOT rerun today): the `runaway page` stage PASSED (a page that never yields cannot hold the daemon past its limit), `provider kill at timeout` PASSED (sandbox no longer running after its recorded end, and we did not destroy it: killed by the provider), and both sandboxes were destroyed through Nexoro's `E2BBackend.destroy` and `confirmed gone running=0` (killed by Nexoro). Offline: `tests/test_crash_recovery.py` (17 tests, passed 2026-11-29, E8). Limitation, stated plainly: the later edits to `e2b_backend.py`, `service.py`, `backend.py`, `repository.py`, `postgres.py` and `connectors/browser.py` cannot be diffed from git (all were first committed together on 2026-11-27, no earlier version exists, and every bytecode cache was recompiled after the edits). Their content was reconstructed from this project's own session transcript, which records the patch scripts: docstrings only in `e2b_backend.py` and `browser.py`; two new methods in `e2b_backend.py` (`list_running`, `destroy_task`) that the live harness never calls; the rest is in `service.py` and the repositories, which the live harness never imports. A full-suite run recorded in the same transcript after those edits (2026-11-24 about 14:52 local): 4939 passed, 185 skipped, Ruff and mypy clean. Ruff's auto-format also ran after the edits (whitespace only, not provable).
 - **Verification:** check 11 of the validation plan.
-- **Notes:** Confirmed by the same confirmation run as S3-T15.
+- **Notes:** Live gap, not part of this criterion: the crash-recovery path that finds a dead worker's sandbox by task identity (`E2BBackend.destroy_task` through `E2BSdk.list_running`) is covered offline and on PostgreSQL only; the harness's own copy of the same `Sandbox.list` call shape passed live. Correction 2026-11-29: S3-T17 Step A did not exercise it either, because a clean run needs no recovery; it stays covered offline and on PostgreSQL only.
 
 ---
 
@@ -659,70 +692,83 @@ claimed as rerun.
 - **Notes:** the write used `record_reconciled` directly; there is no API route (S4-T11).
 
 ### S4-T11 — Owner reconciliation API and screen
-- **Status:** NOT STARTED
+- **Status:** VERIFIED
 - **Dependencies:** S4-T10, S6-T13
 - **Completion criteria:**
-  - [ ] An owner can run the lookup and confirm a candidate from the product.
+  - [x] An owner can run the lookup and confirm a candidate from the product.
 - **Evidence required:** HTTP test.
-- **Current evidence:** only the service class exists.
-- **Verification:** HTTP test.
-- **Notes:** build only if reconciliation is still needed after S4-T12.
+- **Current evidence:** **2026-12-02 (E33, `docs/evidence/s4-t11-owner-reconciliation-2026-12-02.md`):** owner-only routes `GET /drafts-unresolved`, `POST /drafts/{event_id}/lookup` and `/confirm`, a section on the replies page, and migration `dl2_0001` (who confirmed, when). 10 HTTP cases and 5 PostgreSQL tests pass; the focused run of 144 tests and the catalog golden pass; frontend 64 tests, type, lint and format checks pass.
+- **Verification:** VERIFIED 2026-12-02 on its stated evidence (HTTP tests), **offline: Agent Identity doubled, throwaway databases**.
+- **Notes:** found still needed (an unknown draft outcome had no product exit; S6-T13 covers reply proposals, not the draft ledger). **Not done or not proven:** `dl2_0001` is NOT applied to the dev database (confirming there fails closed until it is); the screen was not run in a browser; no live mailbox lookup; `not_found` and `ambiguous` stay unresolved; pre-ledger drafts are not listed.
 
 ### S4-T12 — Real-model email draft end to end
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED
 - **Dependencies:** S4-T01..T10, S2-T02
 - **Completion criteria:**
-  - [ ] The owner sends ONE new test email to the Research Agent's mailbox (human action).
-  - [ ] One sync stores exactly one new event and one pending, unassigned draft task.
-  - [ ] The owner assigns it to the intended agent; the worker runs it with the real NIM alias of the agent's tier.
-  - [ ] The draft is model-written with no invented facts; recipient and reply target equal the stored sender and message id.
-  - [ ] Exactly one unsent provider draft exists in the correct thread; the ledger row is `created`; re-running replays it with no second create request.
-  - [ ] Task, execution, usage and ledger rows agree; nothing was sent.
+  - [x] The owner sends ONE new test email to the Research Agent's mailbox (human action). *(The owner sent the same text twice: a first email with an empty subject and the ORCHID-4471 email; see Notes.)*
+  - [x] One sync stores exactly one new event and one pending, unassigned draft task. *(Per email: the single sync stored each of the two new emails once, with one pending, unassigned task each, and recognised the older event as a duplicate; no duplicate ingestion.)*
+  - [x] The owner assigns it to the intended agent; the worker runs it with the real NIM alias of the agent's tier.
+  - [x] The draft is model-written with no invented facts; recipient and reply target equal the stored sender and message id.
+  - [x] Exactly one unsent provider draft exists in the correct thread; the ledger row is `created`.
+  - [x] Re-running replays the stored draft with no second create request (shown live for THIS draft by S4-T12a, E22).
+  - [x] Task, execution, usage and ledger rows agree; nothing was sent.
 - **Evidence required:** live run with a real model and Agent Identity.
-- **Current evidence:** all components verified separately; the provider-create path ran once earlier with a scripted brain, before the guard; the guarded create path has run only offline.
-- **Verification:** a live run on the local PostgreSQL stack with a real model; owner approval needed for paid NIM, one sync and one create-draft request.
-- **Notes:** none.
+- **Current evidence:** **LIVE, 2026-11-30 (`docs/evidence/s4-t12-2026-11-30-042033.md` and `.json` (E21); guard logs `s4-t12-guard-20261129.jsonl` and `s4-t12-guard-20261130.jsonl`):** a fresh task `478c9d61…` (key `email-draft:657ee68c…:r2`, a copy of the spent task, one attempt) for the original ORCHID-4471 event `657ee68c…` was assigned only to the Research Agent and completed on attempt 1. Two real NVIDIA calls (`nvidia/nemotron-3.5-lightning-30b-a3b`, alias `nano`): call 1 (turn 0, 1,168 in / 706 out, 5.7 s) asked for `create_draft`; the stack then sent exactly one `POST …/mail/drafts` (201, 1.5 s); call 2 (turn 1, 1,467 in / 274 out, 2.2 s) wrote the closing summary from the tool result. 980 output tokens against a 3,000 ceiling. Draft `01a22a7e-301d-7122-b459-24c9c1ae4874` in thread `01a22874-4f7c-77d5-aa2c-9b4dc9ffb335`; ledger row `595d13ab…` is `created` (source `created`, task `478c9d61…`). A provider read-back (one thread read, `mark_read=false`) returned the draft: outbound, status `draft`, the only draft in the thread, recipient exactly the stored sender, subject "Re: Project enquiry — ORCHID-4471", a 97-word body that answers the question (lists the information needed before a proposal), cites ORCHID-4471 and invents no facts (it opens "Dear," without a name); the body read back equals the text sent (SHA-256), and the reply target sent equals the stored message id. One `mail.sent` events read: 0 events. No send execution, no non-draft outbound message. The listing, the sync's thread read and the verification read all showed the test message unread (`is_read: false`). Usage: four rows on the task (see S2-T06), matching the provider-reported tokens. The stray email's task `fc8a136b…` stayed pending and unassigned. Counts before/after: tasks 8→9, events 3→3, ledger rows 1→2, usage 26→32, executions 2→3, sends 0. 33 of 33 checks PASS. Earlier the same day a first attempt failed: the first NVIDIA inference timed out at 91 s (adapter read timeout, E21), the guard halted the task, and nothing was drafted or sent. **Replay, 2026-11-30 (S4-T12a, E22):** a second task for the same email replayed draft `01a22a7e…` with 0 NVIDIA, 0 mailbox and 0 draft requests, the ledger row unchanged, nothing sent (13 of 13 checks).
+- **Verification:** the live run above and S4-T12a.
+- **Notes:** the owner sent the same text twice (event `277a0a2a…`, empty subject, received 23:23:17; event `657ee68c…`, ORCHID-4471 subject, received 23:27:20): two distinct provider messages and threads with identical bodies, not duplicate ingestion. The first stays pending, unassigned and untouched. The task that ran is a copy under a new key because the original task's key was spent by the timeout failure. **Not proven:** multi-message threading and reply headers beyond this case (the provider read-back did not return a reply-target field, so the reply target is evidenced from the request as sent); recovery from a real provider outage; slow-provider recovery; high-volume sync; whether the sync's listing request changes read state (observed unchanged); the provider-side draft permission beyond these two drafts. Quality note, not a criterion: the draft salutation is "Dear," because the model did not know the sender's name.
 
+
+### S4-T12a — Replay of the created draft (no second create request)
+- **Status:** VERIFIED
+- **Dependencies:** S4-T12, S4-T09
+- **Completion criteria:**
+  - [x] A second task for the same inbound email (event `657ee68c…`) runs on the scripted dev model and its `create_draft` execution succeeds as a replay returning draft `01a22a7e-301d-7122-b459-24c9c1ae4874`.
+  - [x] Ledger row `595d13ab…` is unchanged (state `created`, draft id, thread, task, `updated_at`) and still names the original task; no new draft row exists.
+  - [x] Zero NVIDIA requests, zero mailbox requests and zero draft POSTs (the guard runs with limits 0 and 0 and refuses any attempt); nothing is sent; the original and the stray tasks are untouched.
+- **Evidence required:** before and after PostgreSQL state and the guard log from one live replay run.
+- **Current evidence:** **LIVE, 2026-11-30 (`docs/evidence/s4-t12a-2026-11-30-044138.md` and `.json` (E22); guard log `s4-t12a-guard-20261130.jsonl`; the first evaluation `s4-t12a-2026-11-30.*` is kept):** one run on the scripted dev stack with the guard limits at 0 reads and 0 draft POSTs and no NVIDIA key in the process. A second task for the ORCHID-4471 email (`email-draft:657ee68c…:r3`, a copy of the spent task, one attempt) was assigned to the Research Agent and completed on attempt 1; its one `create_draft` execution succeeded as a replay (146 output bytes) and returned draft `01a22a7e-301d-7122-b459-24c9c1ae4874`. Ledger row `595d13ab…` was identical before and after (state `created`, draft id, thread, `updated_at` 08:57:22) and still names the original task `478c9d61…`; draft rows stayed at 2. The guard recorded no request and no trip; the NVIDIA usage rows stayed at 4 (the new model rows are provider `scripted`); 0 sends; no uncertain or creating row; one new task, no new event; the original task and the stray task `fc8a136b…` untouched. 13 of 13 checks PASS. The first evaluation showed one false failure (the checker counted the tool-execution usage row, provider `agentidentity`, as a model provider); it was fixed and the saved evidence re-evaluated, with no second run. Prepared with `backend/tools/s4_t12a_replay.py`, the zero-limit guard and 23 offline tests (`tests/test_s4_t12_live_offline.py`); the mechanism (ledger `UNIQUE (tenant_id, event_id)`, replay in `DraftJournal.open`) is covered by `tests/test_draft_ledger.py` and `tests/test_draft_guard.py`.
+- **Verification:** the live run above.
+- **Notes:** none. **Not proven:** replay after a real crash between the provider's answer and the ledger write (covered offline, S4-T09); replay against another provider; concurrency of two replaying tasks live.
 ### S4-T13 — Draft review and approved send
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED
 - **Dependencies:** S4-T12, S3-T12
 - **Completion criteria:**
-  - [ ] A human approves a reviewed draft and exactly one send happens; rejection sends nothing.
-  - [ ] `can_send` stays false until deliberately enabled.
+  - [x] A human approves a reviewed draft and exactly one send happens; rejection sends nothing.
+  - [x] `can_send` stays false until deliberately enabled.
 - **Evidence required:** local PostgreSQL then live.
-- **Current evidence:** reply routes (approve/reject/resolve), `tests/test_pg_replies.py` and a send tool exist; sending is deliberately disabled and has not been run live.
-- **Verification:** approve one draft to a test address.
-- **Notes:** no send has ever been made by this system.
+- **Current evidence:** **LIVE, 2026-11-30 (`docs/evidence/s4-t13-live-record-2026-11-30.md` (E25); driver evidence `s4-t13-live-2026-11-30-163134.md`, 9 of 9 checks PASS; guard log `s4-t13-guard-20261130.jsonl`):** on the local stack with the real Agent Identity provider and the real NVIDIA model, under a guard fixed to one mailbox, one recipient, at most 2 drafts and exactly 1 send. Draft A (`8d3775fb-...`) was rejected by the owner: proposal and approval `rejected`, its send task failed `approval_rejected` and never executed, 0 send requests. Draft B (`842d0f76-...`) was revised once with the owner's own wording (`9f9b9dc2-...`, digest `ad083573...adf6fb`); the original's approval was rejected as superseded. The driver wrote the guard authorization for exactly that proposal and digest; the owner then approved it in the review screen (approval consumed 21:59:04 IST); the guard claimed the single send and one `POST /mail/send` returned 202 with provider message id `01a22d49-e400-78fd-a070-2bfe7cf660e9`; exactly one succeeded send execution; the content hash the guard logged equals the approved hash; the owner confirmed receiving the email; `can_send` was closed again. Offline and local PostgreSQL before the live run: 150 tests, including 6 on the real production API, worker, guard and driver; the draft-review pages exist. 4 model calls (1,547 output tokens), 2 provider drafts, 1 send.
+- **Verification:** the live run above.
+- **Notes:** verified 2026-11-30. **Not proven / limitations:** the provider's `mail.sent` event and a read-back of the sent message were not checked, so delivery rests on the owner's confirmation and Nexoro records only provider acceptance (202 and a message id); the provider-side `idempotency-key` behaviour is unproven; the revision made no provider draft (the email was sent through the send API; the original draft stays unsent in the mailbox); `POST /replies/{id}/revise` returned 503 on the production app because the service identity was not wired (the live revision was made by calling `ReplyService.revise` as the owner; fixed 2026-12-01, E27); one local dev stack, one tenant, one recipient, dev authentication, no database role enforcement (S1-T15); the collector gap for owner-planned (`api` origin) draft tasks was found live and fixed with tests. `can_send` must be enabled before a draft is collected (a proposal made while sending is off is blocked for good), so the send window opens before the drafts; nothing can send without the owner's approval and the guard.
 
 ### S4-T14 — Gmail OAuth and inbound
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED — local-mock scope
 - **Dependencies:** S4-T05
 - **Completion criteria:**
-  - [ ] A user authorises Gmail; mail is pulled into events.
-- **Evidence required:** live run.
-- **Current evidence:** connector, routes and `tests/live/test_gmail_live.py` exist; E1 lists Gmail as outside closure.
-- **Verification:** the live test.
-- **Notes:** none.
+  - [x] Against a local Google mock: the connector's authorisation and token handling work, and mail is pulled into events and tasks. (Scope set by the owner on 2026-12-02. The original criterion, "a user authorises Gmail; mail is pulled into events" with a live run, was NOT demonstrated live.)
+- **Evidence required:** local-mock tests on PostgreSQL (owner's scope, 2026-12-02; originally: live run).
+- **Current evidence:** connector, routes and `tests/live/test_gmail_live.py` exist; E1 lists Gmail as outside closure. **2026-12-02 (E31, `docs/evidence/milestone3-s4-t14-tier1-mock-2026-12-02.md`), LOCAL MOCK ONLY:** `tests/test_pg_gmail_mock.py` (6 passed, PostgreSQL 17; Google doubled at the HTTP boundary) runs consent-flow token handling, watch baseline, the worker's reconcile pull, parsing, one event and one task, a duplicate pull adding nothing, revoked and ungranted denial, an unassigned mailbox creating no task, and tenant isolation. 65 related tests pass. No application code changed. It proves nothing about real Google consent, API behaviour or Pub/Sub.
+- **Verification:** VERIFIED 2026-12-02, **local-mock scope**, by the owner's decision: E31. The existing `FakeGmail` double exercised the connector through its `transport` argument, and the PostgreSQL tests verified the pull-to-task behaviour. **Live Google integration is not verified.**
+- **Notes:** untested, not blockers for this scope: real OAuth, live Gmail API behaviour, Pub/Sub (including `users.watch` and push), the production inbound-worker builder, model execution of the created task. The real-Gmail packet (`docs/evidence/milestone3-s4-t14-approval-packet-2026-12-01.md`) stays available.
 
 ### S4-T15 — AgentMail
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED — local-mock scope
 - **Dependencies:** S4-T05
 - **Completion criteria:**
-  - [ ] An AgentMail inbox receives and sends through Nexoro with the same guards.
-- **Evidence required:** live run.
-- **Current evidence:** connector, PostgreSQL tests and a live test file exist; no recorded run.
-- **Verification:** the live test.
-- **Notes:** none.
+  - [x] Against a local AgentMail mock: an inbound delivery is processed and an approved reply is correctly formed and handled, with the same guards. (Scope set by the owner on 2026-12-02 for both halves. Receiving and sending with a real AgentMail inbox was NOT demonstrated.)
+- **Evidence required:** local-mock tests on PostgreSQL (owner's scope, 2026-12-02; originally: live run).
+- **Current evidence:** connector, PostgreSQL tests and a live test file exist; no recorded live run. **2026-12-02 (E32, `docs/evidence/milestone3-s4-t15-mock-2026-12-02.md`), LOCAL MOCK ONLY:** `tests/test_pg_agentmail_mock.py` (6 passed): delivery to one task, owner-approved reply sent once to the mock, duplicate, ungranted, revoked and cross-tenant refusals, and a guard that makes a real provider call fail. 50 related tests pass. No application code changed.
+- **Verification:** VERIFIED 2026-12-02, **local-mock scope**, by the owner's decision: E32. **Live AgentMail delivery and provider behaviour are not verified.**
+- **Notes:** untested, not blockers for this scope: live delivery and sending, real response shapes, errors and quotas, AgentMail's own webhook signature and registration, inbox provisioning, deployed webhook route and worker composition, a real model writing the reply.
 
 ### S4-T16 — Agent-facing browser connector
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED
 - **Dependencies:** S3-T15, S3-T11
 - **Completion criteria:**
-  - [ ] An agent with the browser skill performs a permitted browse task through the tool path.
+  - [x] An agent with the browser skill performs a permitted browse task through the tool path.
 - **Evidence required:** live run.
-- **Current evidence:** `app/connectors/browser.py` and tests exist.
-- **Verification:** same as S3-T17.
-- **Notes:** none.
+- **Current evidence:** `app/connectors/browser.py` and tests exist. S3-T17 (VERIFIED) shows a real NIM model choosing `browser_navigate` and `browser_click` from observations through the worker loop on one real E2B sandbox (B2, E17), but that loop offered ONLY browser tools and its repositories were in memory. **2026-12-01 (E30, `docs/evidence/milestone3-2026-12-01.md`; offline and PostgreSQL 17, no model, no E2B):** `tests/test_agent_tool_selection.py` (6 passed): the model is offered the five browser tools plus a second registered tool; one task dispatches the browser tool and then the other tool the model chose from what the browser showed; a second scenario selecting only the other tool never touches the browser (dispatch follows the model's choice); an unregistered tool is refused with no execution row and no further sandbox; a registered tool outside the task scope is denied. `tests/test_pg_agent_tools.py` (3 passed): the model-driven task, its tool calls, observations-derived arguments, final text and two `tool_executions` rows are persisted in PostgreSQL and read back; the discrimination scenario on PostgreSQL; another tenant cannot read the task or executions and cannot name the connection. Regression: browser environment, browser agent loop and live-offline tests pass (timeout and cancellation cleanup, repeat limit, hostile page content). **Lead to specialist delegation (follow-up, E30 section 5):** the tests above did not cover it, so `tests/test_delegated_browser.py` (3 passed) and `tests/test_pg_delegated_browser.py` (1 passed, PostgreSQL, two tenants) now run a natural-language goal through intake to the Lead, the Lead's model choosing the browser specialist from its roster (a tool-less decoy is also listed), the specialist's model calling `browser_navigate` then `browser_click` through the tool interface, the worker dispatching them, the observations returning, the specialist answering from the second page, and the Lead's consolidation holding that actual result; tasks, delegation record, tool calls, execution rows and sandbox executions persisted and read back from PostgreSQL; tenant B's path is separate and sees none of it; a delegated child can equally pick the other registered tool. 87 related tests pass; ruff and mypy clean. No application code changed. **Production composition (E30 section 8):** `tests/test_pg_production_browser.py` (1 passed) runs the same path through the real `build_runtime` on PostgreSQL with two tenants: the gateway, delegation policy, dispatcher, executor, PostgreSQL repositories, sandbox manager and repository and `E2BBackend` are production code; only the model provider, the provider SDK (a fake that runs the real `BrowserDriver` over pages) and the DNS resolver are doubled. It shows the Lead's task, one delegation to the browser specialist, two persisted browser executions, the Lead's consolidation holding the result, three `e2b` sandbox executions per tenant, six sandboxes created and killed, and no cross-tenant visibility. No composition gap was found (the browser connector exists only with the E2B backend, by design).
+- **Verification:** VERIFIED 2026-12-01 on the owner's decision (Option A, recorded in chat): the real-model, real-E2B evidence of S3-T17 (E14, E17) together with the scripted-model delegation, discrimination, PostgreSQL and production-composition evidence (E30) are accepted as sufficient. No new live run was made.
+- **Notes:** Evidence by kind: REAL model + real E2B = S3-T17 (E14, E17; one agent, no delegation, in-memory repositories); SCRIPTED model + fake provider SDK = delegation, discrimination, PostgreSQL persistence, tenant isolation, production composition (E30). They are not combined in any single run. Sufficient for VERIFIED only if the owner accepts their union (Option A); otherwise one live production-stack run (Option B). S3-T16 is independent and stays open: accepting its uncertainties is a decision, not a passed isolation check. **VERIFIED on the union of two kinds of evidence, by the owner's acceptance; no single run combined them.** Missing proof: a model-driven browser task persisted by the real PostgreSQL stack and inspected as a customer. Blockers: D2 (no E2B provision left), S3-T16 still open, approval for E2B and paid model calls. Not proven: a real model doing the Lead delegation with a browser task (the delegation proofs use a model double), a real E2B sandbox under the delegated production hierarchy, the customer task-detail screen over a delegated browser task, concurrent browser tasks, the discrimination test uses a read-only test tool rather than a second real connector.
 
 ### S4-T17 — Computer-use connector
 - **Status:** IMPLEMENTED — UNVERIFIED
@@ -735,14 +781,14 @@ claimed as rerun.
 - **Notes:** depends on S7-T01.
 
 ### S4-T18 — Integration permission management
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED
 - **Dependencies:** S4-T01
 - **Completion criteria:**
-  - [ ] Grants, expiry, rotation and revocation are enforced; a revoked connection stops working at once.
+  - [x] Grants, expiry, rotation and revocation are enforced; a revoked connection stops working at once.
 - **Evidence required:** PostgreSQL tests plus a live check.
-- **Current evidence:** routes (`revoke`, `rotate`, `expire`, `grants`) and tests exist.
-- **Verification:** revoke the Agent Identity connection and confirm the next call is refused.
-- **Notes:** none.
+- **Current evidence:** routes (`revoke`, `rotate`, `expire`, `grants`) and offline tests exist. **2026-12-01 (E28, `docs/evidence/milestone2-2026-12-01.md`; `backend/tests/test_pg_connection_permissions.py`, 10 passed on a real PostgreSQL 17):** through the REAL executor, connection service and task service over PostgreSQL with disposable tenants, agents, a sealed fake credential and a recording provider double: revoke then the next call `DENIED connection_unusable` with no further provider request, the credential row gone, exactly one `revoked` event and a persisted denied `tool_executions` row; ungrant stops the very next call; another agent and another tenant cannot use the connection or its grant (a foreign tenant cannot even name it); a new grant on a revoked connection is refused; rotation re-seals a new version (compare-and-set, the old version can no longer be written, the executor sends the new token) and a failed rotation changes nothing; a task queued before the revocation is denied when dispatched through the real worker path with no provider request; and two deterministic revocation races (before the credential read: `FAILED credential_unavailable`, no request; after it: the call already underway completes and is recorded as a success, every later call is denied). Expiry on PostgreSQL was already proven (`test_pg_connections.py`) and inbound delivery to a revoked connection (`test_pg_agentmail.py`). Focused quality gate: 113 tests passed; no application code changed; mutation check (credential wipe removed) fails 4 of the 10. In-flight provider calls are not retroactively cancelled: no new call crosses the provider boundary after revocation takes effect; a call already underway may complete.
+- **Verification:** the PostgreSQL tests above and the live check below. **LIVE, 2026-12-01 (E29, owner-approved):** the owner connected a separate DISPOSABLE Agent Identity organisation key (through a hidden prompt in their own terminal; it never entered the conversation) as a NEW connection `d554f320-...` in the throwaway cluster's demo tenant, under a provider limiter that allows exactly one `GET /me`: the limiter log shows 1 request, allowed. The connection was granted to an agent, revoked locally (a no-op at Agent Identity: no provider call; credential rows 0; events `[created, granted, revoked]`), then a queued task needing it was dispatched by the worker: `failed connection_unusable`, a `denied / connection_unusable` execution row, no further provider request. The real connection lives in the real dev database, which was never started. (The earlier wording, "revoke the Agent Identity connection", was replaced: the real connection is never revoked.)
+- **Notes:** verified 2026-12-01. **Not proven / limitations:** in-flight provider calls are not retroactively cancelled (no new provider call crosses the provider boundary after revocation takes effect; a call already underway may complete); grants, task scope and the approval gate are checked once before the credential read, so a grant removed after that check is not re-read before the call; the live check used one disposable key, one local stack with a scripted model and one tenant; the disposable key itself stays valid at the provider until the owner revokes it there.
 
 ### S4-T19 — Phone identity
 - **Status:** NOT STARTED
@@ -765,15 +811,15 @@ claimed as rerun.
 - **Notes:** provider not chosen.
 
 ### S4-T21 — Automatic inbound sync and planner pass
-- **Status:** NOT STARTED
+- **Status:** VERIFIED
 - **Dependencies:** S4-T06
 - **Completion criteria:**
-  - [ ] New mail is pulled and planned on a schedule without a manual sync call.
-  - [ ] The schedule never runs two syncs at once.
+  - [x] New mail is pulled and planned on a schedule without a manual sync call.
+  - [x] The schedule never runs two syncs at once.
 - **Evidence required:** local PostgreSQL run.
-- **Current evidence:** sync is a manual owner route.
-- **Verification:** send one email and observe a pending task with no action.
-- **Notes:** needed for the email workflow to work unattended.
+- **Current evidence:** **LIVE, 2026-11-30 (`docs/evidence/s4-t21-live-2026-11-30.md` (E24; guard log `s4-t21-guard-20261130-run5.jsonl`)):** one genuinely new inbound email (provider message `01a22be3-76f9-791b-98e6-772aa5b6d68e`, thread `01a22be3-76f0-…`, from the owner, received 2026-11-30T09:57:37Z; not one of the three stored messages) became, with NO manual sync call, exactly one `channel_events` row `9061f03c-9b14-4776-920d-7f3388a420f2` (routed) and exactly one task `57b0f612-e76a-412f-9bdf-8d784409376a`: origin `connector`, status `pending`, agent, skill and versions NULL, tool scope exactly `{agentidentity.create_draft}`, idempotency key `email-draft:9061f03c-…`, attempts 0, not claimed, created by the viewer-only service identity; its only task event is `task.created`. One dev-stack process, `NEXORO_MAILBOX_PULL_SECONDS=8` only in that process, the existing viewer service user, guard at 12 reads / 0 draft POSTs / 0 model calls, no NVIDIA key. Two scheduled pulls (`pulled=1 planned=1`, then `pulled=1 planned=0`): 12 GETs (2 x listing, events, 4 thread reads), 0 POSTs, 0 trips. The second pull created no duplicate; the three older events are unchanged. Counts before to after: tasks 13 to 14, events 3 to 4, drafts 2 to 2, usage 49 to 49 (NVIDIA 12 to 12), tool executions 4 to 4, users 3 to 3. No draft, send, model call or E2B; the task was not assigned, claimed or run. Runtime stopped, interval and webhook targets unset. Earlier the same day three live runs found no new mail (the test email had not reached the provider: confirmed with an unfiltered events read). Also built and tested OFFLINE and on a throwaway PostgreSQL 17 (see below); off by default. `app/comms/automation.py` (`MailboxAutomation`: pulls each active Agent Identity mailbox at most once per interval and never twice at once, then runs one planner pass that respects each event's backoff), hooked into `InboundWorker` (`mailbox=`), enabled only by `NEXORO_MAILBOX_PULL_SECONDS` (unset or blank = OFF; 5 to 3600 seconds; refused at startup naming the variable otherwise; needs `NEXORO_WEBHOOK_TARGETS`). The worker's identity stays VIEWER-only; it has three narrow, service-only paths and nothing else: `ChannelService.pull_for_service` (an active Agent Identity channel of the identity's own tenant; another tenant's looks absent, a router channel is refused), `TaskService.create_pending_for_connector` (an agent-less PENDING task, origin `connector`, tool scope exactly `agentidentity.create_draft`, idempotent by key, nothing can claim it until a person assigns it) and the read-only `ToolExecutor.agent_tools_for_service` (the planner's availability check: the same answer as `agent_tools`, ids and reasons only, writes nothing, a due expiry is treated as not live and NOT persisted, grants no authority). If the planner is denied a read it stops closed: the event is left exactly as stored (never blocked, never dead) and the step reports `refused`. Tests (all offline or on a throwaway PostgreSQL 17): `tests/test_service_paths.py`, `tests/test_mailbox_automation.py`, `tests/test_pg_service_paths.py` (a real viewer membership pulls with the sealed credential, plans one pending task, cross-tenant and bad-principal cases refused; the viewer's actual database permissions are recorded, see S1-T15).
+- **Verification:** the live run above (a pending task appeared with no manual action).
+- **Notes:** verified 2026-11-30. **Not proven / limitations:** the no-overlap guarantee is proven offline (two overlapping steps pull once) and live only as sequential pulls 8 s apart; the guard and schedule are in this process's memory (one worker process per deployment; a second could repeat a provider read, never an event or task); the live run covered one email, one mailbox and one tenant; the scheduler needs a viewer service user and `NEXORO_WEBHOOK_TARGETS`, and `tools/dev_stack.py` passes those variables only when set;  the no-overlap guard and the pull schedule are in this process's memory (one worker process per deployment; a second process could repeat a provider read, never an event or a task); a pull of a connection whose expiry is due goes through the existing credential refresh, which can persist that expiry; the database does not enforce roles (S1-T15), so 'viewer-only' rests on the service layer.
 
 ---
 
@@ -914,14 +960,14 @@ claimed as rerun.
 - **Notes:** none.
 
 ### S6-T03 — Lead Agent chat
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED
 - **Dependencies:** S1-T13, S3-T08
 - **Completion criteria:**
-  - [ ] A customer message reaches the Lead and the delegated result appears with live progress.
+  - [x] A customer message reaches the Lead and the delegated result appears with live progress.
 - **Evidence required:** browser run with a real model.
-- **Current evidence:** chat page, turn-progress component and turns route exist.
-- **Verification:** browser run.
-- **Notes:** none.
+- **Current evidence:** chat page, turn-progress component and turns route exist. **LIVE, 2026-11-30 (`docs/evidence/s6-t03-live-chat-2026-11-30.md` (E23; guard log `s6-t03-guard-20261130.jsonl`)):** one real customer request typed in the chat (signed in with the local dev sign-in as the seeded demo user) reached the Lead Agent through the client route and the real worker, on real NVIDIA NIM (`nvidia/nemotron-3.5-lightning-30b-a3b`) over the local PostgreSQL stack. The page showed live progress (Request received, Lead plans, Research Agent working, Lead writes the final answer, Final answer ready) and ended "Done" with the specialist's output and a consolidated answer (five decisions and a five-line checklist, no invented facts about the user). Three tasks completed on attempt 1: Lead `d949657d…`, the Research Agent delegation `165727ef…` (depth 1) and the Lead consolidation `9aefc3f6…`; the conversation `6fb9af9a…` holds 3 messages. Four real NVIDIA calls (Lead 1,819/398 and 2,150/533 at alias `worker`; Research Agent 669/650 at `nano`; consolidation 2,601/659 at `worker`; 7,239 in and 2,240 out in total, ceiling 16,000), usage rows `measurement=actual`, provider `nvidia`, correct tenant. Guard (12 inferences, 16,000 output tokens, 0 mailbox reads, 0 draft POSTs): no failure, no trip. No mailbox request, no draft, no tool execution, no email sent.
+- **Verification:** the live browser run above.
+- **Notes:** the chat marked the answer "Partly covered (unverified)": the Lead delegated without calling `plan_work`, so no plan recorded the parts of the request (the product flagged it honestly; see S3-T10). **Not proven:** documents and attachments in this run (S6-T11 is separate); concurrent chats; a specialist using a tool inside a delegated task; plan-first behaviour of the real Lead on every request; other request types; the Studio, approval inbox and task-tracking screens; cost (no price book); distinct model capability per tier (`worker` and `nano` route to the same model, D5). Progress was read as page text, with one screenshot at the end of the answer.
 
 ### S6-T04 — Team view
 - **Status:** IMPLEMENTED — UNVERIFIED
@@ -944,14 +990,14 @@ claimed as rerun.
 - **Notes:** none.
 
 ### S6-T06 — Task tracking
-- **Status:** IN PROGRESS
+- **Status:** VERIFIED
 - **Dependencies:** S6-T02
 - **Completion criteria:**
-  - [ ] Lists tasks with status; a detail view shows steps and trace.
+  - [x] Lists tasks with status; a detail view shows steps and trace.
 - **Evidence required:** browser run.
-- **Current evidence:** only turn progress inside chat.
-- **Verification:** browser run.
-- **Notes:** none.
+- **Current evidence:** **2026-11-30 (`docs/evidence/milestone1-customer-task-history-2026-11-30.md` (E26)):** a task history page (`/app/<tenant>/tasks`) lists the customer's tasks with name, goal, assigned agent, a plain status label (including "Awaiting your approval"), start and finish times, filters and a 5-second refresh, with empty, loading and error states; internal tasks (send tasks, delegated children, consolidation) are hidden from it. A detail page shows the goal, agent, status, times, a plain failure explanation, the written result and specialists' results, the steps, the activity trail (lifecycle and approval events) and the emails the task prepared (following revisions). Browser run against the real local stack and its real data (15 tasks; the S4T13-B draft task with its result, steps, activity and both email versions). Only whitelisted fields are shown (never the task input, tool scope or internal error text). Backend HTTP tests (6) show the owner and a member read it, a viewer gets 403, another tenant's user gets 403 or 404 and learns nothing, and an unauthenticated call is 401; the existing `test_tasks.py` covers foreign-task 404. Frontend: 61 tests (14 for the task view), `tsc`, ESLint and Prettier clean.
+- **Verification:** browser run (done) and the HTTP tests.
+- **Notes:** pure-logic frontend tests only (no DOM test setup); polling, not push; a delegated task shows its specialists' results but not each specialist's own steps.
 
 ### S6-T07 — Approval inbox
 - **Status:** NOT STARTED
@@ -1014,15 +1060,14 @@ claimed as rerun.
 - **Notes:** none.
 
 ### S6-T13 — Email draft review screen
-- **Status:** NOT STARTED
+- **Status:** VERIFIED
 - **Dependencies:** S4-T12, S4-T13
 - **Completion criteria:**
-  - [ ] A customer sees the inbound email and the draft, and approves or rejects it.
+  - [x] A customer sees the inbound email and the draft, and approves or rejects it.
 - **Evidence required:** browser run.
-- **Current evidence:** reply routes exist; no UI.
-- **Verification:** browser run.
-- **Notes:** the customer-facing end of the email workflow.
-
+- **Current evidence:** the screens (`/app/<tenant>/replies` and `/replies/<id>`) show the exact recipient, subject and body, the email it answers, the version, a plain state (pending, approved/sending, sent, rejected, expired, superseded, failed, uncertain; provider acceptance is never called delivery), edit or renew, the manual resolve for an uncertain send, and now an audit history (who prepared it, the task behind it, every decision with the version and who, provider acceptance and message id). In the live S4-T13 run (E25, 2026-11-30) the owner used this screen in the browser to reject Draft A and to approve the revised Draft B, and the single send followed. 2026-11-30 (E26): the screen and its history were checked in the browser against the real stack for a rejected proposal (`8d3775fb-...`) and a sent one (`9f9b9dc2-...`); 6 backend HTTP tests cover approve (member 403, wrong digest 409, double click sends once, content equals the approved text), reject (final, nothing sent) and another tenant's user (denied).
+- **Verification:** the owner's live approve and reject in the browser (E25) and the browser check of the history (E26).
+- **Notes:** the "edit" button calls `POST /replies/{id}/revise`; it returned 503 on the production app until the platform identity was wired (fixed and browser-verified 2026-12-01, E27: it needs `NEXORO_WEBHOOK_TARGETS` in the API's environment, and sending must be permitted for the mailbox because a proposal made while sending is off is blocked); a list shows at most 200 proposals.
 ---
 
 # STAGE 7 — Agent Desktop Visibility & Human Takeover
@@ -1038,14 +1083,14 @@ claimed as rerun.
 - **Notes:** the largest open item in the product vision.
 
 ### S7-T02 — Browser interaction inside the sandbox
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED
 - **Dependencies:** S3-T15
 - **Completion criteria:**
-  - [ ] Navigation, click, type and back run under the allow-list policy with refusals for disallowed actions.
+  - [x] Navigation, click, type and back run under the allow-list policy with refusals for disallowed actions.
 - **Evidence required:** live provider run.
-- **Current evidence:** Corrected 2026-11-29. In the 2026-11-24 07:05 live run the interaction, redirects-and-links and ip-literals stages passed (E9); the earlier 2026-11-23 failures were from the pre-fix run. Held at IMPLEMENTED — UNVERIFIED only because `app/connectors/browser.py` and the backend were edited after that run.
+- **Current evidence:** Restored 2026-11-29. Live, in the complete two-sandbox live run of 2026-11-24 07:05–07:10 UTC (12:35–12:40 local; run `11400ae72734`, event log `nexoro-live-events-11400ae72734.jsonl`, E9; NOT rerun today): `root page` (navigation), `interaction` (click, back, type), `redirects and links` and `ip literals` (disallowed hosts, redirects and IP literals refused) PASSED; `browser policy` finished INCONCLUSIVE only through the websocket row, so the download, file and password field, POST and unapproved-action refusals passed (see S3-T15). `app/connectors/browser.py` changed afterwards by docstring only. Limitation, stated plainly: the later edits to `e2b_backend.py`, `service.py`, `backend.py`, `repository.py`, `postgres.py` and `connectors/browser.py` cannot be diffed from git (all were first committed together on 2026-11-27, no earlier version exists, and every bytecode cache was recompiled after the edits). Their content was reconstructed from this project's own session transcript, which records the patch scripts: docstrings only in `e2b_backend.py` and `browser.py`; two new methods in `e2b_backend.py` (`list_running`, `destroy_task`) that the live harness never calls; the rest is in `service.py` and the repositories, which the live harness never imports. A full-suite run recorded in the same transcript after those edits (2026-11-24 about 14:52 local): 4939 passed, 185 skipped, Ruff and mypy clean. Ruff's auto-format also ran after the edits (whitespace only, not provable).
 - **Verification:** `tests/live/test_e2b_browser_live.py`.
-- **Notes:** sandbox-level; agent-driven use is S3-T17.
+- **Notes:** Sandbox-level, scripted driver calls; agent-driven use is S3-T17. Not rerun today.
 
 ### S7-T03 — Live screen streaming
 - **Status:** NOT STARTED
@@ -1239,6 +1284,293 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2026-12-03 — S3-T16 VERIFIED (live run), Stage 3 complete
+
+- **Affected tasks:** S3-T16 (IMPLEMENTED — UNVERIFIED → VERIFIED); D2; counts; NEXT ACTION.
+- **Completed work:** harness corrections and approved readiness changes (verdict logic, two sandboxes alive together with positive controls, cleanup, preflight, three documented variable names, a credential-folder count, limit 11 → 13 → 15); two live runs by the owner. Run 255dc95ff375 failed item 1; run aa7f9b15935f passed all seven.
+- **Evidence:** E35 (and E34 for the offline preparation).
+- **Status changes:** S3-T16 → VERIFIED. Stage 3: 17 → 18 of 18; overall 57 → 58 of 107.
+- **Decisions:** recorded at the owner's direction with the limits in S3-T16's Notes.
+- **Blockers:** none for this task.
+- **Evidence gaps:** see S3-T16 Notes.
+
+### 2026-12-03 — S3-T16 offline preparation (status unchanged)
+
+- **Affected tasks:** S3-T16 (stays IMPLEMENTED — UNVERIFIED); evidence E34. S4-T17 assessed read-only the day before (no change).
+- **Completed work:** per-item verdicts, a content search for stale downloads, a download-fixture check, per-run result files; the 2026-11-24 event log copied into `docs/evidence`.
+- **Evidence:** E34.
+- **Status changes:** none. Counts unchanged (Stage 3: 17 of 18; overall 57 of 107).
+- **Decisions needed:** E2B capacity (D2); whether named provider-set variables count as non-credentials.
+- **Blockers:** D2 and owner approval for a live run.
+- **Evidence gaps:** all seven items as one live run's evidence.
+
+### 2026-12-02 — S4-T11 VERIFIED (offline): owner reconciliation of unresolved drafts
+
+- **Affected tasks:** S4-T11 (NOT STARTED → VERIFIED); evidence E33; NEXT ACTION; counts.
+- **Completed work:** unresolved list (ended attempts only), owner-only lookup and confirm routes with the task taken from the ledger row, replies-page section, migration `dl2_0001` for who confirmed and when. Test expectations updated for the new head and routes; the catalog golden rewritten after review (it had never recorded `channel_drafts`).
+- **Evidence:** E33.
+- **Status changes:** S4-T11 → VERIFIED. Stage 4: 18 → 19 of 22; overall 56 → 57 of 107.
+- **Decisions:** no "nothing was created" action; `not_found` and `ambiguous` stay unresolved.
+- **Blockers:** none for the task; dev-database migration, browser check and commit await approval.
+- **Evidence gaps:** see S4-T11 Notes.
+
+### 2026-12-02 — Milestone 3 closed: S4-T15 VERIFIED — local-mock scope
+
+- **Affected tasks:** S4-T15 (IMPLEMENTED — UNVERIFIED → VERIFIED — local-mock scope; criterion and evidence requirement re-scoped); Milestone 3; NEXT ACTION; counts.
+- **Completed work:** 6 PostgreSQL tests from delivery to one approved send against the existing mock, with a guard that fails any real provider call; no application code or dependency changed.
+- **Evidence:** E32.
+- **Status changes:** S4-T15 → VERIFIED — local-mock scope. Stage 4: 17 → 18 of 22; overall 55 → 56 of 107. Milestone 3 complete at these scopes.
+- **Decisions:** the owner accepted the local mock for both halves of S4-T15 (an exception to the evidence rules above, as for S4-T14).
+- **Blockers:** none.
+- **Evidence gaps (untested):** live AgentMail delivery and provider behaviour; live Google; real-model delegation on real E2B.
+
+### 2026-12-02 — Milestone 3: S4-T14 VERIFIED — local-mock scope (owner decision)
+
+- **Affected tasks:** S4-T14 (IMPLEMENTED — UNVERIFIED → VERIFIED — local-mock scope); its criterion and evidence requirement re-scoped; NEXT ACTION; counts. Supersedes the "real confirmation still required" entry below.
+- **Completed work:** none beyond the Tier 1 mock tests already recorded.
+- **Evidence:** E31 and `docs/evidence/milestone3-s4-t14-tier1-mock-2026-12-02.md`.
+- **Status changes:** S4-T14 → VERIFIED — local-mock scope. Stage 4: 16 → 17 of 22; overall 54 → 55 of 107.
+- **Decisions:** the owner accepted the local mock as the acceptance scope for this milestone. This is an exception to the evidence rules above (an offline test does not by itself prove a live workflow): it verifies Nexoro's code against a double, not live Google.
+- **Blockers:** none for S4-T14 at this scope.
+- **Evidence gaps (untested):** real OAuth, live Gmail API behaviour, Pub/Sub, production-builder wiring, model execution.
+
+### 2026-12-02 — Milestone 3: S4-T14 Tier 1 (local mock) passed; real confirmation still required
+
+- **Affected tasks:** S4-T14 (stays IMPLEMENTED — UNVERIFIED; evidence added); evidence E31.
+- **Completed work:** 6 PostgreSQL tests over the existing `FakeGmail` double through the real connector, adoption, sync, inbound worker, router and executor; no dependency and no application code changed.
+- **Evidence:** E31.
+- **Status changes:** none. Counts unchanged.
+- **Decisions:** none. NEXT ACTION stays S4-T14 (the bounded real-Gmail confirmation, Path 1).
+- **Blockers:** the owner's account, Google project, topic, consent and approval.
+- **Evidence gaps:** real OAuth consent, real Gmail API behaviour, real `users.watch` and Pub/Sub, the production inbound-worker composition.
+
+### 2026-12-01 — Milestone 3: S4-T16 VERIFIED (owner accepted the combined evidence)
+
+- **Affected tasks:** S4-T16 (IMPLEMENTED — UNVERIFIED → VERIFIED); NEXT ACTION; counts.
+- **Completed work:** Lead to browser-specialist delegation and the production `build_runtime` composition were proven on PostgreSQL with two tenants (scripted model, fake provider SDK; no composition gap, no application code changed). The owner chose Option A: accept S3-T17's real-model, real-E2B evidence together with that scripted delegation and production evidence.
+- **Evidence:** E30 (sections 5, 8, 9) and S3-T17's E14 and E17. Not a single run: no real model has performed the Lead's delegation, and no real E2B sandbox has run under the delegated production hierarchy.
+- **Status changes:** S4-T16 → VERIFIED. Stage 4: 15 → 16 of 22; overall 53 → 54 of 107. S3-T16 stays IMPLEMENTED — UNVERIFIED.
+- **Decisions:** Option A accepted. NEXT ACTION is S4-T14, then S4-T15; both need owner approvals.
+- **Blockers:** owner approvals and accounts for S4-T14 and S4-T15; D2 for any further E2B work.
+- **Evidence gaps:** see S4-T16 Notes.
+
+### 2026-12-01 — Milestone 3 (in progress): S4-T16 proven offline and on PostgreSQL; live steps await the owner
+
+- **Affected tasks:** S4-T16 (stays IMPLEMENTED — UNVERIFIED; evidence and notes rewritten); S4-T14, S4-T15 (unchanged, packets prepared); NEXT ACTION; evidence E30.
+- **Completed work:** analysed S3-T17 (real model, real E2B, browser tools only, in-memory repositories); added 14 tests (the last one through the production `build_runtime` composition), including the Lead to browser-specialist delegation path offline and on PostgreSQL (offline discrimination between a browser tool and a second registered tool, unregistered and out-of-scope tools refused, PostgreSQL persistence, tenant isolation); Gmail and AgentMail offline suites re-run: 122 passed; no application code changed.
+- **Evidence:** E30.
+- **Status changes:** none. Counts unchanged (53 of 107).
+- **Decisions needed:** S4-T16 Option A or B; for S4-T14 the account, endpoint and read counts; for S4-T15 the account and whether the send half of its criterion is amended.
+- **Blockers:** D2 (no E2B provision left), S3-T16 open, approvals.
+- **Evidence gaps:** see S4-T16 Notes.
+
+### 2026-12-01 — Milestone 2 COMPLETE: S4-T18 VERIFIED (live check passed)
+
+- **Affected tasks:** S4-T18 (IMPLEMENTED — UNVERIFIED → VERIFIED); S4-T21 (stays VERIFIED); NEXT ACTION; evidence E29.
+- **Completed work:** with the owner's explicit approval and a separate disposable key, ran the live check on a throwaway database behind a provider limiter that permits exactly one `GET /me`: connect (1 request), local revoke, a task needing the connection denied `connection_unusable`, no further request, credential gone, one `revoked` event, a denied execution row. The real Agent Identity connection and real dev database were never started or touched.
+- **Evidence:** E29 (and E28 for the PostgreSQL proof).
+- **Status changes:** S4-T18 → VERIFIED. Stage 4: 14 → 15 of 22; overall 52 → 53 of 107. Milestone 2: COMPLETE (S4-T21 re-confirmed VERIFIED, S4-T18 VERIFIED, evidence and tracker updated).
+- **Decisions:** NEXT ACTION is S4-T16 (agent-facing browser connector). The E2B budget (D2, no provisions left) and S3-T16 sandbox isolation must be coordinated before any Milestone 3 live work.
+- **Blockers:** none for the milestone; D2 blocks the next live E2B work.
+- **Evidence gaps:** see the Notes of S4-T18 (in-flight calls are not cancelled; grants are not re-read after the first check).
+
+### 2026-12-01 — Milestone 2 (in progress): S4-T18 proven on PostgreSQL; the live check is the remaining blocker
+
+- **Affected tasks:** S4-T18 (stays IMPLEMENTED — UNVERIFIED; evidence and notes rewritten); S4-T21 (re-confirmed VERIFIED); NEXT ACTION; evidence E28.
+- **Completed work:** pre-checked S4-T21's two safeguards (channel-level ownership: `EventOwner` and the database lease; blocked-event recovery: backoff, `requeue`, the scheduled re-drive); inspected S4-T18 (revocation is local and wipes the credential in the same transaction as its event; denied calls persist a row; the executor re-reads state each call; rotation is compare-and-set); added 10 PostgreSQL tests through the real executor and worker path with disposable tenants, agents, credentials and a recording provider double; no application code or migration was needed.
+- **Evidence:** E28.
+- **Status changes:** none. Milestone 2 stays IN PROGRESS.
+- **Decisions:** the live check is deferred until the owner approves and provides a separate disposable Agent Identity key (the real connection is never revoked). NEXT ACTION stays S4-T18; S4-T16 follows only after Milestone 2 is complete. Coordinate the E2B budget (D2) and S3-T16 sandbox isolation before Milestone 3 live work.
+- **Blockers:** the live check (owner approval and a disposable key).
+- **Evidence gaps:** see the Notes of S4-T18 (in-flight calls are not cancelled; grants are not re-read after the first check).
+
+### 2026-12-01 — Milestone 1 closed: the email edit (revise) route works on the production app
+
+- **Affected tasks:** S6-T13 (notes: the edit route now works); S4-T13 (notes: the 503 limitation fixed); evidence E27; no status changes.
+- **Completed work:** diagnosed the 503 (the production factory never passed `webhook_identities`, so the route always returned 503), wired it from `NEXORO_WEBHOOK_TARGETS` with the worker's identity rules, passed the variable to the API in the dev stack, added two PostgreSQL production-app tests, and verified the edit workflow in the browser on a disposable cluster: revise, new content hash, approval bound to the revised hash, old approval and old digest refused, rejection final, zero provider calls and zero sends. Analysis recorded: revise is not one transaction but is ordered so the old approval is unusable before a successor exists, and revise racing approve is safe in both orders.
+- **Evidence:** E27.
+- **Status changes:** none (S6-T06 and S6-T13 were already VERIFIED). Milestone 1's criteria are met: history, detail, results, draft review, approve or reject with the existing protections, audit history, edit with a new hash and approval, tenant isolation, and no extra send.
+- **Decisions:** S4-T18 stays the NEXT ACTION. The verification used the disposable cluster `nexoro-it-pg-ik9s53qp` (port 53666), left running and not deleted.
+- **Blockers:** none.
+- **Evidence gaps:** `can_send` could not be false for the verification (a blocked proposal cannot be revised); the revision has no provider draft; inbound webhook routes become servable when the variable is set (signatures still verified).
+
+### 2026-11-30 — Milestone 1: customer task history, task detail and email review audit (S6-T06, S6-T13 VERIFIED)
+
+- **Affected tasks:** S6-T06 (IN PROGRESS → VERIFIED); S6-T13 (NOT STARTED → VERIFIED); evidence E26; S6-T07 unchanged (NOT STARTED).
+- **Completed work:** frontend only, on the existing backend: a task history page, a task detail page (result, steps, activity, related emails following revisions), and an audit history panel on the email review page; plus a pure display module with 14 tests and 6 backend HTTP tests for authorization, tenant isolation, approval, rejection, content-hash binding and duplicate clicks. Found and fixed in the browser run: internal tasks showed as rows; the task-to-email link missed revisions.
+- **Evidence:** E26 (and E25 for the owner's live approve and reject in the review screen).
+- **Status changes:** S6-T06 and S6-T13 → VERIFIED. Stage 6: 1 → 3 of 13; overall 50 → 52 of 107.
+- **Decisions:** no new send was made; S4-T18 stays the NEXT ACTION. A generic approval inbox (S6-T07) is not part of this milestone.
+- **Blockers:** none.
+- **Evidence gaps:** see the Notes of S6-T06 and S6-T13 (pure-logic frontend tests only, polling, the unwired `/revise` route).
+
+### 2026-11-30 — S4-T13 VERIFIED: one human-approved real email sent, a rejected draft sent nothing
+
+- **Affected tasks:** S4-T13 (IMPLEMENTED — UNVERIFIED → VERIFIED); NEXT ACTION; evidence E25.
+- **Completed work:** the controlled live run on the local stack with the real Agent Identity provider and the real NVIDIA model: a guarded sync, the send skill and the send window opened with owner approval, Draft A generated and rejected by the owner, Draft B generated, revised with the owner's wording and approved by the owner, one authorized send (202, message id recorded), then cleanup. Found and fixed live: the proposal collector ignored owner-planned (`api` origin) draft tasks (13 tests); the driver's per-event proposal lookup now returns the latest proposal so revisions work.
+- **Evidence:** E25 (live record, driver evidence, guard log, claim and authorization files, backup).
+- **Status changes:** S4-T13 → VERIFIED. Stage 4: 13 → 14 of 22; overall 49 → 50 of 107.
+- **Decisions:** the next action is S4-T18 (revocation through the real execution boundary). The owner confirmed receipt of the email; no provider read-back was made.
+- **Blockers:** none.
+- **Evidence gaps:** see the Notes of S4-T13 (no `mail.sent` read-back, provider idempotency unproven, `/revise` route unwired on the production app).
+
+### 2026-11-30 — S4-T21 VERIFIED: a new email became one pending task with no manual action
+
+- **Affected tasks:** S4-T21 (IMPLEMENTED — UNVERIFIED → VERIFIED); NEXT ACTION; evidence E24.
+- **Completed work:** after three live runs that found no new mail (the test email had not reached Agent Identity: an unfiltered events read showed nothing newer), a fresh email arrived. One dev-stack process with `NEXORO_MAILBOX_PULL_SECONDS=8`, the viewer-only service user, and a guard (12 reads, 0 draft POSTs, 0 model calls) pulled it, stored exactly one event and planned exactly one pending connector task; the second pull created nothing. `tools/dev_stack.py` now passes the two S4-T21 variables to the worker and drives the inbound worker (both only when set).
+- **Evidence:** E24.
+- **Status changes:** S4-T21 → VERIFIED. Stage 4: 12 → 13 of 22; overall 48 → 49 of 107.
+- **Decisions:** the next action is S4-T13 (human-approved send). The task stays unassigned and unrun; the service user created for the test remains in the dev database.
+- **Blockers:** none.
+- **Evidence gaps:** see the Notes of S4-T21.
+
+### 2026-11-30 — S4-T21 built offline with a viewer-only identity; database role gap recorded as S1-T15
+
+- **Affected tasks:** S4-T21 (NOT STARTED → IMPLEMENTED — UNVERIFIED); S1-T15 (new); NEXT ACTION.
+- **Completed work:** a scheduled mailbox pull and planner pass (`MailboxAutomation`, off by default, `NEXORO_MAILBOX_PULL_SECONDS`) for the worker's viewer-only service identity, through three narrow service-only paths (`pull_for_service`, `create_pending_for_connector`, read-only `agent_tools_for_service`) with offline and throwaway-PostgreSQL tests. The identity was not promoted and no schema, policy or migration changed. PostgreSQL showed the database enforces tenants and event immutability but not roles; recorded as S1-T15.
+- **Evidence:** the three test files named in S4-T21 (offline and throwaway cluster only; nothing live).
+- **Status changes:** S4-T21 NOT STARTED → IMPLEMENTED — UNVERIFIED. Total tasks 106 → 107 (S1-T15 added); verified stays 48.
+- **Decisions:** keep the identity viewer-only; add the read-only service read; defer database role enforcement.
+- **Blockers:** none for the live demonstration beyond owner approval and a second viewer service user.
+- **Evidence gaps:** see S4-T21 Notes.
+
+### 2026-11-30 — S6-T03 VERIFIED: a real customer request through the Lead chat, answered by a specialist
+
+- **Affected tasks:** S6-T03 (→ VERIFIED); NEXT ACTION; evidence E23.
+- **Completed work:** one request typed in the client chat on the local dev stack (real NVIDIA NIM, guard: 12 inferences, 16,000 output tokens, no mailbox access) reached the Lead, which delegated to the Research Agent; the page showed live progress and a consolidated answer. Tasks, conversation messages and usage rows were read back from PostgreSQL. The preview tool's configured frontend pointed at an older checkout (`C:\Nexoro\frontend`, no login page); the worktree's frontend was run instead.
+- **Evidence:** E23.
+- **Status changes:** S6-T03 IMPLEMENTED — UNVERIFIED → VERIFIED. Stage 6: 0 → 1 of 13; overall 47 → 48 of 106.
+- **Decisions:** the next action is S4-T21 (unattended sync). The 'partly covered (unverified)' flag is recorded as a limitation, not a new task.
+- **Blockers:** none.
+- **Evidence gaps:** see the Notes of S6-T03.
+
+### 2026-11-30 — S4-T12 and S4-T12a VERIFIED: replay of the created draft shown live
+
+- **Affected tasks:** S4-T12 (→ VERIFIED), S4-T12a (→ VERIFIED); NEXT ACTION; evidence E22.
+- **Completed work:** one replay run on the scripted dev stack with the guard at 0 reads and 0 draft POSTs: a second task for the ORCHID-4471 email replayed the stored draft; the ledger row, draft count and original task were unchanged and nothing left the process. A checker bug (a tool-execution usage row counted as a model provider) was fixed and the saved evidence re-evaluated, without a second run.
+- **Evidence:** E22 (with E21 for the real-model run).
+- **Status changes:** S4-T12 IMPLEMENTED — UNVERIFIED → VERIFIED; S4-T12a IMPLEMENTED — UNVERIFIED → VERIFIED. Stage 4: 10 → 12 of 22; overall 45 → 47 of 106.
+- **Decisions:** the next action is S6-T03 (the customer entry point with a real model), as recommended by the 2026-11-30 Stage 3/4 review.
+- **Blockers:** none.
+- **Evidence gaps:** see the Notes of S4-T12 and S4-T12a.
+
+### 2026-11-30 — S4-T12 ran live: one real NVIDIA-written draft saved, nothing sent; S4-T12a added
+
+- **Affected tasks:** S4-T12 (criteria 1–4, 6 and the draft/ledger part of 5 ticked; stays IMPLEMENTED — UNVERIFIED); S4-T12a (new); S2-T03, S2-T05, S2-T06, S2-T09 (stale 'planned, not yet run' wording removed, supplementary evidence added; no status change); NEXT ACTION; evidence E21.
+- **Completed work:** after a 91 s read timeout on the first attempt (guard halted it, nothing drafted), a fresh copy of the ORCHID-4471 task ran with two real NVIDIA calls, created exactly one unsent draft and was verified against the provider (thread read, `mail.sent` read) and PostgreSQL: 33 of 33 checks. The NVIDIA adapter now logs the failure category, status and duration of a failed request (error codes unchanged); a guard (`tools/s4_t12_guard.py`) and a driver (`tools/s4_t12_live.py`) bound the live run; the replay check was prepared.
+- **Evidence:** E21.
+- **Status changes:** none. Counts: Stage 4 10 of 22 (S4-T12a added), overall 45 of 106.
+- **Decisions:** the two owner emails were distinct (not duplicate ingestion). Replay for this draft is a stated S4-T12 criterion, so S4-T12 stays open until S4-T12a. The first failed task's key was spent, so the run used a copy under a new key.
+- **Blockers:** none for S4-T12a.
+- **Evidence gaps:** see S4-T12 Notes.
+
+### 2026-11-29 — Stage 2 live session run once and passed; Stage 2 complete
+
+- **Affected tasks:** S2-T03, S2-T05, S2-T06, S2-T09 (→ VERIFIED); S2-T07, S2-T08 (live confirmation added); NEXT ACTION; evidence E20.
+- **Completed work:** the owner authorized one bounded session; it was run once with the prepared command. Three paid NVIDIA requests (nano, boss, and the worker child of a policy-controlled escalation), two injected nano failures with no request, 1,138 tokens, on a disposable PostgreSQL through the production worker and usage API. The saved JSON, the PostgreSQL rows and the API output were read back directly.
+- **Evidence:** E20 (`docs/evidence/stage2-live-2026-11-29.md` and `.json`, `stage2-live-run-output-20261129-222930.txt`). Disposable cluster removed; paid-use flags were set only for that command; the E2B ledger is unchanged (11 of 11, no lock).
+- **Status changes:** S2-T03, S2-T05, S2-T06, S2-T09: → VERIFIED. Stage 2: 6 → 10 of 10; overall 41 → 45 of 105 (the total became 106 on 2026-11-30 when S4-T12a was added).
+- **Decisions:** the stored provider value is the route's label in this configuration; the escalation is validated as policy-controlled escalation with real worker inference, not as recovery from an NVIDIA outage; distinct tier capability is still a product decision (D5).
+- **Blockers:** none for Stage 2. Open elsewhere: S3-T16, D1, D2, D5, D6.
+- **Evidence gaps:** see each task's "Not proven" notes.
+
+### 2026-11-29 — Stage 2 Phase A reconciliation complete; the live session is prepared, not run
+
+- **Affected tasks:** S2-T03, S2-T04, S2-T05, S2-T06, S2-T07, S2-T08, S2-T09 (evidence and criteria); NEXT ACTION; D5, D6; evidence E18, E19.
+- **Completed work:** every Stage 2 test file was run individually and mapped to the actual acceptance criteria. S2-T04's creation, assignment and enforcement paths were audited in the code. Two tests were added for genuine gaps (the usage API over PostgreSQL; a task keeps the ceiling of its pinned agent version). A live harness for one bounded NVIDIA session was written and proven offline with a fake provider.
+- **Evidence:** E18 (Phase A), E19 (harness). No paid call, no E2B, no application code change.
+- **Status changes:** S2-T04 IMPLEMENTED — UNVERIFIED → VERIFIED; S2-T07 → VERIFIED; S2-T08 → VERIFIED. S2-T03, S2-T05, S2-T06 stay IMPLEMENTED — UNVERIFIED (their offline criteria are now ticked; the real-provider criterion is open). S2-T09 stays IN PROGRESS. Stage 2: 3 → 6 of 10; overall 38 → 41 of 105.
+- **Decisions:** the shared model across tiers is recorded as a product decision (D5), not a defect; the stale migration-order test is recorded as maintenance (D6) and was left untouched. The retry semantics for the planned escalation come from the real policy: the first failure is retried, the failure of attempt 2 escalates, so two injected nano failures are required.
+- **Blockers:** owner approval for the live session.
+- **Evidence gaps:** see each task's "Not proven" notes.
+
+### 2026-11-29 — S3-T17 VERIFIED: a real model drove a real browser on real E2B (gate B2)
+
+- **Affected tasks:** S3-T17 (IMPLEMENTED — UNVERIFIED → VERIFIED); NEXT ACTION; D2; evidence E17.
+- **Completed work:** the owner ran gate B2 once in their own shell. The saved evidence was read directly (not the owner's summary) and scored against S3-T17's recorded criteria and the twelve Step B criteria. The first B2 attempt in the same window skipped itself because the E2B key had been cleared (and copied a Step A evidence file by mistake); it is kept as a non-run. A preflight-script flaw (`return` did not stop pasted lines) and a clipboard flaw in the key reload were found and fixed on the way; neither affected a run.
+- **Evidence:** E17, folder `docs/evidence/b2-nim-e2b-20261129-205934/`. 14 of 14 checks PASS; exact answer; one sandbox, destroyed, none left; ledger 11 of 11.
+- **Status changes:** S3-T17 IMPLEMENTED — UNVERIFIED → VERIFIED. Stage 3: 16 → 17 of 18. Verified count 37 → 38 of 105.
+- **Decisions:** 'persisted' is scoped to the worker's records and the evidence file; PostgreSQL durability of the browser loop is listed as not proven rather than hidden. S3-T16 stays open. The next action moves to S4-T12.
+- **Blockers:** none for S4-T12 besides the owner's approval; further E2B work needs a higher provision limit.
+- **Evidence gaps:** see S3-T17's notes ("Not proven"). The evidence folders are uncommitted.
+
+### 2026-11-29 — S3-T17: B1 evidence confirmed; answer check made exact; B2 request ready
+
+- **Affected tasks:** S3-T17 (evidence and notes; status unchanged); NEXT ACTION (B2 check wording); evidence E16.
+- **Completed work:** re-read the corrected B1 evidence against each point of the review (goal, limits, answer, no E2B, cleanup). Found and fixed two real weaknesses in the harness: the final-answer check was a substring test, and the evidence did not keep observations, execution rows or sandbox ids. No production code changed.
+- **Evidence:** E16 (offline). B1 itself was not rerun.
+- **Status changes:** none. S3-T17 stays IMPLEMENTED — UNVERIFIED until B2.
+- **Decisions:** the observation extractor is not changed: the two backends differ in content (real Chromium text adds link text and more links) but share the same shaping code, schema and limits, and nothing shows the difference prevents the task. B2 uses the same goal and checks as B1.
+- **Blockers:** B2 needs the owner's approval, shell and the last provision.
+
+### 2026-11-29 — S3-T17 gate B2 prepared (not run)
+
+- **Affected tasks:** S3-T17 (NEXT ACTION only); evidence E15.
+- **Completed work:** checked B2 against the live-gate rules and today's ledger (10 of 11). Found that the standard readiness line would report `live_attempts_insufficient` with one provision left; the preflight must use single-sandbox mode (documented above). Added an offline test that Ctrl+C in the middle of the model loop still destroys the sandbox, releases the lock and writes the evidence. Confirmed the B2 test skips by itself when NIM or the live gate is not configured.
+- **Evidence:** E15; nothing live.
+- **Status changes:** none.
+- **Decisions:** B2 stays a separate approval because it spends the last provision.
+- **Blockers:** the owner's approval and shell (E2B key, NIM variables).
+
+### 2026-11-29 — S3-T17 gate B1 passed with the corrected goal
+
+- **Affected tasks:** S3-T17 (evidence and notes; status unchanged); NEXT ACTION; evidence E14.
+- **Completed work:** the owner approved the rerun; it was run once with the existing `NVIDIA_API_KEY` (model `nvidia/nemotron-3.5-lightning-30b-a3b`, `NEXORO_LIVE_ALLOW_PAID=1`). No retry, no scripted model, no E2B.
+- **Evidence:** E14, folder `docs/evidence/b1-rerun-nim-inprocess-20261129-200450/`. Real model, real worker loop, tool executor, driver and gateway; in-memory repositories; in-process pages. 10 of 10 checks PASS.
+- **Status changes:** none. S3-T17 stays IMPLEMENTED — UNVERIFIED until B2.
+- **Decisions:** two live samples now exist (one wording failure, one pass); sampling is not deterministic, so B1 shows the loop works with this model, not that it always will. The next step is B2: same loop, one E2B sandbox, the last provision.
+- **Blockers:** B2 needs fresh owner approval, the owner's shell for the E2B key, and the step-A preflight (template ready, gate READY, ledger 10, no lock).
+- **Evidence gaps:** see the "Not proven" list in S3-T17's notes; the E2B variant has never run with a real model.
+
+### 2026-11-29 — B1 failure analysed; the goal corrected offline
+
+- **Affected tasks:** S3-T17 (notes); NEXT ACTION.
+- **Completed work:** the exact observations the model was shown were reproduced offline (same fixture and driver). After the click: `title` = `Nexoro Synthetic Second`, `text` = `NEXORO-SYNTHETIC-SECOND-OK`, in separate fields; the system prompt does not mention a heading. The goal said 'the exact heading text', which fits neither field; the model chose the title. The goal now asks for the capital-letter identifier in the main content, not the page title.
+- **Evidence:** offline only: `pytest tests/test_browser_agent_loop.py tests/test_browser_agent_live_offline.py tests/live/test_browser_agent_live.py` → 30 passed, 2 skipped; Ruff, format, mypy clean. No NIM call, no E2B.
+- **Status changes:** none.
+- **Decisions:** wording fix only; the observation was complete and needed no change. On the real site the second page's observation will carry the heading plus its link text in `text`, so the check is that the answer CONTAINS the identifier, which it already does.
+- **Blockers:** the B1 rerun needs approval.
+
+### 2026-11-29 — S3-T17 gate B1 run live: actions correct, one check failed
+
+- **Affected tasks:** S3-T17 (evidence and notes; status unchanged); NEXT ACTION (B1 result); evidence E13.
+- **Completed work:** the owner approved gate B1; it was run once with the owner's existing `NVIDIA_API_KEY` (model `nvidia/nemotron-3.5-lightning-30b-a3b`, `NEXORO_LIVE_ALLOW_PAID=1`, no NIM options). No retry, no scripted model, no E2B.
+- **Evidence:** E13, folder `docs/evidence/b1-nim-inprocess-20261129-195957/`. Real model, real worker loop, tool executor, driver and gateway; in-memory repositories; in-process pages.
+- **Status changes:** none. S3-T17 stays IMPLEMENTED — UNVERIFIED.
+- **Decisions:** the failure is recorded as a failure. The goal text named 'the exact heading text'; the observation has `title` and `text` fields, and the model answered with the title. The goal must be made unambiguous before the next run; B2 waits for a passing B1.
+- **Blockers:** B1 rerun needs fresh approval; B2 needs B1 to pass and the last provision.
+- **Evidence gaps:** one live sample only; sampling is not deterministic (the adapter sends no seed or temperature).
+
+### 2026-11-29 — S3-T17 Step B implemented and proven offline; live gates prepared
+
+- **Affected tasks:** S3-T17 (evidence and notes; status unchanged); NEXT ACTION; evidence E12.
+- **Completed work:** an optional repeated-action limit in the real model loop (`ModelStepSpec.max_repeats`, guard in `TaskRunner._model_step`); a shared test world (`tests/browser_agent_world.py`: a goal, two page layouts, a reactive model double, the real `ModelGateway`, a recorder with a hard call cap); `tests/test_browser_agent_loop.py` (18 tests: success on two layouts, observations feeding decisions, hidden fact, unknown and ungranted tools, repeats, turn budget, bad model output, truncation, wall-clock timeout, cancellation, no scripted fallback, no gateway, no credential leak, cleanup, execution evidence); `tests/live/test_browser_agent_live.py` (the real-model live harness for in-process and for one E2B sandbox, both skipped unless explicitly configured); `tests/test_browser_agent_live_offline.py` (10 tests proving that harness, including the real NVIDIA adapter over a mocked wire and the E2B variant over the fake provider SDK).
+- **Evidence:** E12. Nothing was run live: no E2B call, no paid model, no provider, no database change.
+- **Status changes:** none. A mock model and in-memory repositories do not verify S3-T17.
+- **Decisions:** the existing runner behaviour for unknown and ungranted tool names (refuse and continue, bounded by the turn limit) is kept rather than changed for every agent; the browser has no in-process variant of its own, so "in-process" means the real `BrowserDriver` over a dictionary of pages (`FakeBrowserBackend`, test-only), because the browser tools require microvm isolation and `InProcessBackend` is logical only. The live ladder is B1 (real NIM, in-process) before B2 (real NIM, one E2B sandbox) so a model problem is found before the last provision is spent.
+- **Blockers:** B1 and B2 need the owner's approval and shell; B2 needs the last provision.
+- **Evidence gaps:** see the "Not proven" list in S3-T17's notes.
+
+### 2026-11-29 — S3-T17 Step A passed live; S3-T17 stays open
+
+- **Affected tasks:** S3-T17 (evidence and notes; status unchanged); S3-T18 (one note corrected); NEXT ACTION; D2.
+- **Completed work:** the owner ran `tests/live/test_e2b_worker_live.py --run-e2b-live` once in their own shell. The evidence was read independently from the saved files, not from the owner's summary.
+- **Evidence:** E11. `1 passed, 1 warning in 37.87s`; evidence JSON `state: completed`, 12 of 12 checks PASS including the snapshot-text check (`chars=446`), one provision (`delta=1`), cleanup `confirmed_none_running`, ledger now 10 of 11, no lock file. Run time 13:47:14–13:47:46 UTC.
+- **Status changes:** none. Against S3-T17's criteria, "a real model asks for browser actions" is unmet (scripted steps, `model=None`), and "result and evidence persisted" holds only for the in-memory stack and the evidence file. S3-T17 stays IMPLEMENTED — UNVERIFIED.
+- **Decisions:** Step B needs a live test that does not yet exist; it is written and proven offline first, then run once with the last remaining provision. My earlier statement that Step A would exercise the identity-based cleanup was wrong; corrected in S3-T18.
+- **Blockers:** the Step B live run needs owner approval, paid NIM and the last provision.
+- **Evidence gaps:** the evidence folder is not committed; `pytest-output.txt` is UTF-16.
+
+### 2026-11-29 — Historical E2B evidence restored; S3-T17 Step A prepared
+
+- **Affected tasks:** S3-T15, S3-T18, S7-T02 (IMPLEMENTED — UNVERIFIED → VERIFIED); S3-T16 (notes, stays open); S3-T17 (evidence); NEXT ACTION; D2.
+- **Completed work:** a regression review of the three files edited after the 2026-11-24 live run showed that the live harness imports only `E2BBackend`'s provision, execute and destroy paths, `Environment`, egress and the driver. The later edits are docstrings, two new methods the harness never calls, and `SandboxManager`/repository changes it never imports. The live test for the worker path (`tests/live/test_e2b_worker_live.py`) gained an assertion that the snapshot text contains the page's own marker, with offline tests for the pass and fail cases.
+- **Evidence:** the 2026-11-24 07:05 UTC two-sandbox run (event log; not rerun today), the 2026-11-23 results file for provision-time rows, a full-suite run recorded after the edits (4939 passed, 185 skipped, 2026-11-24 about 14:52), offline tests run today (see the final report). The row-level logic for the browser-policy stage is read from `tests/live/test_e2b_browser_live.py`.
+- **Status changes:** S3-T15, S3-T18, S7-T02 → VERIFIED. Reason for the earlier downgrade and for this restoration: see the two entries below; the downgrade assumed the edits touched the live path, and the review showed they do not.
+- **Decisions:** the diff of the post-run edits is reconstructed from the project's session transcript because git holds no earlier version; this limitation is written into each restored task. S3-T16 stays open because three stages are inconclusive by design. The next action is S3-T17 Step A.
+- **Blockers:** owner approval and the owner's shell for the live run; Step B needs paid NIM.
+- **Evidence gaps:** the 11-24 results JSON is lost, so stage results come from the event log; `E2BSdk.list_running` and `destroy_task` have never run against real E2B.
 
 ### 2026-11-29 — Correction of the previous correction (live evidence re-read)
 

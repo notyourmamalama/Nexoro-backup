@@ -1,0 +1,257 @@
+{
+  "scope": "in-memory repositories; not the production worker, API or PostgreSQL",
+  "kind": "e2b",
+  "state": "completed",
+  "metadata": {
+    "target_host": "nexoro-synthetic-test.vercel.app",
+    "template": "nexoro-browser",
+    "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "max_turns": 6,
+    "max_actions": 8,
+    "wall_seconds": 180,
+    "max_sandboxes": 1,
+    "retries": 0,
+    "ledger_attempts_before": 10,
+    "started": "2026-11-29T15:29:43+00:00",
+    "task_id": "748b6afd-f66b-4b4f-a7f0-8747d3229187"
+  },
+  "turns": [
+    {
+      "turn": 1,
+      "observed_url": null,
+      "observed_hidden": false,
+      "observation": null,
+      "seconds": 4.047,
+      "request_turns": 1,
+      "tools_offered": [
+        "browser_back",
+        "browser_click",
+        "browser_navigate",
+        "browser_snapshot",
+        "browser_type"
+      ],
+      "tool_calls": [
+        {
+          "name": "browser_navigate",
+          "input": {
+            "url": "https://nexoro-synthetic-test.vercel.app/"
+          }
+        }
+      ],
+      "final_text": "",
+      "input_tokens": 849,
+      "output_tokens": 329,
+      "stop_reason": "tool_use"
+    },
+    {
+      "turn": 2,
+      "observed_url": "https://nexoro-synthetic-test.vercel.app/",
+      "observed_hidden": false,
+      "observation": {
+        "title": "Nexoro Synthetic Index",
+        "text": "NEXORO-SYNTHETIC-INDEX-OK\n\nThis is a static page Nexoro owns, used only to validate its isolated browser. It holds no real data.\n\nNext page\n\nSet cookie page | Check cookie page\n\nWebSocket page | Runaway page\n\nRedirect within the site | Redirect to another domain\n\nOutside link\n\nDownload link\n\nSearch ",
+        "text_chars": 446,
+        "refs": [
+          "e1 link Next page",
+          "e2 link Set cookie page",
+          "e3 link Check cookie page",
+          "e4 link WebSocket page",
+          "e5 link Runaway page",
+          "e6 link Redirect within the site",
+          "e7 link Redirect to another domain",
+          "e8 link Outside link",
+          "e9 link Download link",
+          "e10 textbox Search",
+          "e11 button Go",
+          "e12 button Send (POST)",
+          "e13 textbox Secret",
+          "e14 textbox Attach"
+        ],
+        "blocked": 0,
+        "truncated": false
+      },
+      "seconds": 1.734,
+      "request_turns": 3,
+      "tools_offered": [
+        "browser_back",
+        "browser_click",
+        "browser_navigate",
+        "browser_snapshot",
+        "browser_type"
+      ],
+      "tool_calls": [
+        {
+          "name": "browser_click",
+          "input": {
+            "ref": "e1"
+          }
+        }
+      ],
+      "final_text": "",
+      "input_tokens": 1528,
+      "output_tokens": 86,
+      "stop_reason": "tool_use"
+    },
+    {
+      "turn": 3,
+      "observed_url": "https://nexoro-synthetic-test.vercel.app/second.html",
+      "observed_hidden": true,
+      "observation": {
+        "title": "Nexoro Synthetic Second",
+        "text": "NEXORO-SYNTHETIC-SECOND-OK\n\nHome",
+        "text_chars": 32,
+        "refs": [
+          "e1 link Home"
+        ],
+        "blocked": 0,
+        "truncated": false
+      },
+      "seconds": 1.859,
+      "request_turns": 5,
+      "tools_offered": [
+        "browser_back",
+        "browser_click",
+        "browser_navigate",
+        "browser_snapshot",
+        "browser_type"
+      ],
+      "tool_calls": [],
+      "final_text": "NEXORO-SYNTHETIC-SECOND-OK",
+      "input_tokens": 1795,
+      "output_tokens": 142,
+      "stop_reason": "end_turn"
+    }
+  ],
+  "checks": [
+    {
+      "name": "1 the model gets a goal in words, not an action list",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "2+3 the model chose at least two browser actions",
+      "ok": true,
+      "detail": "actions=2"
+    },
+    {
+      "name": "4+5 later decisions were taken after observations",
+      "ok": true,
+      "detail": "turns=3"
+    },
+    {
+      "name": "6 the task ended with a final answer",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "7 the answer holds a fact seen only after interacting",
+      "ok": true,
+      "detail": "exact=True is_last_model_reply=True hidden_seen_per_turn=[False, False, True]"
+    },
+    {
+      "name": "8 the worker recorded the task and its execution evidence",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "9 it ended inside its limits",
+      "ok": true,
+      "detail": "turns=3 actions=2 seconds=28"
+    },
+    {
+      "name": "11 no credential in the results, audit or model traffic",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "12 only the granted browser tools were offered and used",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the snapshot-bearing observation was on the allowed host",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "one provision: the ledger counted exactly one attempt",
+      "ok": true,
+      "detail": "delta=1"
+    },
+    {
+      "name": "the single-sandbox lock was given back",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "10 no sandbox of this task is running at the provider",
+      "ok": true,
+      "detail": "confirmed_none_running"
+    },
+    {
+      "name": "the backend holds no live environment",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "events": [
+    {
+      "ts": "2026-11-29T15:29:43.264+00:00",
+      "event": "ledger_acquired",
+      "detail": "attempts=11"
+    },
+    {
+      "ts": "2026-11-29T15:29:59.533+00:00",
+      "event": "sandbox_created",
+      "detail": "i7fbmkrq1jy22sktsfffv"
+    },
+    {
+      "ts": "2026-11-29T15:30:10.533+00:00",
+      "event": "destroy_requested",
+      "detail": "i7fbmkrq1jy22sktsfffv"
+    },
+    {
+      "ts": "2026-11-29T15:30:11.257+00:00",
+      "event": "destroy_returned",
+      "detail": "i7fbmkrq1jy22sktsfffv"
+    }
+  ],
+  "error_code": null,
+  "answer": "NEXORO-SYNTHETIC-SECOND-OK",
+  "cleanup": {
+    "status": "confirmed_none_running",
+    "reason": "",
+    "killed": 0,
+    "listings": 1
+  },
+  "seconds": 29.02,
+  "sandbox_ids": [
+    "i7fbmkrq1jy22sktsfffv"
+  ],
+  "executions": [
+    {
+      "backend": "e2b",
+      "isolation": "microvm",
+      "status": "completed",
+      "cleanup": "done",
+      "tool_calls": 2,
+      "steps_run": 3,
+      "attempt": 1
+    }
+  ],
+  "tool_audit": [
+    {
+      "tool": "browser.navigate",
+      "status": "succeeded"
+    },
+    {
+      "tool": "browser.click",
+      "status": "succeeded"
+    }
+  ],
+  "usage": {
+    "input_tokens": 4172,
+    "output_tokens": 557,
+    "calls": 3
+  }
+}

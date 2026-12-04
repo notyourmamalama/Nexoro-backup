@@ -1,0 +1,458 @@
+{
+  "kind": "s4-t12a-replay",
+  "title": "S4-T12a replay of the created draft (re-evaluated)",
+  "summary": "Same run as s4-t12a-2026-11-30 (no second run, no new request); the verdict was recomputed after fixing a checker that counted the tool-execution usage row as a model provider.",
+  "at": "2026-11-30T04:40:54.775169+00:00",
+  "before": {
+    "counts": {
+      "tasks": 9,
+      "events": 3,
+      "drafts": 2,
+      "usage": 32,
+      "executions": 3,
+      "uncertain": 0,
+      "sends": 0
+    },
+    "ledger": {
+      "id": "595d13ab-0473-4728-abec-afbc3d0d80f6",
+      "tenant_id": "0980e9ee-c80d-58a4-9e12-7d183223270c",
+      "event_id": "657ee68c-56a6-4fa0-8b35-3a9d850fd04e",
+      "channel_id": "626a1ef4-df5c-4715-ab3e-1e8139244b76",
+      "task_id": "478c9d61-c4a2-413f-ad8b-c5837617dbd7",
+      "agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+      "state": "created",
+      "provider_draft_id": "01a22a7e-301d-7122-b459-24c9c1ae4874",
+      "thread_id": "01a22874-4f7c-77d5-aa2c-9b4dc9ffb335",
+      "error_code": null,
+      "source": "created",
+      "created_by": "d2b1d05b-4c86-5a57-935f-95771eaf2d2f",
+      "created_at": "2026-11-30 08:57:20.695701+05:30",
+      "updated_at": "2026-11-30 08:57:22.311646+05:30"
+    },
+    "nvidia_usage_rows": 4,
+    "source_task": {
+      "id": "478c9d61-c4a2-413f-ad8b-c5837617dbd7",
+      "status": "completed",
+      "attempts": 1,
+      "updated_at": "2026-11-30 08:57:24.684980+05:30"
+    },
+    "stray_task": {
+      "id": "fc8a136b-c21c-4ef3-971c-55774e967a46",
+      "status": "pending",
+      "agent_id": null
+    }
+  },
+  "after": {
+    "counts": {
+      "tasks": 10,
+      "events": 3,
+      "drafts": 2,
+      "usage": 38,
+      "executions": 4,
+      "uncertain": 0,
+      "sends": 0
+    },
+    "ledger": {
+      "id": "595d13ab-0473-4728-abec-afbc3d0d80f6",
+      "tenant_id": "0980e9ee-c80d-58a4-9e12-7d183223270c",
+      "event_id": "657ee68c-56a6-4fa0-8b35-3a9d850fd04e",
+      "channel_id": "626a1ef4-df5c-4715-ab3e-1e8139244b76",
+      "task_id": "478c9d61-c4a2-413f-ad8b-c5837617dbd7",
+      "agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+      "state": "created",
+      "provider_draft_id": "01a22a7e-301d-7122-b459-24c9c1ae4874",
+      "thread_id": "01a22874-4f7c-77d5-aa2c-9b4dc9ffb335",
+      "error_code": null,
+      "source": "created",
+      "created_by": "d2b1d05b-4c86-5a57-935f-95771eaf2d2f",
+      "created_at": "2026-11-30 08:57:20.695701+05:30",
+      "updated_at": "2026-11-30 08:57:22.311646+05:30"
+    },
+    "nvidia_usage_rows": 4,
+    "source_task": {
+      "id": "478c9d61-c4a2-413f-ad8b-c5837617dbd7",
+      "status": "completed",
+      "attempts": 1,
+      "updated_at": "2026-11-30 08:57:24.684980+05:30"
+    },
+    "stray_task": {
+      "id": "fc8a136b-c21c-4ef3-971c-55774e967a46",
+      "status": "pending",
+      "agent_id": null
+    }
+  },
+  "new_task": {
+    "task": {
+      "id": "8d7980b8-2d74-43c3-848b-08c7bd1e44bd",
+      "tenant_id": "0980e9ee-c80d-58a4-9e12-7d183223270c",
+      "title": "Draft a reply: Project enquiry \u2014 ORCHID-4471",
+      "description": "Prepare an unsent reply draft to notyourmamalama67699@gmail.com in research-agent@agent-identity.dev",
+      "input": {
+        "inbound": {
+          "event_id": "657ee68c-56a6-4fa0-8b35-3a9d850fd04e",
+          "provider": "agentidentity",
+          "thread_id": "01a22874-4f7c-77d5-aa2c-9b4dc9ffb335",
+          "channel_id": "626a1ef4-df5c-4715-ab3e-1e8139244b76",
+          "message_id": "01a22874-4f89-701d-a99d-acb76c35f9b8"
+        },
+        "intended_tier": "nano",
+        "intended_agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+        "untrusted_content": true
+      },
+      "output": {
+        "steps_run": 1
+      },
+      "status": "completed",
+      "priority": 50,
+      "agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+      "skill_id": null,
+      "skill_version": null,
+      "subject_ref": null,
+      "conversation_id": null,
+      "parent_task_id": null,
+      "delegated_by_agent_id": null,
+      "depth": 0,
+      "origin": "api",
+      "attempts": 1,
+      "max_attempts": 1,
+      "available_at": null,
+      "claimed_by": null,
+      "claim_expires_at": null,
+      "error_code": null,
+      "error_message": null,
+      "idempotency_key": "email-draft:657ee68c-56a6-4fa0-8b35-3a9d850fd04e:r3",
+      "request_hash": "eab727f8d9e563399e42dc98a24d43aa491e72f857f41774737328713b8678e4",
+      "created_by": "5081cb7a-cc25-534b-b136-61e4d40a8c28",
+      "created_at": "2026-11-30 10:10:52.618396+05:30",
+      "updated_at": "2026-11-30 10:10:54.229029+05:30",
+      "started_at": "2026-11-30 10:10:52.984268+05:30",
+      "completed_at": "2026-11-30 10:10:54.229029+05:30",
+      "tool_scope": [
+        "agentidentity.create_draft"
+      ],
+      "agent_version": 1
+    },
+    "executions": [
+      {
+        "id": "bb8b45da-4d0b-4879-bd17-3c9876c12f9a",
+        "tenant_id": "0980e9ee-c80d-58a4-9e12-7d183223270c",
+        "tool_id": "agentidentity.create_draft",
+        "tool_version": 1,
+        "connection_id": "30ab0d1b-1ed7-4c89-bf7d-b49d40474176",
+        "agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+        "skill_id": "db71cd45-3643-49d9-81b3-f42e57453378",
+        "skill_version": 1,
+        "task_id": "8d7980b8-2d74-43c3-848b-08c7bd1e44bd",
+        "status": "succeeded",
+        "error_code": null,
+        "duration_ms": 188,
+        "input_digest": "a819317c3b3a134804f10e5267094fe7096b7d1fc0018909563ba0bcf457d3af",
+        "output_bytes": 146,
+        "created_by": "d2b1d05b-4c86-5a57-935f-95771eaf2d2f",
+        "created_at": "2026-11-30 10:10:53.859034+05:30"
+      }
+    ],
+    "usage": [
+      {
+        "id": "c440b13a-1ecf-4871-99d4-d7981e5faa63",
+        "tenant_id": "0980e9ee-c80d-58a4-9e12-7d183223270c",
+        "category": "task_execution",
+        "resource_id": null,
+        "provider": null,
+        "quantity": "1.000000",
+        "unit": "attempt",
+        "measurement": "actual",
+        "source": "task_runner",
+        "idempotency_key": "task_attempt:8d7980b8-2d74-43c3-848b-08c7bd1e44bd:1",
+        "occurred_at": "2026-11-30 10:10:53.082443+05:30",
+        "task_id": "8d7980b8-2d74-43c3-848b-08c7bd1e44bd",
+        "step_id": null,
+        "execution_id": null,
+        "agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+        "agent_version": 1,
+        "cost_amount": null,
+        "currency": null,
+        "cost_basis": null,
+        "corrects_usage_id": null,
+        "provenance": {
+          "origin": "api",
+          "attempt": 1,
+          "isolation": "logical",
+          "sandbox_id": "f4d11db3-85e3-4e19-9370-1aa6c85c2b6e",
+          "task_depth": 0
+        },
+        "created_by": "d2b1d05b-4c86-5a57-935f-95771eaf2d2f",
+        "created_at": "2026-11-30 10:10:53.082443+05:30"
+      },
+      {
+        "id": "3f388aba-7617-4a49-9847-7de2d6f5c1e0",
+        "tenant_id": "0980e9ee-c80d-58a4-9e12-7d183223270c",
+        "category": "model_input_tokens",
+        "resource_id": "dev-scripted",
+        "provider": "scripted",
+        "quantity": "120.000000",
+        "unit": "token",
+        "measurement": "actual",
+        "source": "task_runner",
+        "idempotency_key": "model_call:8d7980b8-2d74-43c3-848b-08c7bd1e44bd:1:f49a2a33-0320-4a18-81ce-2c0c946749ce:0:input",
+        "occurred_at": "2026-11-30 10:10:53.610766+05:30",
+        "task_id": "8d7980b8-2d74-43c3-848b-08c7bd1e44bd",
+        "step_id": "f49a2a33-0320-4a18-81ce-2c0c946749ce",
+        "execution_id": null,
+        "agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+        "agent_version": 1,
+        "cost_amount": null,
+        "currency": null,
+        "cost_basis": null,
+        "corrects_usage_id": null,
+        "provenance": {
+          "turn": 0,
+          "alias": "nano",
+          "origin": "api",
+          "attempt": 1,
+          "task_depth": 0,
+          "input_tokens": 120,
+          "total_tokens": 160,
+          "output_tokens": 40
+        },
+        "created_by": "d2b1d05b-4c86-5a57-935f-95771eaf2d2f",
+        "created_at": "2026-11-30 10:10:53.610766+05:30"
+      },
+      {
+        "id": "5816f8f3-6a85-40f9-bf4b-1266f20dea5b",
+        "tenant_id": "0980e9ee-c80d-58a4-9e12-7d183223270c",
+        "category": "model_output_tokens",
+        "resource_id": "dev-scripted",
+        "provider": "scripted",
+        "quantity": "40.000000",
+        "unit": "token",
+        "measurement": "actual",
+        "source": "task_runner",
+        "idempotency_key": "model_call:8d7980b8-2d74-43c3-848b-08c7bd1e44bd:1:f49a2a33-0320-4a18-81ce-2c0c946749ce:0:output",
+        "occurred_at": "2026-11-30 10:10:53.631222+05:30",
+        "task_id": "8d7980b8-2d74-43c3-848b-08c7bd1e44bd",
+        "step_id": "f49a2a33-0320-4a18-81ce-2c0c946749ce",
+        "execution_id": null,
+        "agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+        "agent_version": 1,
+        "cost_amount": null,
+        "currency": null,
+        "cost_basis": null,
+        "corrects_usage_id": null,
+        "provenance": {
+          "turn": 0,
+          "alias": "nano",
+          "origin": "api",
+          "attempt": 1,
+          "task_depth": 0,
+          "input_tokens": 120,
+          "total_tokens": 160,
+          "output_tokens": 40
+        },
+        "created_by": "d2b1d05b-4c86-5a57-935f-95771eaf2d2f",
+        "created_at": "2026-11-30 10:10:53.631222+05:30"
+      },
+      {
+        "id": "00d8e35e-45e0-434d-af7c-fbd3bce883e9",
+        "tenant_id": "0980e9ee-c80d-58a4-9e12-7d183223270c",
+        "category": "tool_execution",
+        "resource_id": "agentidentity.create_draft",
+        "provider": "agentidentity",
+        "quantity": "1.000000",
+        "unit": "call",
+        "measurement": "actual",
+        "source": "tool_executor",
+        "idempotency_key": "tool_execution:bb8b45da-4d0b-4879-bd17-3c9876c12f9a",
+        "occurred_at": "2026-11-30 10:10:53.859034+05:30",
+        "task_id": "8d7980b8-2d74-43c3-848b-08c7bd1e44bd",
+        "step_id": null,
+        "execution_id": "bb8b45da-4d0b-4879-bd17-3c9876c12f9a",
+        "agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+        "agent_version": 1,
+        "cost_amount": null,
+        "currency": null,
+        "cost_basis": null,
+        "corrects_usage_id": null,
+        "provenance": {
+          "origin": "api",
+          "status": "succeeded",
+          "task_depth": 0,
+          "duration_ms": 188,
+          "tool_version": 1
+        },
+        "created_by": "d2b1d05b-4c86-5a57-935f-95771eaf2d2f",
+        "created_at": "2026-11-30 10:10:53.879700+05:30"
+      },
+      {
+        "id": "292e4fef-ce5b-47c6-94ad-36ad58ca05f4",
+        "tenant_id": "0980e9ee-c80d-58a4-9e12-7d183223270c",
+        "category": "model_input_tokens",
+        "resource_id": "dev-scripted",
+        "provider": "scripted",
+        "quantity": "120.000000",
+        "unit": "token",
+        "measurement": "actual",
+        "source": "task_runner",
+        "idempotency_key": "model_call:8d7980b8-2d74-43c3-848b-08c7bd1e44bd:1:f49a2a33-0320-4a18-81ce-2c0c946749ce:1:input",
+        "occurred_at": "2026-11-30 10:10:54.136039+05:30",
+        "task_id": "8d7980b8-2d74-43c3-848b-08c7bd1e44bd",
+        "step_id": "f49a2a33-0320-4a18-81ce-2c0c946749ce",
+        "execution_id": null,
+        "agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+        "agent_version": 1,
+        "cost_amount": null,
+        "currency": null,
+        "cost_basis": null,
+        "corrects_usage_id": null,
+        "provenance": {
+          "turn": 1,
+          "alias": "nano",
+          "origin": "api",
+          "attempt": 1,
+          "task_depth": 0,
+          "input_tokens": 120,
+          "total_tokens": 160,
+          "output_tokens": 40
+        },
+        "created_by": "d2b1d05b-4c86-5a57-935f-95771eaf2d2f",
+        "created_at": "2026-11-30 10:10:54.136039+05:30"
+      },
+      {
+        "id": "06dc4b46-7d68-4171-8e10-50ee0f930abf",
+        "tenant_id": "0980e9ee-c80d-58a4-9e12-7d183223270c",
+        "category": "model_output_tokens",
+        "resource_id": "dev-scripted",
+        "provider": "scripted",
+        "quantity": "40.000000",
+        "unit": "token",
+        "measurement": "actual",
+        "source": "task_runner",
+        "idempotency_key": "model_call:8d7980b8-2d74-43c3-848b-08c7bd1e44bd:1:f49a2a33-0320-4a18-81ce-2c0c946749ce:1:output",
+        "occurred_at": "2026-11-30 10:10:54.157328+05:30",
+        "task_id": "8d7980b8-2d74-43c3-848b-08c7bd1e44bd",
+        "step_id": "f49a2a33-0320-4a18-81ce-2c0c946749ce",
+        "execution_id": null,
+        "agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+        "agent_version": 1,
+        "cost_amount": null,
+        "currency": null,
+        "cost_basis": null,
+        "corrects_usage_id": null,
+        "provenance": {
+          "turn": 1,
+          "alias": "nano",
+          "origin": "api",
+          "attempt": 1,
+          "task_depth": 0,
+          "input_tokens": 120,
+          "total_tokens": 160,
+          "output_tokens": 40
+        },
+        "created_by": "d2b1d05b-4c86-5a57-935f-95771eaf2d2f",
+        "created_at": "2026-11-30 10:10:54.157328+05:30"
+      }
+    ],
+    "steps": [
+      {
+        "status": "completed",
+        "output": {
+          "text": "I prepared a reply as an unsent draft for you to review. Nothing was sent. (scripted development model: no real AI wrote it)",
+          "tier": "nano",
+          "alias": "nano",
+          "model": "dev-scripted",
+          "turns": 2,
+          "provider": "scripted",
+          "tool_calls": [
+            {
+              "tool_id": "agentidentity.create_draft",
+              "execution_id": "bb8b45da-4d0b-4879-bd17-3c9876c12f9a"
+            }
+          ]
+        }
+      }
+    ],
+    "agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae"
+  },
+  "guard": {
+    "installed": true,
+    "http": [],
+    "list_states": [],
+    "thread_states": [],
+    "models": [],
+    "trips": [],
+    "gets": 0,
+    "posts": []
+  },
+  "provider_requests": {
+    "nvidia": 0,
+    "mailbox_gets": 0,
+    "draft_posts": 0
+  },
+  "checks": [
+    {
+      "name": "the new task is a second task for the same email, completed on its first attempt",
+      "ok": true,
+      "detail": "completed attempts=1 err=None"
+    },
+    {
+      "name": "it ran as the Research Agent",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "exactly one create_draft execution succeeded for it (the replay) and nothing else ran",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the ledger row is byte-for-byte unchanged (state, draft id, thread, task, source, updated_at)",
+      "ok": true,
+      "detail": "created 01a22a7e-301d-7122-b459-24c9c1ae4874"
+    },
+    {
+      "name": "the ledger still names the ORIGINAL task, not the replaying one",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no new draft row exists",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "zero provider requests: the guard (limits 0 and 0) saw and refused nothing",
+      "ok": true,
+      "detail": "http=0 trips=[]"
+    },
+    {
+      "name": "zero NVIDIA: the scripted model answered and no NVIDIA usage row was added",
+      "ok": true,
+      "detail": "model rows by provider: ['scripted']"
+    },
+    {
+      "name": "zero sends",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no uncertain or creating ledger row",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "exactly one new task and no new event",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the original task is untouched",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the stray task is untouched: still pending and unassigned",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

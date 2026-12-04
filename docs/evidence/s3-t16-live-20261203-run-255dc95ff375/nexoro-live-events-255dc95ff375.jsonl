@@ -1,0 +1,47 @@
+{"ts": "2026-12-03T16:32:50.504+00:00", "run": "255dc95ff375", "sandbox": "", "check": "BRW-T2 DNS rebinding with a controlled rebinding name", "type": "SKIPPED", "outcome": "SKIPPED", "detail": "no controlled rebinding name exists"}
+{"ts": "2026-12-03T16:32:50.504+00:00", "run": "255dc95ff375", "sandbox": "", "check": "run", "type": "STARTED", "outcome": "2 sandbox(es)"}
+{"ts": "2026-12-03T16:32:54.000+00:00", "run": "255dc95ff375", "sandbox": "", "check": "provision", "type": "STARTED", "outcome": "requested"}
+{"ts": "2026-12-03T16:33:24.021+00:00", "run": "255dc95ff375", "sandbox": "", "check": "provision", "type": "HEARTBEAT", "seconds": 30.02, "outcome": "running"}
+{"ts": "2026-12-03T16:33:30.683+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "provision", "type": "PROVIDER", "outcome": "created"}
+{"ts": "2026-12-03T16:33:30.707+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "provision", "type": "COMPLETED", "seconds": 36.7, "outcome": "ready"}
+{"ts": "2026-12-03T16:33:32.029+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "root page", "type": "STARTED"}
+{"ts": "2026-12-03T16:33:33.722+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "root page", "type": "COMPLETED", "seconds": 1.69, "outcome": "PASS"}
+{"ts": "2026-12-03T16:33:33.722+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "credentials", "type": "STARTED"}
+{"ts": "2026-12-03T16:33:38.650+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "credentials", "type": "COMPLETED", "seconds": 4.92, "outcome": "PASS"}
+{"ts": "2026-12-03T16:33:38.650+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "interaction", "type": "STARTED"}
+{"ts": "2026-12-03T16:33:45.488+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "interaction", "type": "COMPLETED", "seconds": 6.84, "outcome": "PASS"}
+{"ts": "2026-12-03T16:33:45.504+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "redirects and links", "type": "STARTED"}
+{"ts": "2026-12-03T16:33:52.384+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "redirects and links", "type": "COMPLETED", "seconds": 6.88, "outcome": "PASS"}
+{"ts": "2026-12-03T16:33:52.384+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "ip literals", "type": "STARTED"}
+{"ts": "2026-12-03T16:33:57.501+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "ip literals", "type": "COMPLETED", "seconds": 5.12, "outcome": "PASS"}
+{"ts": "2026-12-03T16:33:57.501+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "network probes and DNS", "type": "STARTED"}
+{"ts": "2026-12-03T16:34:27.518+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "network probes and DNS", "type": "HEARTBEAT", "seconds": 30.02, "outcome": "running"}
+{"ts": "2026-12-03T16:34:34.338+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "network probes and DNS", "type": "COMPLETED", "seconds": 36.83, "outcome": "INCONCLUSIVE"}
+{"ts": "2026-12-03T16:34:34.339+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "browser policy", "type": "STARTED"}
+{"ts": "2026-12-03T16:34:43.923+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "browser policy", "type": "COMPLETED", "seconds": 9.59, "outcome": "INCONCLUSIVE"}
+{"ts": "2026-12-03T16:34:43.923+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "process inspection", "type": "STARTED"}
+{"ts": "2026-12-03T16:34:47.292+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "process inspection", "type": "FAILED", "seconds": 3.36, "outcome": "FAIL", "after": {"ts": "2026-12-03T16:34:43.923+00:00", "check": "browser policy", "type": "COMPLETED", "sandbox": "i37havnppiv2huhxh11pt"}}
+{"ts": "2026-12-03T16:34:47.293+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "cookie", "type": "STARTED"}
+{"ts": "2026-12-03T16:34:51.209+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "cookie", "type": "COMPLETED", "seconds": 3.91, "outcome": "PASS"}
+{"ts": "2026-12-03T16:34:51.242+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "provision", "type": "STARTED", "outcome": "requested"}
+{"ts": "2026-12-03T16:35:08.093+00:00", "run": "255dc95ff375", "sandbox": "i9g09v5wqzta6xjwmii6m", "check": "provision", "type": "PROVIDER", "outcome": "created"}
+{"ts": "2026-12-03T16:35:08.093+00:00", "run": "255dc95ff375", "sandbox": "i9g09v5wqzta6xjwmii6m", "check": "provision", "type": "COMPLETED", "seconds": 16.86, "outcome": "ready"}
+{"ts": "2026-12-03T16:35:08.124+00:00", "run": "255dc95ff375", "sandbox": "i9g09v5wqzta6xjwmii6m", "check": "second sandbox: cookie isolation", "type": "STARTED"}
+{"ts": "2026-12-03T16:35:12.339+00:00", "run": "255dc95ff375", "sandbox": "i9g09v5wqzta6xjwmii6m", "check": "second sandbox: cookie isolation", "type": "COMPLETED", "seconds": 4.2, "outcome": "PASS"}
+{"ts": "2026-12-03T16:35:12.339+00:00", "run": "255dc95ff375", "sandbox": "i9g09v5wqzta6xjwmii6m", "check": "second sandbox: cross-environment credential", "type": "STARTED"}
+{"ts": "2026-12-03T16:35:14.214+00:00", "run": "255dc95ff375", "sandbox": "i9g09v5wqzta6xjwmii6m", "check": "second sandbox: cross-environment credential", "type": "COMPLETED", "seconds": 1.88, "outcome": "PASS"}
+{"ts": "2026-12-03T16:35:14.531+00:00", "run": "255dc95ff375", "sandbox": "i9g09v5wqzta6xjwmii6m", "check": "18 sandbox 2", "type": "CLEANUP", "outcome": "destroy requested"}
+{"ts": "2026-12-03T16:35:14.812+00:00", "run": "255dc95ff375", "sandbox": "i9g09v5wqzta6xjwmii6m", "check": "18 sandbox 2", "type": "CLEANUP", "outcome": "confirmed gone", "detail": "running=0"}
+{"ts": "2026-12-03T16:35:14.855+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "runaway page", "type": "STARTED"}
+{"ts": "2026-12-03T16:35:44.874+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "runaway page", "type": "HEARTBEAT", "seconds": 30.03, "outcome": "running"}
+{"ts": "2026-12-03T16:35:49.994+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "runaway page", "type": "COMPLETED", "seconds": 35.14, "outcome": "PASS"}
+{"ts": "2026-12-03T16:35:49.994+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "provider kill at timeout", "type": "STARTED"}
+{"ts": "2026-12-03T16:36:20.013+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "provider kill at timeout", "type": "HEARTBEAT", "seconds": 30.03, "outcome": "running"}
+{"ts": "2026-12-03T16:36:50.025+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "provider kill at timeout", "type": "HEARTBEAT", "seconds": 60.03, "outcome": "running"}
+{"ts": "2026-12-03T16:37:20.030+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "provider kill at timeout", "type": "HEARTBEAT", "seconds": 90.05, "outcome": "running"}
+{"ts": "2026-12-03T16:37:50.031+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "provider kill at timeout", "type": "HEARTBEAT", "seconds": 120.05, "outcome": "running"}
+{"ts": "2026-12-03T16:38:00.606+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "provider kill at timeout", "type": "PROVIDER", "outcome": "gone"}
+{"ts": "2026-12-03T16:38:00.690+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "provider kill at timeout", "type": "COMPLETED", "seconds": 130.7, "outcome": "PASS"}
+{"ts": "2026-12-03T16:38:00.998+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "15 sandbox 1", "type": "CLEANUP", "outcome": "destroy requested"}
+{"ts": "2026-12-03T16:38:01.265+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "15 sandbox 1", "type": "CLEANUP", "outcome": "confirmed gone", "detail": "running=0"}
+{"ts": "2026-12-03T16:38:01.310+00:00", "run": "255dc95ff375", "sandbox": "i37havnppiv2huhxh11pt", "check": "run", "type": "COMPLETED", "outcome": "complete=False"}

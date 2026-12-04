@@ -1,0 +1,5 @@
+{"kind": "installed", "max_posts": 0, "max_gets": 0, "max_calls": 12, "output_ceiling": 16000, "t": 1796013838.0492122}
+{"kind": "model", "n": 1, "model": "nvidia/nemotron-3.5-lightning-30b-a3b", "max_tokens": 2048, "input_tokens": 1819, "output_tokens": 398, "stop": "tool_use", "tool_uses": ["delegate_task"], "ms": 3983, "output_total": 398, "t": 1796014024.3362079}
+{"kind": "model", "n": 2, "model": "nvidia/nemotron-3.5-lightning-30b-a3b", "max_tokens": 2048, "input_tokens": 2150, "output_tokens": 533, "stop": "end_turn", "tool_uses": [], "ms": 5062, "output_total": 931, "t": 1796014029.6530354}
+{"kind": "model", "n": 3, "model": "nvidia/nemotron-3.5-lightning-30b-a3b", "max_tokens": 1024, "input_tokens": 669, "output_tokens": 650, "stop": "end_turn", "tool_uses": [], "ms": 5484, "output_total": 1581, "t": 1796014035.520276}
+{"kind": "model", "n": 4, "model": "nvidia/nemotron-3.5-lightning-30b-a3b", "max_tokens": 2048, "input_tokens": 2601, "output_tokens": 659, "stop": "end_turn", "tool_uses": [], "ms": 10046, "output_total": 2240, "t": 1796014046.02852}

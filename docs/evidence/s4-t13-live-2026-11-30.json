@@ -1,0 +1,164 @@
+{
+  "title": "S4-T13 live run (human-approved send)",
+  "summary": "Local dev stack, Agent Identity, one human-approved send to the authorized address. Provider acceptance is not delivery.",
+  "guard": {
+    "installed": true,
+    "rail": "s4t13",
+    "trips": [],
+    "gets": 8,
+    "drafts": 2,
+    "send_requests": 1,
+    "sends": 1,
+    "send_claimed": true,
+    "send_authorized": true,
+    "send_outcome": "accepted"
+  },
+  "guard_http": [
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/identities/{inbox}/mail/messages",
+      "status": 200,
+      "ms": 985,
+      "op": "read",
+      "t": 1796052288.7803025
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/events",
+      "status": 200,
+      "ms": 750,
+      "op": "read",
+      "t": 1796052289.530293
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/identities/{inbox}/mail/threads/01a22d0d-0f42-7dfe-958e-01027eaadd2a",
+      "status": 200,
+      "ms": 1141,
+      "op": "read",
+      "t": 1796052290.6869366
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/identities/{inbox}/mail/threads/01a22d0c-a9d0-7384-9cc4-f528e50c2738",
+      "status": 200,
+      "ms": 1297,
+      "op": "read",
+      "t": 1796052291.984377
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/identities/{inbox}/mail/threads/01a22be3-76f0-70be-b084-1d9cdd292608",
+      "status": 200,
+      "ms": 2015,
+      "op": "read",
+      "t": 1796052293.9885597
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/identities/{inbox}/mail/threads/01a22874-4f7c-77d5-aa2c-9b4dc9ffb335",
+      "status": 200,
+      "ms": 875,
+      "op": "read",
+      "t": 1796052294.8683476
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/identities/{inbox}/mail/threads/01a22870-972b-720b-a77d-76dbc83ead5e",
+      "status": 200,
+      "ms": 1171,
+      "op": "read",
+      "t": 1796052296.0457907
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/identities/{inbox}/mail/threads/01a22539-2025-706d-a971-2d647f97d9ed",
+      "status": 200,
+      "ms": 485,
+      "op": "read",
+      "t": 1796052296.5330367
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/identities/{inbox}/mail/drafts",
+      "status": 201,
+      "ms": 984,
+      "op": "draft",
+      "sent": {
+        "to": [
+          "notyourmamalama67699@gmail.com"
+        ],
+        "subject": "Re: S4T13-A reject test",
+        "content_sha256": "32971bc27b112d5bd3987eca6e43e37f0657a72e536e8c29f3cba1bbe6d22be0",
+        "stripped_sha256": "32971bc27b112d5bd3987eca6e43e37f0657a72e536e8c29f3cba1bbe6d22be0",
+        "text_len": 317,
+        "keys": [
+          "in_reply_to_message_id",
+          "subject",
+          "text",
+          "to"
+        ]
+      },
+      "t": 1796052702.6757512
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/identities/{inbox}/mail/drafts",
+      "status": 201,
+      "ms": 2156,
+      "op": "draft",
+      "sent": {
+        "to": [
+          "notyourmamalama67699@gmail.com"
+        ],
+        "subject": "Re: S4T13-B approve test",
+        "content_sha256": "49d8972ff3e7cba8d0ebf0ad9bb1d981d5ab6628d4252c9107478b28ff7e58e0",
+        "stripped_sha256": "49d8972ff3e7cba8d0ebf0ad9bb1d981d5ab6628d4252c9107478b28ff7e58e0",
+        "text_len": 281,
+        "keys": [
+          "in_reply_to_message_id",
+          "subject",
+          "text",
+          "to"
+        ]
+      },
+      "t": 1796054548.1264918
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/identities/{inbox}/mail/send",
+      "status": 202,
+      "ms": 3905,
+      "op": "send",
+      "sent": {
+        "to": [
+          "notyourmamalama67699@gmail.com"
+        ],
+        "subject": "Re: S4T13-B approve test",
+        "content_sha256": "9708fd9cc4a8b83433344fa7c43dde50bc8fef5f434df3628c38c749b3e598d7",
+        "stripped_sha256": "9708fd9cc4a8b83433344fa7c43dde50bc8fef5f434df3628c38c749b3e598d7",
+        "text_len": 283,
+        "keys": [
+          "in_reply_to_message_id",
+          "subject",
+          "text",
+          "to"
+        ]
+      },
+      "idempotency_key_sent": true,
+      "provider_message_id": "01a22d49-e400-78fd-a070-2bfe7cf660e9",
+      "t": 1796056148.5077546
+    }
+  ]
+}

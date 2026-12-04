@@ -1,0 +1,758 @@
+{
+  "kind": "s4-t12-live",
+  "at": "2026-11-30T04:19:47.503504+00:00",
+  "before": {
+    "tasks": 8,
+    "events": 3,
+    "drafts": 1,
+    "usage": 26,
+    "executions": 2,
+    "uncertain": 0,
+    "sends": 0
+  },
+  "after": {
+    "tasks": 9,
+    "events": 3,
+    "drafts": 2,
+    "usage": 32,
+    "executions": 3,
+    "uncertain": 0,
+    "sends": 0
+  },
+  "event": {
+    "id": "657ee68c-56a6-4fa0-8b35-3a9d850fd04e",
+    "tenant_id": "0980e9ee-c80d-58a4-9e12-7d183223270c",
+    "channel_id": "626a1ef4-df5c-4715-ab3e-1e8139244b76",
+    "event_id": "01a22874-4f89-701d-a99d-acb76c35f9b8",
+    "message_id": "01a22874-4f89-701d-a99d-acb76c35f9b8",
+    "thread_id": "01a22874-4f7c-77d5-aa2c-9b4dc9ffb335",
+    "sender": "notyourmamalama67699@gmail.com",
+    "subject": "Project enquiry \u2014 ORCHID-4471",
+    "text": "Hi,\n\nI'm testing Nexoro's AI email assistant.\n\nReference: ORCHID-4471.\n\nCould you explain what information you would need before preparing a\nproject proposal? Please mention the reference number in your reply.\n\nThanks.\n",
+    "received_at": "2026-11-29 23:27:20.907000+05:30",
+    "created_at": "2026-11-29 23:29:57.673556+05:30",
+    "status": "routed",
+    "attempts": 0,
+    "task_id": "f4f5a539-7239-40ab-a8cb-02ae3147fe6b",
+    "error_code": null,
+    "processed_at": "2026-11-29 23:29:57.865921+05:30",
+    "next_attempt_at": null,
+    "claimed_by": null,
+    "claim_expires_at": null
+  },
+  "snapshot": {
+    "event": {
+      "id": "657ee68c-56a6-4fa0-8b35-3a9d850fd04e",
+      "tenant_id": "0980e9ee-c80d-58a4-9e12-7d183223270c",
+      "channel_id": "626a1ef4-df5c-4715-ab3e-1e8139244b76",
+      "event_id": "01a22874-4f89-701d-a99d-acb76c35f9b8",
+      "message_id": "01a22874-4f89-701d-a99d-acb76c35f9b8",
+      "thread_id": "01a22874-4f7c-77d5-aa2c-9b4dc9ffb335",
+      "sender": "notyourmamalama67699@gmail.com",
+      "subject": "Project enquiry \u2014 ORCHID-4471",
+      "text": "Hi,\n\nI'm testing Nexoro's AI email assistant.\n\nReference: ORCHID-4471.\n\nCould you explain what information you would need before preparing a\nproject proposal? Please mention the reference number in your reply.\n\nThanks.\n",
+      "received_at": "2026-11-29 23:27:20.907000+05:30",
+      "created_at": "2026-11-29 23:29:57.673556+05:30",
+      "status": "routed",
+      "attempts": 0,
+      "task_id": "f4f5a539-7239-40ab-a8cb-02ae3147fe6b",
+      "error_code": null,
+      "processed_at": "2026-11-29 23:29:57.865921+05:30",
+      "next_attempt_at": null,
+      "claimed_by": null,
+      "claim_expires_at": null
+    },
+    "task": {
+      "id": "478c9d61-c4a2-413f-ad8b-c5837617dbd7",
+      "tenant_id": "0980e9ee-c80d-58a4-9e12-7d183223270c",
+      "title": "Draft a reply: Project enquiry \u2014 ORCHID-4471",
+      "description": "Prepare an unsent reply draft to notyourmamalama67699@gmail.com in research-agent@agent-identity.dev",
+      "input": {
+        "inbound": {
+          "event_id": "657ee68c-56a6-4fa0-8b35-3a9d850fd04e",
+          "provider": "agentidentity",
+          "thread_id": "01a22874-4f7c-77d5-aa2c-9b4dc9ffb335",
+          "channel_id": "626a1ef4-df5c-4715-ab3e-1e8139244b76",
+          "message_id": "01a22874-4f89-701d-a99d-acb76c35f9b8"
+        },
+        "intended_tier": "nano",
+        "intended_agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+        "untrusted_content": true
+      },
+      "output": {
+        "steps_run": 1
+      },
+      "status": "completed",
+      "priority": 50,
+      "agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+      "skill_id": null,
+      "skill_version": null,
+      "subject_ref": null,
+      "conversation_id": null,
+      "parent_task_id": null,
+      "delegated_by_agent_id": null,
+      "depth": 0,
+      "origin": "api",
+      "attempts": 1,
+      "max_attempts": 1,
+      "available_at": null,
+      "claimed_by": null,
+      "claim_expires_at": null,
+      "error_code": null,
+      "error_message": null,
+      "idempotency_key": "email-draft:657ee68c-56a6-4fa0-8b35-3a9d850fd04e:r2",
+      "request_hash": "eab727f8d9e563399e42dc98a24d43aa491e72f857f41774737328713b8678e4",
+      "created_by": "5081cb7a-cc25-534b-b136-61e4d40a8c28",
+      "created_at": "2026-11-30 08:57:13.663767+05:30",
+      "updated_at": "2026-11-30 08:57:24.684980+05:30",
+      "started_at": "2026-11-30 08:57:14.151051+05:30",
+      "completed_at": "2026-11-30 08:57:24.684980+05:30",
+      "tool_scope": [
+        "agentidentity.create_draft"
+      ],
+      "agent_version": 1
+    },
+    "agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+    "created_pending": true,
+    "step_output": {
+      "text": "**Draft created (unsent)**\n\n- **To:** notyourmamalama67699@gmail.com  \n- **Subject:** Re: Project enquiry \u2014 ORCHID-4471  \n- **Body:**\n\n```\nDear,\n\nThank you for your enquiry referencing ORCHID-4471. Before preparing a project proposal, I would need the following information:\n\n- A clear description of the project\u2019s objectives and desired outcomes.  \n- The scope of work, including key deliverables and any specific requirements.  \n- An estimated budget or budget range.  \n- The desired timeline or key milestones.  \n- Any existing documentation, reference materials, or constraints.\n\nIf you can provide these details, I will be able to draft a comprehensive proposal tailored to your needs. Otherwise, I will follow up to gather the necessary information.\n\nKind regards,\nResearch Agent\n```\n\nThe draft has been saved in the research\u2011agent mailbox and is ready for review by a person before any sending action. No email was actually sent.",
+      "tier": "nano",
+      "alias": "nano",
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "turns": 2,
+      "provider": "nvidia",
+      "tool_calls": [
+        {
+          "tool_id": "agentidentity.create_draft",
+          "execution_id": "9198be76-0f5c-4605-a453-7e511e9c8228"
+        }
+      ]
+    },
+    "executions": [
+      {
+        "id": "9198be76-0f5c-4605-a453-7e511e9c8228",
+        "tenant_id": "0980e9ee-c80d-58a4-9e12-7d183223270c",
+        "tool_id": "agentidentity.create_draft",
+        "tool_version": 1,
+        "connection_id": "30ab0d1b-1ed7-4c89-bf7d-b49d40474176",
+        "agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+        "skill_id": "db71cd45-3643-49d9-81b3-f42e57453378",
+        "skill_version": 1,
+        "task_id": "478c9d61-c4a2-413f-ad8b-c5837617dbd7",
+        "status": "succeeded",
+        "error_code": null,
+        "duration_ms": 1735,
+        "input_digest": "81e34cad9623f4d61703491c0583eeb66a91bc24c4a8aafdb409932511d06509",
+        "output_bytes": 126,
+        "created_by": "d2b1d05b-4c86-5a57-935f-95771eaf2d2f",
+        "created_at": "2026-11-30 08:57:22.323761+05:30"
+      }
+    ],
+    "usage": [
+      {
+        "id": "3cbd8540-0bd4-4d0f-9637-411cc5857f1b",
+        "tenant_id": "0980e9ee-c80d-58a4-9e12-7d183223270c",
+        "category": "task_execution",
+        "resource_id": null,
+        "provider": null,
+        "quantity": "1.000000",
+        "unit": "attempt",
+        "measurement": "actual",
+        "source": "task_runner",
+        "idempotency_key": "task_attempt:478c9d61-c4a2-413f-ad8b-c5837617dbd7:1",
+        "occurred_at": "2026-11-30 08:57:14.237979+05:30",
+        "task_id": "478c9d61-c4a2-413f-ad8b-c5837617dbd7",
+        "step_id": null,
+        "execution_id": null,
+        "agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+        "agent_version": 1,
+        "cost_amount": null,
+        "currency": null,
+        "cost_basis": null,
+        "corrects_usage_id": null,
+        "provenance": {
+          "origin": "api",
+          "attempt": 1,
+          "isolation": "logical",
+          "sandbox_id": "2026da15-1cc4-42a5-8f1b-dd43959846c7",
+          "task_depth": 0
+        },
+        "created_by": "d2b1d05b-4c86-5a57-935f-95771eaf2d2f",
+        "created_at": "2026-11-30 08:57:14.237979+05:30"
+      },
+      {
+        "id": "26f07b69-ea0d-494b-b94c-3cf2b02a9040",
+        "tenant_id": "0980e9ee-c80d-58a4-9e12-7d183223270c",
+        "category": "model_input_tokens",
+        "resource_id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "provider": "nvidia",
+        "quantity": "1168.000000",
+        "unit": "token",
+        "measurement": "actual",
+        "source": "task_runner",
+        "idempotency_key": "model_call:478c9d61-c4a2-413f-ad8b-c5837617dbd7:1:9bcf638a-2a52-4c3e-b2ec-fea2bd06dc47:0:input",
+        "occurred_at": "2026-11-30 08:57:20.545271+05:30",
+        "task_id": "478c9d61-c4a2-413f-ad8b-c5837617dbd7",
+        "step_id": "9bcf638a-2a52-4c3e-b2ec-fea2bd06dc47",
+        "execution_id": null,
+        "agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+        "agent_version": 1,
+        "cost_amount": null,
+        "currency": null,
+        "cost_basis": null,
+        "corrects_usage_id": null,
+        "provenance": {
+          "turn": 0,
+          "alias": "nano",
+          "origin": "api",
+          "attempt": 1,
+          "task_depth": 0,
+          "input_tokens": 1168,
+          "total_tokens": 1874,
+          "output_tokens": 706
+        },
+        "created_by": "d2b1d05b-4c86-5a57-935f-95771eaf2d2f",
+        "created_at": "2026-11-30 08:57:20.545271+05:30"
+      },
+      {
+        "id": "be84a7e0-e519-4be8-98a2-a1d8f87ed900",
+        "tenant_id": "0980e9ee-c80d-58a4-9e12-7d183223270c",
+        "category": "model_output_tokens",
+        "resource_id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "provider": "nvidia",
+        "quantity": "706.000000",
+        "unit": "token",
+        "measurement": "actual",
+        "source": "task_runner",
+        "idempotency_key": "model_call:478c9d61-c4a2-413f-ad8b-c5837617dbd7:1:9bcf638a-2a52-4c3e-b2ec-fea2bd06dc47:0:output",
+        "occurred_at": "2026-11-30 08:57:20.561147+05:30",
+        "task_id": "478c9d61-c4a2-413f-ad8b-c5837617dbd7",
+        "step_id": "9bcf638a-2a52-4c3e-b2ec-fea2bd06dc47",
+        "execution_id": null,
+        "agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+        "agent_version": 1,
+        "cost_amount": null,
+        "currency": null,
+        "cost_basis": null,
+        "corrects_usage_id": null,
+        "provenance": {
+          "turn": 0,
+          "alias": "nano",
+          "origin": "api",
+          "attempt": 1,
+          "task_depth": 0,
+          "input_tokens": 1168,
+          "total_tokens": 1874,
+          "output_tokens": 706
+        },
+        "created_by": "d2b1d05b-4c86-5a57-935f-95771eaf2d2f",
+        "created_at": "2026-11-30 08:57:20.561147+05:30"
+      },
+      {
+        "id": "0bab6ad0-5115-4bb9-b243-14e8ad6da1f1",
+        "tenant_id": "0980e9ee-c80d-58a4-9e12-7d183223270c",
+        "category": "tool_execution",
+        "resource_id": "agentidentity.create_draft",
+        "provider": "agentidentity",
+        "quantity": "1.000000",
+        "unit": "call",
+        "measurement": "actual",
+        "source": "tool_executor",
+        "idempotency_key": "tool_execution:9198be76-0f5c-4605-a453-7e511e9c8228",
+        "occurred_at": "2026-11-30 08:57:22.323761+05:30",
+        "task_id": "478c9d61-c4a2-413f-ad8b-c5837617dbd7",
+        "step_id": null,
+        "execution_id": "9198be76-0f5c-4605-a453-7e511e9c8228",
+        "agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+        "agent_version": 1,
+        "cost_amount": null,
+        "currency": null,
+        "cost_basis": null,
+        "corrects_usage_id": null,
+        "provenance": {
+          "origin": "api",
+          "status": "succeeded",
+          "task_depth": 0,
+          "duration_ms": 1735,
+          "tool_version": 1
+        },
+        "created_by": "d2b1d05b-4c86-5a57-935f-95771eaf2d2f",
+        "created_at": "2026-11-30 08:57:22.345728+05:30"
+      },
+      {
+        "id": "5f5085e6-09da-45f0-ab83-74f7bd3a83c2",
+        "tenant_id": "0980e9ee-c80d-58a4-9e12-7d183223270c",
+        "category": "model_input_tokens",
+        "resource_id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "provider": "nvidia",
+        "quantity": "1467.000000",
+        "unit": "token",
+        "measurement": "actual",
+        "source": "task_runner",
+        "idempotency_key": "model_call:478c9d61-c4a2-413f-ad8b-c5837617dbd7:1:9bcf638a-2a52-4c3e-b2ec-fea2bd06dc47:1:input",
+        "occurred_at": "2026-11-30 08:57:24.607112+05:30",
+        "task_id": "478c9d61-c4a2-413f-ad8b-c5837617dbd7",
+        "step_id": "9bcf638a-2a52-4c3e-b2ec-fea2bd06dc47",
+        "execution_id": null,
+        "agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+        "agent_version": 1,
+        "cost_amount": null,
+        "currency": null,
+        "cost_basis": null,
+        "corrects_usage_id": null,
+        "provenance": {
+          "turn": 1,
+          "alias": "nano",
+          "origin": "api",
+          "attempt": 1,
+          "task_depth": 0,
+          "input_tokens": 1467,
+          "total_tokens": 1741,
+          "output_tokens": 274
+        },
+        "created_by": "d2b1d05b-4c86-5a57-935f-95771eaf2d2f",
+        "created_at": "2026-11-30 08:57:24.607112+05:30"
+      },
+      {
+        "id": "1ab49043-7be7-4580-a767-fbafebd9bb8f",
+        "tenant_id": "0980e9ee-c80d-58a4-9e12-7d183223270c",
+        "category": "model_output_tokens",
+        "resource_id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "provider": "nvidia",
+        "quantity": "274.000000",
+        "unit": "token",
+        "measurement": "actual",
+        "source": "task_runner",
+        "idempotency_key": "model_call:478c9d61-c4a2-413f-ad8b-c5837617dbd7:1:9bcf638a-2a52-4c3e-b2ec-fea2bd06dc47:1:output",
+        "occurred_at": "2026-11-30 08:57:24.627347+05:30",
+        "task_id": "478c9d61-c4a2-413f-ad8b-c5837617dbd7",
+        "step_id": "9bcf638a-2a52-4c3e-b2ec-fea2bd06dc47",
+        "execution_id": null,
+        "agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+        "agent_version": 1,
+        "cost_amount": null,
+        "currency": null,
+        "cost_basis": null,
+        "corrects_usage_id": null,
+        "provenance": {
+          "turn": 1,
+          "alias": "nano",
+          "origin": "api",
+          "attempt": 1,
+          "task_depth": 0,
+          "input_tokens": 1467,
+          "total_tokens": 1741,
+          "output_tokens": 274
+        },
+        "created_by": "d2b1d05b-4c86-5a57-935f-95771eaf2d2f",
+        "created_at": "2026-11-30 08:57:24.627347+05:30"
+      }
+    ],
+    "ledger": {
+      "id": "595d13ab-0473-4728-abec-afbc3d0d80f6",
+      "tenant_id": "0980e9ee-c80d-58a4-9e12-7d183223270c",
+      "event_id": "657ee68c-56a6-4fa0-8b35-3a9d850fd04e",
+      "channel_id": "626a1ef4-df5c-4715-ab3e-1e8139244b76",
+      "task_id": "478c9d61-c4a2-413f-ad8b-c5837617dbd7",
+      "agent_id": "c2e877bf-8455-46b9-b726-22dd1219c7ae",
+      "state": "created",
+      "provider_draft_id": "01a22a7e-301d-7122-b459-24c9c1ae4874",
+      "thread_id": "01a22874-4f7c-77d5-aa2c-9b4dc9ffb335",
+      "error_code": null,
+      "source": "created",
+      "created_by": "d2b1d05b-4c86-5a57-935f-95771eaf2d2f",
+      "created_at": "2026-11-30 08:57:20.695701+05:30",
+      "updated_at": "2026-11-30 08:57:22.311646+05:30"
+    },
+    "ledger_rows_for_event": 1,
+    "reservations": []
+  },
+  "guard": {
+    "installed": true,
+    "http": [
+      {
+        "kind": "http",
+        "method": "POST",
+        "path": "/identities/{inbox}/mail/drafts",
+        "status": 201,
+        "ms": 1547,
+        "sent": {
+          "to": [
+            "notyourmamalama67699@gmail.com"
+          ],
+          "subject": "Re: Project enquiry \u2014 ORCHID-4471",
+          "in_reply_to_message_id": "01a22874-4f89-701d-a99d-acb76c35f9b8",
+          "text_sha256": "9efc6b509f60ce7a0c3ecb4e465c9fdd83b12814c71ce110707408f1afe51783",
+          "text_len": 638,
+          "keys": [
+            "in_reply_to_message_id",
+            "subject",
+            "text",
+            "to"
+          ]
+        },
+        "t": 1796009242.3073378
+      }
+    ],
+    "list_states": [],
+    "thread_states": [],
+    "models": [
+      {
+        "kind": "model",
+        "n": 1,
+        "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "max_tokens": 1024,
+        "input_tokens": 1168,
+        "output_tokens": 706,
+        "stop": "tool_use",
+        "tool_uses": [
+          "agentidentity_create_draft"
+        ],
+        "ms": 5672,
+        "output_total": 706,
+        "t": 1796009240.535914
+      },
+      {
+        "kind": "model",
+        "n": 2,
+        "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "max_tokens": 1024,
+        "input_tokens": 1467,
+        "output_tokens": 274,
+        "stop": "end_turn",
+        "tool_uses": [],
+        "ms": 2203,
+        "output_total": 980,
+        "t": 1796009244.5942547
+      }
+    ],
+    "trips": [],
+    "gets": 0,
+    "posts": [
+      {
+        "kind": "http",
+        "method": "POST",
+        "path": "/identities/{inbox}/mail/drafts",
+        "status": 201,
+        "ms": 1547,
+        "sent": {
+          "to": [
+            "notyourmamalama67699@gmail.com"
+          ],
+          "subject": "Re: Project enquiry \u2014 ORCHID-4471",
+          "in_reply_to_message_id": "01a22874-4f89-701d-a99d-acb76c35f9b8",
+          "text_sha256": "9efc6b509f60ce7a0c3ecb4e465c9fdd83b12814c71ce110707408f1afe51783",
+          "text_len": 638,
+          "keys": [
+            "in_reply_to_message_id",
+            "subject",
+            "text",
+            "to"
+          ]
+        },
+        "t": 1796009242.3073378
+      }
+    ]
+  },
+  "verification_thread": {
+    "id": "01a22874-4f7c-77d5-aa2c-9b4dc9ffb335",
+    "subject": "Project enquiry \u2014 ORCHID-4471",
+    "messages": [
+      {
+        "id": "01a22a7e-301d-7122-b459-24c9c1ae4874",
+        "thread_id": "01a22874-4f7c-77d5-aa2c-9b4dc9ffb335",
+        "direction": "outbound",
+        "status": "draft",
+        "last_error": null,
+        "provider_message_id": null,
+        "from": [
+          {
+            "address": "research-agent@agent-identity.dev",
+            "name": null
+          }
+        ],
+        "to": [
+          {
+            "address": "notyourmamalama67699@gmail.com",
+            "name": null
+          }
+        ],
+        "cc": [],
+        "bcc": [],
+        "subject": "Re: Project enquiry \u2014 ORCHID-4471",
+        "text_body": "Dear,\n\nThank you for your enquiry referencing ORCHID-4471. Before preparing a project proposal, I would need the following information:\n\n- A clear description of the project\u2019s objectives and desired outcomes.\n- The scope of work, including key deliverables and any specific requirements.\n- An estimated budget or budget range.\n- The desired timeline or key milestones.\n- Any existing documentation, reference materials, or constraints.\n\nIf you can provide these details, I will be able to draft a comprehensive proposal tailored to your needs. Otherwise, I will follow up to gather the necessary information.\n\nKind regards,\nResearch Agent",
+        "html_body": null,
+        "folder": null,
+        "is_read": true,
+        "is_starred": false,
+        "created_at": "2026-11-30T03:27:22.655Z"
+      },
+      {
+        "id": "01a22874-4f89-701d-a99d-acb76c35f9b8",
+        "thread_id": "01a22874-4f7c-77d5-aa2c-9b4dc9ffb335",
+        "direction": "inbound",
+        "status": "received",
+        "last_error": null,
+        "provider_message_id": "f045d73d-c26a-408b-9869-10458f120af6",
+        "from": [
+          {
+            "address": "notyourmamalama67699@gmail.com",
+            "name": "Atul Sharma"
+          }
+        ],
+        "to": [
+          {
+            "address": "research-agent@agent-identity.dev",
+            "name": null
+          }
+        ],
+        "cc": [],
+        "bcc": [],
+        "subject": "Project enquiry \u2014 ORCHID-4471",
+        "text_body": "Hi,\n\nI'm testing Nexoro's AI email assistant.\n\nReference: ORCHID-4471.\n\nCould you explain what information you would need before preparing a\nproject proposal? Please mention the reference number in your reply.\n\nThanks.\n",
+        "html_body": "<div dir=\"ltr\"><p>Hi,</p><p>I&#39;m testing Nexoro&#39;s AI email assistant.</p><p>Reference: ORCHID-4471.</p><p>Could you explain what information you would need before preparing a project proposal? Please mention the reference number in your reply.</p><p>Thanks.</p></div>\n",
+        "folder": null,
+        "is_read": false,
+        "is_starred": false,
+        "created_at": "2026-11-29T17:57:20.907Z"
+      }
+    ],
+    "http_status": 200
+  },
+  "sent_events": {
+    "items": [],
+    "next_cursor": null,
+    "http_status": 200
+  },
+  "sent_events_observable": true,
+  "read_state": {
+    "fields": [
+      "direction",
+      "is_read",
+      "status"
+    ],
+    "points": {
+      "listing": {
+        "direction": "inbound",
+        "is_read": false,
+        "status": "received"
+      },
+      "after_sync_thread_read": {
+        "direction": "inbound",
+        "is_read": false,
+        "status": "received"
+      },
+      "after_verification_read": {
+        "direction": "inbound",
+        "is_read": false,
+        "status": "received"
+      }
+    },
+    "listing_effect_observable": true,
+    "changed": false,
+    "observable": true
+  },
+  "provider_requests": {
+    "stack_gets": 0,
+    "stack_posts": [
+      "/identities/{inbox}/mail/drafts"
+    ],
+    "inference_calls": 2,
+    "driver_reads": [
+      "thread (mark_read=false)",
+      "events?types=mail.sent"
+    ],
+    "sync_posts": 0,
+    "earlier_sync_gets": 5,
+    "assign_posts": 1
+  },
+  "checks": [
+    {
+      "name": "0 new event(s) and task(s) against the baseline",
+      "ok": false,
+      "detail": ""
+    },
+    {
+      "name": "task was created pending and unassigned",
+      "ok": true,
+      "detail": "by the planner"
+    },
+    {
+      "name": "task idempotency key is email-draft:<event>",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "task input names the event, the intended agent and the nano tier",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "task assigned to the intended Research Agent and completed",
+      "ok": true,
+      "detail": "completed attempts=1 err=None"
+    },
+    {
+      "name": "exactly one successful create_draft execution, on this task and agent",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no other tool was executed by the task",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "ledger row created by this task and stores the provider draft id",
+      "ok": true,
+      "detail": "created"
+    },
+    {
+      "name": "ledger links event, channel and agent",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "ledger thread equals the inbound thread",
+      "ok": true,
+      "detail": "01a22874-4f7c-77d5-aa2c-9b4dc9ffb335"
+    },
+    {
+      "name": "exactly one ledger row exists for this event",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "usage: input and output token rows for this task, tenant and agent",
+      "ok": true,
+      "detail": "{\"task_execution\": \"1.000000\", \"model_input_tokens\": \"1467.000000\", \"model_output_tokens\": \"274.000000\", \"tool_execution\": \"1.000000\"}"
+    },
+    {
+      "name": "usage provider/model/alias are the real NIM route",
+      "ok": true,
+      "detail": "nvidia nvidia/nemotron-3.5-lightning-30b-a3b nano"
+    },
+    {
+      "name": "guard installed and never tripped",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "provider reads by the stack stayed within 14",
+      "ok": true,
+      "detail": "0 GET"
+    },
+    {
+      "name": "only allowed requests: GET reads and exactly one POST /mail/drafts",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "inference count within 3 (2 expected) and none failed",
+      "ok": true,
+      "detail": "2 calls"
+    },
+    {
+      "name": "aggregate output tokens within the 3,000 ceiling",
+      "ok": true,
+      "detail": "980"
+    },
+    {
+      "name": "provider-reported tokens equal the usage rows and one model id throughout",
+      "ok": false,
+      "detail": "[[\"nvidia/nemotron-3.5-lightning-30b-a3b\", 1168, 706], [\"nvidia/nemotron-3.5-lightning-30b-a3b\", 1467, 274]]"
+    },
+    {
+      "name": "provider returned the draft in the inbound thread under the ledger's draft id",
+      "ok": true,
+      "detail": "01a22a7e-301d-7122-b459-24c9c1ae4874"
+    },
+    {
+      "name": "exactly one draft exists in the thread and it is unsent",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "draft recipient is exactly the stored sender",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "draft subject is non-empty and answers the inbound subject",
+      "ok": true,
+      "detail": "Re: Project enquiry \u2014 ORCHID-4471"
+    },
+    {
+      "name": "reply target as sent to the provider equals the stored message id",
+      "ok": true,
+      "detail": "01a22874-4f89-701d-a99d-acb76c35f9b8"
+    },
+    {
+      "name": "draft body read back from the provider equals the body that was sent",
+      "ok": true,
+      "detail": "638 chars; an unreadable body leaves content UNPROVEN"
+    },
+    {
+      "name": "draft body is a real reply: long enough and mentions every required fact",
+      "ok": true,
+      "detail": "97 words; required: ORCHID-4471"
+    },
+    {
+      "name": "no outbound message in the thread other than drafts (nothing was sent)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "zero send executions",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no uncertain or creating ledger row",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no other task or event changed",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "only the expected executions were added",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the stray email's task is untouched: still pending and unassigned",
+      "ok": true,
+      "detail": "pending"
+    },
+    {
+      "name": "provider reports no mail.sent event for this mailbox (unobservable if the filter is unsupported)",
+      "ok": true,
+      "detail": "http 200; 0 events; observed"
+    }
+  ],
+  "preflight": [
+    {
+      "name": "historic draft row is created and linked to its event and task",
+      "ok": true,
+      "detail": "state=created source=reconciled"
+    },
+    {
+      "name": "replayed task 908af995 is terminal",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "zero uncertain or creating ledger rows",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "no send execution has ever been recorded",
+      "ok": true,
+      "detail": "0"
+    }
+  ]
+}

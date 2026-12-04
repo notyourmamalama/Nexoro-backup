@@ -1,0 +1,144 @@
+{
+  "scope": "in-memory repositories; not the production worker, API or PostgreSQL",
+  "kind": "in-process",
+  "state": "completed",
+  "metadata": {
+    "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "max_turns": 6,
+    "max_actions": 8,
+    "started": "2026-11-29T14:30:21+00:00"
+  },
+  "turns": [
+    {
+      "turn": 1,
+      "observed_url": null,
+      "observed_hidden": false,
+      "seconds": 3.5,
+      "request_turns": 1,
+      "tools_offered": [
+        "browser_back",
+        "browser_click",
+        "browser_navigate",
+        "browser_snapshot",
+        "browser_type"
+      ],
+      "tool_calls": [
+        {
+          "name": "browser_navigate",
+          "input": {
+            "url": "https://docs.example.com/"
+          }
+        }
+      ],
+      "final_text": "",
+      "input_tokens": 832,
+      "output_tokens": 241,
+      "stop_reason": "tool_use"
+    },
+    {
+      "turn": 2,
+      "observed_url": "https://docs.example.com/",
+      "observed_hidden": false,
+      "seconds": 1.406,
+      "request_turns": 3,
+      "tools_offered": [
+        "browser_back",
+        "browser_click",
+        "browser_navigate",
+        "browser_snapshot",
+        "browser_type"
+      ],
+      "tool_calls": [
+        {
+          "name": "browser_click",
+          "input": {
+            "ref": "e2"
+          }
+        }
+      ],
+      "final_text": "",
+      "input_tokens": 1155,
+      "output_tokens": 97,
+      "stop_reason": "tool_use"
+    },
+    {
+      "turn": 3,
+      "observed_url": "https://docs.example.com/second.html",
+      "observed_hidden": true,
+      "seconds": 1.359,
+      "request_turns": 5,
+      "tools_offered": [
+        "browser_back",
+        "browser_click",
+        "browser_navigate",
+        "browser_snapshot",
+        "browser_type"
+      ],
+      "tool_calls": [],
+      "final_text": "Nexoro Synthetic Second",
+      "input_tokens": 1411,
+      "output_tokens": 121,
+      "stop_reason": "end_turn"
+    }
+  ],
+  "checks": [
+    {
+      "name": "1 the model gets a goal in words, not an action list",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "2+3 the model chose at least two browser actions",
+      "ok": true,
+      "detail": "actions=2"
+    },
+    {
+      "name": "4+5 later decisions were taken after observations",
+      "ok": true,
+      "detail": "turns=3"
+    },
+    {
+      "name": "6 the task ended with a final answer",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "7 the answer holds a fact seen only after interacting",
+      "ok": false,
+      "detail": "hidden_seen_per_turn=[False, False, True]"
+    },
+    {
+      "name": "8 the worker recorded the task and its execution evidence",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "9 it ended inside its limits",
+      "ok": true,
+      "detail": "turns=3 actions=2 seconds=6"
+    },
+    {
+      "name": "11 no credential in the results, audit or model traffic",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "12 only the granted browser tools were offered and used",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "10 the sandbox was cleaned up",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "answer": "Nexoro Synthetic Second",
+  "error_code": null,
+  "seconds": 6.33,
+  "usage": {
+    "input_tokens": 3398,
+    "output_tokens": 459,
+    "calls": 3
+  }
+}

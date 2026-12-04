@@ -1,0 +1,32 @@
+start 2026-11-29T16:59:30Z
+============================= test session starts =============================
+platform win32 -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- C:\Nexoro-worktrees\prototype\backend\.venv\Scripts\python.exe
+rootdir: C:\Nexoro-worktrees\prototype\backend
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collecting ... collected 1 item
+
+tests/live/test_stage2_live.py::test_the_stage2_session_runs_once_against_real_nvidia_on_a_disposable_postgres RESULT PASS  call 1 (nano) persisted one usage record on the right task, tenant, tier, route, alias and model task=e12f8300-fc1f-4e6d-88d3-bfbc42d1e93c route=s2-nano
+RESULT PASS  call 2 (boss) persisted one usage record on the right task, tenant, tier, route, alias and model task=84761635-992b-420d-84ec-c77a0ba3f81b route=s2-boss
+RESULT PASS  call 3 (worker) persisted one usage record on the right task, tenant, tier, route, alias and model task=73557209-9614-4bd9-afb3-f99552addb1d route=s2-worker
+RESULT PASS  exactly the planned number of paid provider calls calls=3 ceiling=4
+RESULT PASS  no call was refused by the session ceilings and no real call failed refused=0
+RESULT PASS  the nano route failed exactly twice WITHOUT a provider call (attempt 1 retried, attempt 2 escalated) injected=2
+RESULT PASS  the escalation was recorded by the real policy as a failure-triggered child for the worker tier {"depth": 1, "reason": "provider failure: provider_unavailable", "status": "escalated", "to_tier": "worker", "trigger": "failure", "from_tier": "nano", "failure_code": "provider_unavailable", "child_t
+RESULT PASS  every reservation was committed with the actual tokens reservations=5 tokens=1138
+RESULT PASS  total reported tokens stayed within the cap tokens=1138 cap=4000
+RESULT PASS  every per-call output stayed within the cap 
+RESULT PASS  the API reports the same totals as PostgreSQL 
+RESULT PASS  the API record ids are the PostgreSQL record ids 
+RESULT PASS  another tenant sees none of it, and cannot read this tenant 
+STAGE2 EVIDENCE: C:\Nexoro-worktrees\prototype\docs\evidence\stage2-live-2026-11-29.md C:\Nexoro-worktrees\prototype\docs\evidence\stage2-live-2026-11-29.json
+PASSED
+
+============================== warnings summary ===============================
+.venv\Lib\site-packages\fastapi\testclient.py:1
+  C:\Nexoro-worktrees\prototype\backend\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 1 passed, 1 warning in 39.85s ========================
+end 2026-11-29T17:00:14Z

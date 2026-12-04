@@ -1,0 +1,18 @@
+﻿============================= test session starts =============================
+platform win32 -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- C:\Nexoro-worktrees\prototype\backend\.venv\Scripts\python.exe
+rootdir: C:\Nexoro-worktrees\prototype\backend
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collecting ... collected 2 items / 1 deselected / 1 selected
+
+tests/live/test_browser_agent_live.py::test_a_real_nim_model_drives_one_e2b_sandbox SKIPPED
+
+============================== warnings summary ===============================
+.venv\Lib\site-packages\fastapi\testclient.py:1
+  C:\Nexoro-worktrees\prototype\backend\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+SKIPPED [1] tests\live\test_browser_agent_live.py:452: live gate closed: live_api_key_missing
+================= 1 skipped, 1 deselected, 1 warning in 5.08s =================

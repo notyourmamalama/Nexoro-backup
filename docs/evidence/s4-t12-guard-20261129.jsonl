@@ -1,0 +1,14 @@
+{"kind": "installed", "max_gets": 14, "max_calls": 3, "output_ceiling": 3000, "t": 1795975155.2255967}
+{"kind": "http", "method": "GET", "path": "/identities/{inbox}/mail/messages", "status": 200, "ms": 2671, "t": 1795975188.3190072}
+{"kind": "list_state", "messages": [{"id": "01a22874-4f89-701d-a99d-acb76c35f9b8", "direction": "inbound", "status": "received", "is_read": false}, {"id": "01a22870-9733-7084-839f-9883fbb36303", "direction": "inbound", "status": "received", "is_read": false}, {"id": "01a225f6-e3a9-7b06-8a00-22f571a88ddc", "direction": "outbound", "status": "draft", "is_read": true}, {"id": "01a22539-202d-7a2c-86a2-4eced62e8ec1", "direction": "inbound", "status": "received", "is_read": false}], "t": 1795975188.3190072}
+{"kind": "http", "method": "GET", "path": "/events", "status": 200, "ms": 5640, "t": 1795975193.9626682}
+{"kind": "http", "method": "GET", "path": "/identities/{inbox}/mail/threads/01a22874-4f7c-77d5-aa2c-9b4dc9ffb335", "status": 200, "ms": 922, "t": 1795975194.8974466}
+{"kind": "thread_state", "messages": [{"id": "01a22874-4f89-701d-a99d-acb76c35f9b8", "direction": "inbound", "status": "received", "is_read": false}], "t": 1795975194.8985643}
+{"kind": "http", "method": "GET", "path": "/identities/{inbox}/mail/threads/01a22870-972b-720b-a77d-76dbc83ead5e", "status": 200, "ms": 1750, "t": 1795975196.6547434}
+{"kind": "thread_state", "messages": [{"id": "01a22870-9733-7084-839f-9883fbb36303", "direction": "inbound", "status": "received", "is_read": false}], "t": 1795975196.6547434}
+{"kind": "http", "method": "GET", "path": "/identities/{inbox}/mail/threads/01a22539-2025-706d-a971-2d647f97d9ed", "status": 200, "ms": 1014, "t": 1795975197.668987}
+{"kind": "thread_state", "messages": [{"id": "01a22539-202d-7a2c-86a2-4eced62e8ec1", "direction": "inbound", "status": "received", "is_read": false}, {"id": "01a225f6-e3a9-7b06-8a00-22f571a88ddc", "direction": "outbound", "status": "draft", "is_read": true}], "t": 1795975197.668987}
+{"kind": "installed", "max_gets": 14, "max_calls": 3, "output_ceiling": 3000, "t": 1796006596.652025}
+{"kind": "trip", "why": "provider_error: provider_unavailable", "t": 1796006763.083153}
+{"kind": "model", "n": 1, "error": "provider_unavailable", "t": 1796006763.0841532}
+{"kind": "trip", "why": "refused_after_trip: inference", "t": 1796006793.8858447}

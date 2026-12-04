@@ -1,0 +1,136 @@
+{
+  "scope": "in-memory repositories; not the production worker or API",
+  "run_id": "38c8aad21022",
+  "state": "completed",
+  "metadata": {
+    "target_host": "nexoro-synthetic-test.vercel.app",
+    "template": "nexoro-browser",
+    "wall_seconds": 60,
+    "provider_backstop_seconds": 120,
+    "ledger_attempts_before": 9,
+    "max_sandboxes": 1,
+    "retries": 0,
+    "started": "2026-11-29T13:47:14+00:00",
+    "task_id": "4aa33e12-e47a-44a8-9575-4ac8fa777058"
+  },
+  "events": [
+    {
+      "ts": "2026-11-29T13:47:14.496+00:00",
+      "event": "started",
+      "detail": "preconditions passed; nothing provisioned yet"
+    },
+    {
+      "ts": "2026-11-29T13:47:14.499+00:00",
+      "event": "task_created",
+      "detail": "4aa33e12-e47a-44a8-9575-4ac8fa777058"
+    },
+    {
+      "ts": "2026-11-29T13:47:14.515+00:00",
+      "event": "provision_requested",
+      "detail": "the next step may create a sandbox"
+    },
+    {
+      "ts": "2026-11-29T13:47:14.530+00:00",
+      "event": "ledger_acquired",
+      "detail": "attempts=10"
+    },
+    {
+      "ts": "2026-11-29T13:47:43.032+00:00",
+      "event": "sandbox_created",
+      "detail": "iy5v9w9np62l5ordbd2tx"
+    },
+    {
+      "ts": "2026-11-29T13:47:45.451+00:00",
+      "event": "destroy_requested",
+      "detail": "iy5v9w9np62l5ordbd2tx"
+    },
+    {
+      "ts": "2026-11-29T13:47:45.755+00:00",
+      "event": "destroy_returned",
+      "detail": "iy5v9w9np62l5ordbd2tx"
+    },
+    {
+      "ts": "2026-11-29T13:47:45.773+00:00",
+      "event": "task_finished",
+      "detail": "completed/2"
+    },
+    {
+      "ts": "2026-11-29T13:47:46.087+00:00",
+      "event": "cleanup_finished",
+      "detail": "confirmed_none_running"
+    },
+    {
+      "ts": "2026-11-29T13:47:46.087+00:00",
+      "event": "finished",
+      "detail": "completed"
+    }
+  ],
+  "checks": [
+    {
+      "name": "the task completed both steps",
+      "ok": true,
+      "detail": "completed/2"
+    },
+    {
+      "name": "navigate returned a structured page on the allowed host",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "snapshot returned the same page",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the snapshot text carries the synthetic page's own marker, not just a successful navigation",
+      "ok": true,
+      "detail": "chars=446"
+    },
+    {
+      "name": "both results carry the egress policy digest",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "one execution row: e2b, microvm, cleanup done, two tool calls",
+      "ok": true,
+      "detail": "rows=1"
+    },
+    {
+      "name": "the tool audit shows exactly navigate then snapshot, both succeeded",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no key, master key or environment key appears in results, audit or model input",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "one provision: the ledger counted exactly one attempt",
+      "ok": true,
+      "detail": "delta=1"
+    },
+    {
+      "name": "the single-sandbox lock was given back",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no sandbox of this task is running at the provider",
+      "ok": true,
+      "detail": "confirmed_none_running"
+    },
+    {
+      "name": "the backend holds no live environment",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "cleanup": {
+    "status": "confirmed_none_running",
+    "reason": "",
+    "killed": 0,
+    "listings": 1
+  }
+}

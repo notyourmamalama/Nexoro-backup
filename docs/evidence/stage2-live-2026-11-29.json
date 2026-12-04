@@ -1,0 +1,860 @@
+{
+  "kind": "stage2-live",
+  "started": "2026-11-29T17:00:12.695+00:00",
+  "model_id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "configuration": {
+    "tiers": {
+      "nano": {
+        "alias": "nano",
+        "route_provider": "s2-nano",
+        "model_id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "route_output_cap": 512
+      },
+      "worker": {
+        "alias": "worker",
+        "route_provider": "s2-worker",
+        "model_id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "route_output_cap": 512
+      },
+      "boss": {
+        "alias": "boss",
+        "route_provider": "s2-boss",
+        "model_id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "route_output_cap": 512
+      }
+    },
+    "escalation_policy": {
+      "escalating_tiers": [
+        "nano"
+      ],
+      "failure_codes": [
+        "rate_limited",
+        "provider_unavailable"
+      ],
+      "failure_after_attempts": 2,
+      "target_worker_agent": "2a21deb0-87ba-4ae6-b431-b701255f16b7",
+      "note": "policy defaults; only the worker target is configured"
+    },
+    "limits": {
+      "planned_calls": 3,
+      "max_calls": 4,
+      "max_output_tokens": 512,
+      "token_cap": 4000,
+      "tenant_token_budget": 4000
+    },
+    "agents": {
+      "nano": "8d5dfa84-2c4b-4fd3-ab09-d218ab30f0c6",
+      "worker": "2a21deb0-87ba-4ae6-b431-b701255f16b7",
+      "boss": "3ea9749c-d9d3-4138-b194-cb1ba2df16a2"
+    },
+    "tenant": "d833e543-8698-4333-b8ff-2ca6dad43800"
+  },
+  "sequence_notes": [
+    "call 1 task status: completed",
+    "call 2 task status: completed",
+    "call 3 parent after attempt 1: retrying",
+    "call 3 parent after attempt 2: completed"
+  ],
+  "calls": [
+    {
+      "seq": 1,
+      "at": "2026-11-29T17:00:01.774+00:00",
+      "route": "s2-nano",
+      "model_id_sent": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "max_tokens": 512,
+      "turns_in_request": 1,
+      "tools_offered": [
+        "request_escalation"
+      ],
+      "prompt": "Reply with exactly one word: READY. Do not use any tool.",
+      "seconds": 2.172,
+      "input_tokens": 438,
+      "output_tokens": 61,
+      "stop_reason": "end_turn",
+      "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "response_text": "READY",
+      "tool_uses": []
+    },
+    {
+      "seq": 2,
+      "at": "2026-11-29T17:00:04.453+00:00",
+      "route": "s2-boss",
+      "model_id_sent": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "max_tokens": 512,
+      "turns_in_request": 1,
+      "tools_offered": [],
+      "prompt": "Reply with exactly one word: READY. Do not use any tool.",
+      "seconds": 2.156,
+      "input_tokens": 94,
+      "output_tokens": 200,
+      "stop_reason": "end_turn",
+      "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "response_text": "READY",
+      "tool_uses": []
+    },
+    {
+      "seq": 3,
+      "at": "2026-11-29T17:00:07.958+00:00",
+      "route": "s2-worker",
+      "model_id_sent": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "max_tokens": 512,
+      "turns_in_request": 1,
+      "tools_offered": [],
+      "prompt": "Reply with exactly one word: READY. Do not use any tool.",
+      "seconds": 2.593,
+      "input_tokens": 117,
+      "output_tokens": 228,
+      "stop_reason": "end_turn",
+      "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "response_text": "READY",
+      "tool_uses": []
+    }
+  ],
+  "injected_failures": [
+    {
+      "at": "2026-11-29T17:00:07.216+00:00",
+      "route": "s2-nano",
+      "code": "provider_unavailable",
+      "retryable": true
+    },
+    {
+      "at": "2026-11-29T17:00:07.675+00:00",
+      "route": "s2-nano",
+      "code": "provider_unavailable",
+      "retryable": true
+    }
+  ],
+  "refused_by_ceilings": [],
+  "total_tokens_reported": 1138,
+  "tasks": {
+    "1-nano": "e12f8300-fc1f-4e6d-88d3-bfbc42d1e93c",
+    "2-boss": "84761635-992b-420d-84ec-c77a0ba3f81b",
+    "3-nano-escalation": "ba752762-8eaa-49e3-bc0e-bca0cd836d24",
+    "3b-worker-child": "73557209-9614-4bd9-afb3-f99552addb1d"
+  },
+  "persisted": {
+    "usage_records": [
+      {
+        "id": "9e15d488-70b7-4568-b456-fff61d77620f",
+        "task_id": "e12f8300-fc1f-4e6d-88d3-bfbc42d1e93c",
+        "tenant_id": "d833e543-8698-4333-b8ff-2ca6dad43800",
+        "category": "model_input_tokens",
+        "provider": "s2-nano",
+        "model_id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "quantity": 438,
+        "unit": "token",
+        "agent_id": "8d5dfa84-2c4b-4fd3-ab09-d218ab30f0c6",
+        "agent_version": 1,
+        "agent_tier": "nano",
+        "provenance": {
+          "turn": 0,
+          "alias": "nano",
+          "origin": "api",
+          "attempt": 1,
+          "task_depth": 0,
+          "input_tokens": 438,
+          "total_tokens": 499,
+          "output_tokens": 61
+        },
+        "created_at": "2026-11-29 22:30:03.959537+05:30"
+      },
+      {
+        "id": "28d66fdf-8dbb-43eb-be2c-3d0d94f6a63d",
+        "task_id": "e12f8300-fc1f-4e6d-88d3-bfbc42d1e93c",
+        "tenant_id": "d833e543-8698-4333-b8ff-2ca6dad43800",
+        "category": "model_output_tokens",
+        "provider": "s2-nano",
+        "model_id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "quantity": 61,
+        "unit": "token",
+        "agent_id": "8d5dfa84-2c4b-4fd3-ab09-d218ab30f0c6",
+        "agent_version": 1,
+        "agent_tier": "nano",
+        "provenance": {
+          "turn": 0,
+          "alias": "nano",
+          "origin": "api",
+          "attempt": 1,
+          "task_depth": 0,
+          "input_tokens": 438,
+          "total_tokens": 499,
+          "output_tokens": 61
+        },
+        "created_at": "2026-11-29 22:30:03.971456+05:30"
+      },
+      {
+        "id": "677b809b-89ac-42f5-90e0-6bd728e31b43",
+        "task_id": "84761635-992b-420d-84ec-c77a0ba3f81b",
+        "tenant_id": "d833e543-8698-4333-b8ff-2ca6dad43800",
+        "category": "model_input_tokens",
+        "provider": "s2-boss",
+        "model_id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "quantity": 94,
+        "unit": "token",
+        "agent_id": "3ea9749c-d9d3-4138-b194-cb1ba2df16a2",
+        "agent_version": 1,
+        "agent_tier": "boss",
+        "provenance": {
+          "turn": 0,
+          "alias": "boss",
+          "origin": "api",
+          "attempt": 1,
+          "task_depth": 0,
+          "input_tokens": 94,
+          "total_tokens": 294,
+          "output_tokens": 200
+        },
+        "created_at": "2026-11-29 22:30:06.620387+05:30"
+      },
+      {
+        "id": "ffbf6f47-56f2-49dc-acb7-25e8edf54979",
+        "task_id": "84761635-992b-420d-84ec-c77a0ba3f81b",
+        "tenant_id": "d833e543-8698-4333-b8ff-2ca6dad43800",
+        "category": "model_output_tokens",
+        "provider": "s2-boss",
+        "model_id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "quantity": 200,
+        "unit": "token",
+        "agent_id": "3ea9749c-d9d3-4138-b194-cb1ba2df16a2",
+        "agent_version": 1,
+        "agent_tier": "boss",
+        "provenance": {
+          "turn": 0,
+          "alias": "boss",
+          "origin": "api",
+          "attempt": 1,
+          "task_depth": 0,
+          "input_tokens": 94,
+          "total_tokens": 294,
+          "output_tokens": 200
+        },
+        "created_at": "2026-11-29 22:30:06.634165+05:30"
+      },
+      {
+        "id": "3cdafe27-e38d-4c62-af7e-b5c38ca61ba9",
+        "task_id": "73557209-9614-4bd9-afb3-f99552addb1d",
+        "tenant_id": "d833e543-8698-4333-b8ff-2ca6dad43800",
+        "category": "model_input_tokens",
+        "provider": "s2-worker",
+        "model_id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "quantity": 117,
+        "unit": "token",
+        "agent_id": "2a21deb0-87ba-4ae6-b431-b701255f16b7",
+        "agent_version": 1,
+        "agent_tier": "worker",
+        "provenance": {
+          "turn": 0,
+          "alias": "worker",
+          "origin": "delegation",
+          "attempt": 1,
+          "task_depth": 1,
+          "input_tokens": 117,
+          "total_tokens": 345,
+          "output_tokens": 228,
+          "parent_task_id": "ba752762-8eaa-49e3-bc0e-bca0cd836d24",
+          "delegated_by_agent_id": "8d5dfa84-2c4b-4fd3-ab09-d218ab30f0c6"
+        },
+        "created_at": "2026-11-29 22:30:10.565284+05:30"
+      },
+      {
+        "id": "9073aae2-3922-4ad7-bb23-4fb52ca6caf4",
+        "task_id": "73557209-9614-4bd9-afb3-f99552addb1d",
+        "tenant_id": "d833e543-8698-4333-b8ff-2ca6dad43800",
+        "category": "model_output_tokens",
+        "provider": "s2-worker",
+        "model_id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "quantity": 228,
+        "unit": "token",
+        "agent_id": "2a21deb0-87ba-4ae6-b431-b701255f16b7",
+        "agent_version": 1,
+        "agent_tier": "worker",
+        "provenance": {
+          "turn": 0,
+          "alias": "worker",
+          "origin": "delegation",
+          "attempt": 1,
+          "task_depth": 1,
+          "input_tokens": 117,
+          "total_tokens": 345,
+          "output_tokens": 228,
+          "parent_task_id": "ba752762-8eaa-49e3-bc0e-bca0cd836d24",
+          "delegated_by_agent_id": "8d5dfa84-2c4b-4fd3-ab09-d218ab30f0c6"
+        },
+        "created_at": "2026-11-29 22:30:10.576360+05:30"
+      }
+    ],
+    "reservations": [
+      {
+        "task_id": "e12f8300-fc1f-4e6d-88d3-bfbc42d1e93c",
+        "attempt": 1,
+        "turn": 0,
+        "status": "committed",
+        "tokens": 750,
+        "actual_tokens": 499,
+        "platform": false,
+        "created_at": "2026-11-29 22:30:01.756757+05:30",
+        "settled_at": "2026-11-29 22:30:03.978484+05:30",
+        "release_reason": null
+      },
+      {
+        "task_id": "84761635-992b-420d-84ec-c77a0ba3f81b",
+        "attempt": 1,
+        "turn": 0,
+        "status": "committed",
+        "tokens": 626,
+        "actual_tokens": 294,
+        "platform": false,
+        "created_at": "2026-11-29 22:30:04.433770+05:30",
+        "settled_at": "2026-11-29 22:30:06.643206+05:30",
+        "release_reason": null
+      },
+      {
+        "task_id": "ba752762-8eaa-49e3-bc0e-bca0cd836d24",
+        "attempt": 1,
+        "turn": 0,
+        "status": "released",
+        "tokens": 753,
+        "actual_tokens": null,
+        "platform": false,
+        "created_at": "2026-11-29 22:30:07.195393+05:30",
+        "settled_at": "2026-11-29 22:30:07.217571+05:30",
+        "release_reason": "released"
+      },
+      {
+        "task_id": "ba752762-8eaa-49e3-bc0e-bca0cd836d24",
+        "attempt": 2,
+        "turn": 0,
+        "status": "released",
+        "tokens": 753,
+        "actual_tokens": null,
+        "platform": false,
+        "created_at": "2026-11-29 22:30:07.667334+05:30",
+        "settled_at": "2026-11-29 22:30:07.685183+05:30",
+        "release_reason": "released"
+      },
+      {
+        "task_id": "73557209-9614-4bd9-afb3-f99552addb1d",
+        "attempt": 1,
+        "turn": 0,
+        "status": "committed",
+        "tokens": 1165,
+        "actual_tokens": 345,
+        "platform": false,
+        "created_at": "2026-11-29 22:30:07.953842+05:30",
+        "settled_at": "2026-11-29 22:30:10.584062+05:30",
+        "release_reason": null
+      }
+    ],
+    "tasks": [
+      {
+        "id": "e12f8300-fc1f-4e6d-88d3-bfbc42d1e93c",
+        "parent_task_id": null,
+        "agent_id": "8d5dfa84-2c4b-4fd3-ab09-d218ab30f0c6",
+        "agent_version": 1,
+        "status": "completed",
+        "attempts": 1,
+        "max_attempts": 2,
+        "depth": 0,
+        "origin": "api",
+        "error_code": null
+      },
+      {
+        "id": "84761635-992b-420d-84ec-c77a0ba3f81b",
+        "parent_task_id": null,
+        "agent_id": "3ea9749c-d9d3-4138-b194-cb1ba2df16a2",
+        "agent_version": 1,
+        "status": "completed",
+        "attempts": 1,
+        "max_attempts": 2,
+        "depth": 0,
+        "origin": "api",
+        "error_code": null
+      },
+      {
+        "id": "ba752762-8eaa-49e3-bc0e-bca0cd836d24",
+        "parent_task_id": null,
+        "agent_id": "8d5dfa84-2c4b-4fd3-ab09-d218ab30f0c6",
+        "agent_version": 1,
+        "status": "completed",
+        "attempts": 2,
+        "max_attempts": 2,
+        "depth": 0,
+        "origin": "api",
+        "error_code": null
+      },
+      {
+        "id": "73557209-9614-4bd9-afb3-f99552addb1d",
+        "parent_task_id": "ba752762-8eaa-49e3-bc0e-bca0cd836d24",
+        "agent_id": "2a21deb0-87ba-4ae6-b431-b701255f16b7",
+        "agent_version": 1,
+        "status": "completed",
+        "attempts": 1,
+        "max_attempts": 2,
+        "depth": 1,
+        "origin": "delegation",
+        "error_code": null
+      }
+    ],
+    "budget": [
+      [
+        "tenant",
+        4000
+      ]
+    ]
+  },
+  "before": {
+    "reservations": [],
+    "budget": [
+      [
+        "tenant",
+        4000
+      ]
+    ]
+  },
+  "escalation_record": {
+    "depth": 1,
+    "reason": "provider failure: provider_unavailable",
+    "status": "escalated",
+    "to_tier": "worker",
+    "trigger": "failure",
+    "from_tier": "nano",
+    "failure_code": "provider_unavailable",
+    "child_task_id": "73557209-9614-4bd9-afb3-f99552addb1d",
+    "target_agent_id": "2a21deb0-87ba-4ae6-b431-b701255f16b7"
+  },
+  "api": {
+    "summary_model_input_tokens": [
+      {
+        "category": "model_input_tokens",
+        "unit": "token",
+        "group": {},
+        "records": 3,
+        "quantity": "649.000000",
+        "unpriced_records": 3,
+        "costs": []
+      }
+    ],
+    "summary_model_output_tokens": [
+      {
+        "category": "model_output_tokens",
+        "unit": "token",
+        "group": {},
+        "records": 3,
+        "quantity": "489.000000",
+        "unpriced_records": 3,
+        "costs": []
+      }
+    ],
+    "records": [
+      {
+        "id": "9073aae2-3922-4ad7-bb23-4fb52ca6caf4",
+        "category": "model_output_tokens",
+        "resource_id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "provider": "s2-worker",
+        "quantity": "228.000000",
+        "unit": "token",
+        "measurement": "actual",
+        "source": "task_runner",
+        "occurred_at": "2026-11-29T22:30:10.576360+05:30",
+        "task_id": "73557209-9614-4bd9-afb3-f99552addb1d",
+        "step_id": "66dab463-f212-4a36-bd38-983a1f1a5c1b",
+        "execution_id": null,
+        "agent_id": "2a21deb0-87ba-4ae6-b431-b701255f16b7",
+        "agent_version": 1,
+        "cost_amount": null,
+        "currency": null,
+        "cost_basis": null,
+        "corrects_usage_id": null,
+        "provenance": {
+          "turn": 0,
+          "alias": "worker",
+          "origin": "delegation",
+          "attempt": 1,
+          "task_depth": 1,
+          "input_tokens": 117,
+          "total_tokens": 345,
+          "output_tokens": 228,
+          "parent_task_id": "ba752762-8eaa-49e3-bc0e-bca0cd836d24",
+          "delegated_by_agent_id": "8d5dfa84-2c4b-4fd3-ab09-d218ab30f0c6"
+        },
+        "created_at": "2026-11-29T22:30:10.576360+05:30"
+      },
+      {
+        "id": "3cdafe27-e38d-4c62-af7e-b5c38ca61ba9",
+        "category": "model_input_tokens",
+        "resource_id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "provider": "s2-worker",
+        "quantity": "117.000000",
+        "unit": "token",
+        "measurement": "actual",
+        "source": "task_runner",
+        "occurred_at": "2026-11-29T22:30:10.565284+05:30",
+        "task_id": "73557209-9614-4bd9-afb3-f99552addb1d",
+        "step_id": "66dab463-f212-4a36-bd38-983a1f1a5c1b",
+        "execution_id": null,
+        "agent_id": "2a21deb0-87ba-4ae6-b431-b701255f16b7",
+        "agent_version": 1,
+        "cost_amount": null,
+        "currency": null,
+        "cost_basis": null,
+        "corrects_usage_id": null,
+        "provenance": {
+          "turn": 0,
+          "alias": "worker",
+          "origin": "delegation",
+          "attempt": 1,
+          "task_depth": 1,
+          "input_tokens": 117,
+          "total_tokens": 345,
+          "output_tokens": 228,
+          "parent_task_id": "ba752762-8eaa-49e3-bc0e-bca0cd836d24",
+          "delegated_by_agent_id": "8d5dfa84-2c4b-4fd3-ab09-d218ab30f0c6"
+        },
+        "created_at": "2026-11-29T22:30:10.565284+05:30"
+      },
+      {
+        "id": "459210d5-fe56-4511-9685-9dc624ed5198",
+        "category": "task_execution",
+        "resource_id": null,
+        "provider": null,
+        "quantity": "1.000000",
+        "unit": "attempt",
+        "measurement": "actual",
+        "source": "task_runner",
+        "occurred_at": "2026-11-29T22:30:07.847082+05:30",
+        "task_id": "73557209-9614-4bd9-afb3-f99552addb1d",
+        "step_id": null,
+        "execution_id": null,
+        "agent_id": "2a21deb0-87ba-4ae6-b431-b701255f16b7",
+        "agent_version": 1,
+        "cost_amount": null,
+        "currency": null,
+        "cost_basis": null,
+        "corrects_usage_id": null,
+        "provenance": {
+          "origin": "delegation",
+          "attempt": 1,
+          "isolation": "logical",
+          "sandbox_id": "99243605-6fa2-4f4d-bcc7-708435d48fde",
+          "task_depth": 1,
+          "parent_task_id": "ba752762-8eaa-49e3-bc0e-bca0cd836d24",
+          "delegated_by_agent_id": "8d5dfa84-2c4b-4fd3-ab09-d218ab30f0c6"
+        },
+        "created_at": "2026-11-29T22:30:07.847082+05:30"
+      },
+      {
+        "id": "a4a5a83b-365f-4029-a38c-724145f761db",
+        "category": "task_execution",
+        "resource_id": null,
+        "provider": null,
+        "quantity": "1.000000",
+        "unit": "attempt",
+        "measurement": "actual",
+        "source": "task_runner",
+        "occurred_at": "2026-11-29T22:30:07.551652+05:30",
+        "task_id": "ba752762-8eaa-49e3-bc0e-bca0cd836d24",
+        "step_id": null,
+        "execution_id": null,
+        "agent_id": "8d5dfa84-2c4b-4fd3-ab09-d218ab30f0c6",
+        "agent_version": 1,
+        "cost_amount": null,
+        "currency": null,
+        "cost_basis": null,
+        "corrects_usage_id": null,
+        "provenance": {
+          "origin": "api",
+          "attempt": 2,
+          "isolation": "logical",
+          "sandbox_id": "15330bfc-57cf-43d2-a708-f2027d5b7fe3",
+          "task_depth": 0
+        },
+        "created_at": "2026-11-29T22:30:07.551652+05:30"
+      },
+      {
+        "id": "6f8c1a2f-6a6d-4e2a-b260-0847f0e50adc",
+        "category": "task_execution",
+        "resource_id": null,
+        "provider": null,
+        "quantity": "1.000000",
+        "unit": "attempt",
+        "measurement": "actual",
+        "source": "task_runner",
+        "occurred_at": "2026-11-29T22:30:07.099175+05:30",
+        "task_id": "ba752762-8eaa-49e3-bc0e-bca0cd836d24",
+        "step_id": null,
+        "execution_id": null,
+        "agent_id": "8d5dfa84-2c4b-4fd3-ab09-d218ab30f0c6",
+        "agent_version": 1,
+        "cost_amount": null,
+        "currency": null,
+        "cost_basis": null,
+        "corrects_usage_id": null,
+        "provenance": {
+          "origin": "api",
+          "attempt": 1,
+          "isolation": "logical",
+          "sandbox_id": "d8820f4b-19be-4eba-982e-02d0763c56be",
+          "task_depth": 0
+        },
+        "created_at": "2026-11-29T22:30:07.099175+05:30"
+      },
+      {
+        "id": "ffbf6f47-56f2-49dc-acb7-25e8edf54979",
+        "category": "model_output_tokens",
+        "resource_id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "provider": "s2-boss",
+        "quantity": "200.000000",
+        "unit": "token",
+        "measurement": "actual",
+        "source": "task_runner",
+        "occurred_at": "2026-11-29T22:30:06.634165+05:30",
+        "task_id": "84761635-992b-420d-84ec-c77a0ba3f81b",
+        "step_id": "934f1544-53dd-4423-8d7d-cd6a7a415cdb",
+        "execution_id": null,
+        "agent_id": "3ea9749c-d9d3-4138-b194-cb1ba2df16a2",
+        "agent_version": 1,
+        "cost_amount": null,
+        "currency": null,
+        "cost_basis": null,
+        "corrects_usage_id": null,
+        "provenance": {
+          "turn": 0,
+          "alias": "boss",
+          "origin": "api",
+          "attempt": 1,
+          "task_depth": 0,
+          "input_tokens": 94,
+          "total_tokens": 294,
+          "output_tokens": 200
+        },
+        "created_at": "2026-11-29T22:30:06.634165+05:30"
+      },
+      {
+        "id": "677b809b-89ac-42f5-90e0-6bd728e31b43",
+        "category": "model_input_tokens",
+        "resource_id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "provider": "s2-boss",
+        "quantity": "94.000000",
+        "unit": "token",
+        "measurement": "actual",
+        "source": "task_runner",
+        "occurred_at": "2026-11-29T22:30:06.620387+05:30",
+        "task_id": "84761635-992b-420d-84ec-c77a0ba3f81b",
+        "step_id": "934f1544-53dd-4423-8d7d-cd6a7a415cdb",
+        "execution_id": null,
+        "agent_id": "3ea9749c-d9d3-4138-b194-cb1ba2df16a2",
+        "agent_version": 1,
+        "cost_amount": null,
+        "currency": null,
+        "cost_basis": null,
+        "corrects_usage_id": null,
+        "provenance": {
+          "turn": 0,
+          "alias": "boss",
+          "origin": "api",
+          "attempt": 1,
+          "task_depth": 0,
+          "input_tokens": 94,
+          "total_tokens": 294,
+          "output_tokens": 200
+        },
+        "created_at": "2026-11-29T22:30:06.620387+05:30"
+      },
+      {
+        "id": "375adb0e-5dc3-4354-9f61-ea0cfc654de7",
+        "category": "task_execution",
+        "resource_id": null,
+        "provider": null,
+        "quantity": "1.000000",
+        "unit": "attempt",
+        "measurement": "actual",
+        "source": "task_runner",
+        "occurred_at": "2026-11-29T22:30:04.329240+05:30",
+        "task_id": "84761635-992b-420d-84ec-c77a0ba3f81b",
+        "step_id": null,
+        "execution_id": null,
+        "agent_id": "3ea9749c-d9d3-4138-b194-cb1ba2df16a2",
+        "agent_version": 1,
+        "cost_amount": null,
+        "currency": null,
+        "cost_basis": null,
+        "corrects_usage_id": null,
+        "provenance": {
+          "origin": "api",
+          "attempt": 1,
+          "isolation": "logical",
+          "sandbox_id": "10963237-21f8-4df7-9464-7ba1d3d2455a",
+          "task_depth": 0
+        },
+        "created_at": "2026-11-29T22:30:04.329240+05:30"
+      },
+      {
+        "id": "28d66fdf-8dbb-43eb-be2c-3d0d94f6a63d",
+        "category": "model_output_tokens",
+        "resource_id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "provider": "s2-nano",
+        "quantity": "61.000000",
+        "unit": "token",
+        "measurement": "actual",
+        "source": "task_runner",
+        "occurred_at": "2026-11-29T22:30:03.971456+05:30",
+        "task_id": "e12f8300-fc1f-4e6d-88d3-bfbc42d1e93c",
+        "step_id": "f29e9e32-050c-416f-bc02-e0c5eefff5c2",
+        "execution_id": null,
+        "agent_id": "8d5dfa84-2c4b-4fd3-ab09-d218ab30f0c6",
+        "agent_version": 1,
+        "cost_amount": null,
+        "currency": null,
+        "cost_basis": null,
+        "corrects_usage_id": null,
+        "provenance": {
+          "turn": 0,
+          "alias": "nano",
+          "origin": "api",
+          "attempt": 1,
+          "task_depth": 0,
+          "input_tokens": 438,
+          "total_tokens": 499,
+          "output_tokens": 61
+        },
+        "created_at": "2026-11-29T22:30:03.971456+05:30"
+      },
+      {
+        "id": "9e15d488-70b7-4568-b456-fff61d77620f",
+        "category": "model_input_tokens",
+        "resource_id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "provider": "s2-nano",
+        "quantity": "438.000000",
+        "unit": "token",
+        "measurement": "actual",
+        "source": "task_runner",
+        "occurred_at": "2026-11-29T22:30:03.959537+05:30",
+        "task_id": "e12f8300-fc1f-4e6d-88d3-bfbc42d1e93c",
+        "step_id": "f29e9e32-050c-416f-bc02-e0c5eefff5c2",
+        "execution_id": null,
+        "agent_id": "8d5dfa84-2c4b-4fd3-ab09-d218ab30f0c6",
+        "agent_version": 1,
+        "cost_amount": null,
+        "currency": null,
+        "cost_basis": null,
+        "corrects_usage_id": null,
+        "provenance": {
+          "turn": 0,
+          "alias": "nano",
+          "origin": "api",
+          "attempt": 1,
+          "task_depth": 0,
+          "input_tokens": 438,
+          "total_tokens": 499,
+          "output_tokens": 61
+        },
+        "created_at": "2026-11-29T22:30:03.959537+05:30"
+      },
+      {
+        "id": "4a7f7673-2df2-4157-8e99-74556138ce0f",
+        "category": "task_execution",
+        "resource_id": null,
+        "provider": null,
+        "quantity": "1.000000",
+        "unit": "attempt",
+        "measurement": "actual",
+        "source": "task_runner",
+        "occurred_at": "2026-11-29T22:30:01.587246+05:30",
+        "task_id": "e12f8300-fc1f-4e6d-88d3-bfbc42d1e93c",
+        "step_id": null,
+        "execution_id": null,
+        "agent_id": "8d5dfa84-2c4b-4fd3-ab09-d218ab30f0c6",
+        "agent_version": 1,
+        "cost_amount": null,
+        "currency": null,
+        "cost_basis": null,
+        "corrects_usage_id": null,
+        "provenance": {
+          "origin": "api",
+          "attempt": 1,
+          "isolation": "logical",
+          "sandbox_id": "0725a98c-64e6-4095-8be4-780fc6c77724",
+          "task_depth": 0
+        },
+        "created_at": "2026-11-29T22:30:01.587246+05:30"
+      }
+    ],
+    "other_tenant_summary": [],
+    "other_tenant_records": [],
+    "other_reads_this_tenant": 404,
+    "no_token": 401
+  },
+  "checks": [
+    {
+      "name": "call 1 (nano) persisted one usage record on the right task, tenant, tier, route, alias and model",
+      "ok": true,
+      "detail": "task=e12f8300-fc1f-4e6d-88d3-bfbc42d1e93c route=s2-nano"
+    },
+    {
+      "name": "call 2 (boss) persisted one usage record on the right task, tenant, tier, route, alias and model",
+      "ok": true,
+      "detail": "task=84761635-992b-420d-84ec-c77a0ba3f81b route=s2-boss"
+    },
+    {
+      "name": "call 3 (worker) persisted one usage record on the right task, tenant, tier, route, alias and model",
+      "ok": true,
+      "detail": "task=73557209-9614-4bd9-afb3-f99552addb1d route=s2-worker"
+    },
+    {
+      "name": "exactly the planned number of paid provider calls",
+      "ok": true,
+      "detail": "calls=3 ceiling=4"
+    },
+    {
+      "name": "no call was refused by the session ceilings and no real call failed",
+      "ok": true,
+      "detail": "refused=0"
+    },
+    {
+      "name": "the nano route failed exactly twice WITHOUT a provider call (attempt 1 retried, attempt 2 escalated)",
+      "ok": true,
+      "detail": "injected=2"
+    },
+    {
+      "name": "the escalation was recorded by the real policy as a failure-triggered child for the worker tier",
+      "ok": true,
+      "detail": "{\"depth\": 1, \"reason\": \"provider failure: provider_unavailable\", \"status\": \"escalated\", \"to_tier\": \"worker\", \"trigger\": \"failure\", \"from_tier\": \"nano\", \"failure_code\": \"provider_unavailable\", \"child_t"
+    },
+    {
+      "name": "every reservation was committed with the actual tokens",
+      "ok": true,
+      "detail": "reservations=5 tokens=1138"
+    },
+    {
+      "name": "total reported tokens stayed within the cap",
+      "ok": true,
+      "detail": "tokens=1138 cap=4000"
+    },
+    {
+      "name": "every per-call output stayed within the cap",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the API reports the same totals as PostgreSQL",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the API record ids are the PostgreSQL record ids",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "another tenant sees none of it, and cannot read this tenant",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "estimated_cost": "not computed: no price book is configured and the provider's price is not established in the repository; the token cap is the enforced bound",
+  "not_proven": [
+    "different capability per tier (all three routes use the same model id)",
+    "recovery from a real NVIDIA outage (the nano failures are injected behind the real gateway and policy)",
+    "concurrent budget contention with real calls, load, 429 handling, model-initiated escalation"
+  ]
+}

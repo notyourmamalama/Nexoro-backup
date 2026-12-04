@@ -1,0 +1,49 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- C:\Nexoro-worktrees\prototype\backend\.venv\Scripts\python.exe
+rootdir: C:\Nexoro-worktrees\prototype\backend
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collecting ... collected 2 items / 1 deselected / 1 selected
+
+tests/live/test_browser_agent_live.py::test_a_real_nim_model_drives_the_in_process_browser AGENT-LOOP EVIDENCE: C:\Users\HP\AppData\Local\Temp\nexoro-agent-live-in-process-b1c923a30466.json
+RESULT PASS  1 the model gets a goal in words, not an action list 
+RESULT PASS  2+3 the model chose at least two browser actions actions=2
+RESULT PASS  4+5 later decisions were taken after observations turns=3
+RESULT PASS  6 the task ended with a final answer 
+RESULT FAIL  7 the answer holds a fact seen only after interacting hidden_seen_per_turn=[False, False, True]
+RESULT PASS  8 the worker recorded the task and its execution evidence 
+RESULT PASS  9 it ended inside its limits turns=3 actions=2 seconds=6
+RESULT PASS  11 no credential in the results, audit or model traffic 
+RESULT PASS  12 only the granted browser tools were offered and used 
+RESULT PASS  10 the sandbox was cleaned up 
+FAILED
+
+================================== FAILURES ===================================
+_____________ test_a_real_nim_model_drives_the_in_process_browser _____________
+
+    @needs_nim
+    def test_a_real_nim_model_drives_the_in_process_browser() -> None:
+        checks = run_in_process(
+            real_provider(), model_id=MODEL, out_dir=Path(REAL_TEMP)
+        )  # the real temp folder, not the offline sandbox
+>       assert [c.name for c in checks if not c.ok] == []
+E       AssertionError: assert ['7 the answe... interacting'] == []
+E         
+E         Left contains one more item: '7 the answer holds a fact seen only after interacting'
+E         
+E         Full diff: (-: missing in left side, +: extra in left side)
+E         - []
+E         + [
+E         +     '7 the answer holds a fact seen only after interacting',
+E         + ]
+
+tests\live\test_browser_agent_live.py:419: AssertionError
+============================== warnings summary ===============================
+.venv\Lib\site-packages\fastapi\testclient.py:1
+  C:\Nexoro-worktrees\prototype\backend\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED tests/live/test_browser_agent_live.py::test_a_real_nim_model_drives_the_in_process_browser
+================= 1 failed, 1 deselected, 1 warning in 23.99s =================

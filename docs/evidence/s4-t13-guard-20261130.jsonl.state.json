@@ -1,0 +1,24 @@
+{
+  "b": {
+    "event": "0f633cb5-336a-4071-9135-da99ca5fcefa",
+    "proposal_id": "9f9b9dc2-25df-5a62-90a9-bd42556db4da",
+    "send_task_id": "c32fa60f-f067-41b7-b250-4a65344f6a94",
+    "content_hash": "9708fd9cc4a8b83433344fa7c43dde50bc8fef5f434df3628c38c749b3e598d7",
+    "payload_digest": "ad083573b6cab480d1ed832feb48ff461e82d67ccb288e0e9709bae894adf6fb",
+    "recipient": "notyourmamalama67699@gmail.com",
+    "subject": "Re: S4T13-B approve test",
+    "body": "Hello,\nThanks for reaching out. I don't currently have access to the latest project update, so I can't provide an accurate summary just yet.\nCould you share the project update or point me to the relevant document? I'll then help summarise the key points.\nBest regards,\nResearch Agent",
+    "expires_at": "see approval"
+  },
+  "a": {
+    "event": "d0ab6e1c-031c-40ee-8b85-faac8934ea14",
+    "proposal_id": "8d3775fb-8370-588c-8a8e-4c3fa88dd725",
+    "send_task_id": "2753afe1-4013-4457-8f98-8490e118bcc2",
+    "content_hash": "32971bc27b112d5bd3987eca6e43e37f0657a72e536e8c29f3cba1bbe6d22be0",
+    "payload_digest": "a6372c24f8464537f2bdb9d10b89d567be990e9ed474bf4daf28b9bfd2dcdbde",
+    "recipient": "notyourmamalama67699@gmail.com",
+    "subject": "Re: S4T13-A reject test",
+    "body": "Dear notyourmamalama67699@gmail.com,\n\nThank you for your email. I am currently unable to provide specific working\u2011hour information as I do not have access to those details at the moment. A member of my team will follow up with the exact hours and any additional information you may need.\n\nBest regards,\nResearch Agent",
+    "rejected_by": "5081cb7a-cc25-534b-b136-61e4d40a8c28"
+  }
+}
