@@ -367,8 +367,8 @@ _STATEMENT_KINDS: tuple[tuple[str, str | None, str], ...] = (
     (r"ALTER POLICY ", "ALTER POLICY", ""),
     (r"CREATE POLICY ", "CREATE POLICY", ""),
     (r"DROP POLICY ", "DROP POLICY", ""),
-    (r"GRANT [A-Z ]+ ON ", "GRANT", ""),
-    (r"GRANT [A-Z ]+\(", "GRANT", "column-level GRANT"),
+    (r"GRANT [A-Z, ]+ ON ", "GRANT", ""),
+    (r"GRANT [A-Z, ]+\(", "GRANT", "column-level GRANT"),
     (r"REVOKE [A-Z ]+ ON ", "REVOKE", ""),
     (r"REVOKE [A-Z ]+\(", "REVOKE", "column-level REVOKE"),
     (r"ALTER DEFAULT PRIVILEGES ", "ALTER DEFAULT PRIVILEGES", ""),
@@ -377,6 +377,8 @@ _STATEMENT_KINDS: tuple[tuple[str, str | None, str], ...] = (
     (r"CREATE (UNIQUE )?INDEX ", "CREATE INDEX", ""),
     (r"DROP FUNCTION ", "DROP FUNCTION", ""),
     (r"DROP INDEX ", "DROP INDEX", "fires ddl_command_start/end and sql_drop (PG17 matrix)"),
+    (r"CREATE TRIGGER ", "CREATE TRIGGER", ""),
+    (r"DROP TRIGGER ", "DROP TRIGGER", "fires ddl_command_start/end and sql_drop"),
     (r"DROP OWNED BY ", "DROP OWNED", ""),
 )
 
@@ -707,14 +709,15 @@ def test_no_approval_is_ok_while_approvals_are_empty() -> None:
             {"tags": None},
             "fires for ALTER DEFAULT PRIVILEGES, ALTER POLICY, ALTER TABLE, CREATE FUNCTION, "
             "CREATE INDEX, CREATE POLICY, "
-            "CREATE SCHEMA, CREATE TABLE, DROP FUNCTION, DROP INDEX, DROP OWNED, DROP POLICY, "
-            "DROP TABLE, GRANT, REVOKE",
+            "CREATE SCHEMA, CREATE TABLE, CREATE TRIGGER, DROP FUNCTION, DROP INDEX, DROP OWNED, "
+            "DROP POLICY, DROP TABLE, DROP TRIGGER, GRANT, REVOKE",
         ),
         ({"tags": ["GRANT", "CREATE TABLE"]}, "fires for CREATE TABLE, GRANT"),
         ({"event": "ddl_command_start", "tags": ["DROP OWNED"]}, "fires for DROP OWNED"),
         (
             {"event": "sql_drop", "tags": None},
-            "fires for DROP FUNCTION, DROP INDEX, DROP OWNED, DROP POLICY, DROP TABLE",
+            "fires for DROP FUNCTION, DROP INDEX, DROP OWNED, DROP POLICY, DROP TABLE, "
+            "DROP TRIGGER",
         ),
         ({"event": "sql_drop", "tags": ["GRANT"]}, "fires for none of them"),
         ({"tags": None, "enabled": "D"}, "(currently disabled)"),

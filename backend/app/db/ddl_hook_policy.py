@@ -68,6 +68,8 @@ MIGRATION_TAGS_BY_MAJOR: Final[dict[int, frozenset[str]]] = {
             "DROP POLICY",
             "CREATE FUNCTION",
             "DROP FUNCTION",
+            "CREATE TRIGGER",  # relink migration; pgrst_ddl_watch lists it
+            "DROP TRIGGER",  # its rollback; fires sql_drop
             "GRANT",
             "REVOKE",
         }
@@ -75,7 +77,7 @@ MIGRATION_TAGS_BY_MAJOR: Final[dict[int, frozenset[str]]] = {
 }
 # Of those, the ones that also fire sql_drop (over-reporting here is the safe direction).
 DROP_TAGS: Final = frozenset(
-    {"DROP FUNCTION", "DROP INDEX", "DROP OWNED", "DROP TABLE", "DROP POLICY"}
+    {"DROP FUNCTION", "DROP INDEX", "DROP OWNED", "DROP TABLE", "DROP POLICY", "DROP TRIGGER"}
 )
 
 # Major versions whose role-membership semantics (per-grant INHERIT / SET / ADMIN options,
