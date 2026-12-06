@@ -242,9 +242,11 @@ def test_a_full_run_leaves_a_run_started_and_completed_timeline(
     r = live.Results()
     live.run_plan(world.cfg, world.ledger, r, live.Plan(2))
     run_events = [e for e in r.events if e["check"] == "run"]
-    assert [e["type"] for e in run_events] == ["STARTED", "COMPLETED"] and run_events[-1][
-        "outcome"
-    ] == "complete=True"
+    assert [e["type"] for e in run_events] == ["STARTED", "COMPLETED"]
+    # The stubbed sandboxes never run the second-sandbox isolation checks or BRW-T2, so the run is
+    # honestly incomplete; the timeline must say exactly what the report says.
+    assert r.report()["validation_complete"] is False
+    assert run_events[-1]["outcome"] == "complete=False"
     assert r.event_errors == 0
     assert all(e["type"] in live.EVENT_TYPES for e in r.events)
 

@@ -342,11 +342,11 @@ DOWN = "\n".join(s.sql for s in budget_sql.downgrade_statements())
 
 @pytest.mark.registry
 def test_the_revision_follows_the_current_head_and_is_the_new_head() -> None:
-    assert budget_sql.REVISION == "bg1_0001" == REVISIONS[-7].id
-    assert budget_sql.DOWN_REVISION == "cv1_0001" == REVISIONS[-8].id
-    assert (
-        HEAD == REVISIONS[-1].id == "bg2_0001"
-    )  # coordinator, identity, inbound, replies, lifecycle and the platform counters follow it
+    ids = [r.id for r in REVISIONS]
+    assert budget_sql.REVISION == "bg1_0001"
+    assert budget_sql.DOWN_REVISION == "cv1_0001"
+    assert ids.index("bg1_0001") == ids.index("cv1_0001") + 1  # it follows cv1 directly
+    assert HEAD == ids[-1]  # later migrations follow it; the head is whatever the chain ends on
 
 
 def test_the_budget_tables_are_tenant_scoped_forced_rls_with_exact_grants() -> None:

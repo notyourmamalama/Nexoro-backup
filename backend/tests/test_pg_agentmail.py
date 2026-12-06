@@ -208,7 +208,7 @@ def test_a_proposal_is_blocked_when_the_connection_is_unassigned_or_revoked(stac
     stack.connectors.add_grant(r.w.po, connection, r.w.agent)
     assigned = propose("evt-2")
     assert assigned.blocked_reason is None and assigned.send_task_id is not None
-    stack.connectors.revoke_connection(r.w.po, connection)
+    stack.connectors.revoke_connection(r.w.po, connection, "unconfirmed")
     revoked = propose("evt-3")
     assert revoked.blocked_reason == "connection_unusable" and revoked.send_task_id is None
     assert PROPOSAL

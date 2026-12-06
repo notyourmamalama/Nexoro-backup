@@ -57,8 +57,9 @@ def run(env: Env, connection, agent, skill, task, tool=SEARCH, args=None):  # ty
 
 
 def untouched(env: Env) -> bool:
-    """No call went to Gmail and nothing used the credential after the connect-time exchange."""
-    return env.gmail_calls() == [] and len(env.google.requests) == 1
+    """No call went to Gmail and nothing used the credential after the connect-time token exchange
+    and account lookup."""
+    return env.gmail_calls() == [] and len(env.google.requests) == 2  # token + account lookup
 
 
 # ---------------------------------------------------------------------------- allowed

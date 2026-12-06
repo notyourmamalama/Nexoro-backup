@@ -46,6 +46,9 @@ KEY_FILE = re.compile(
 SYNTHETIC = {
     ("backend/tests/test_connection_lifecycle.py", "-----BEGIN " + "PRIVATE KEY-----"),
     ("backend/tests/test_orchestration.py", "nvapi-" + "TOPSECRET-0123456789abcdef"),
+    ("backend/tests/slack_mock.py", "xoxb-" + "test-0000000000-mock-token"),
+    ("backend/tests/test_slack.py", "xoxp-" + "a-persons-own-token"),
+    ("backend/tests/test_slack.py", "xoxb-" + "fake-secret-and-message-7f3a"),
 }
 BINARY = (".png", ".jpg", ".ico", ".lock")  # .pem is scanned: a private key may be committed as one
 

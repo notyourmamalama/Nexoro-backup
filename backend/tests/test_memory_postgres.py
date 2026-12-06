@@ -63,6 +63,9 @@ class _Result:
     def scalar_one(self) -> Any:
         return self._scalar
 
+    def first(self) -> Any:
+        return self._rows[0] if self._rows else None
+
 
 class FakeDatabase:
     def __init__(self) -> None:

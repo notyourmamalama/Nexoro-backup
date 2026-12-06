@@ -12,6 +12,7 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy.exc import OperationalError
 
+from app import entitlements as ent
 from app.agents import backfill_sql as bf
 from app.agents import postgres as pg
 from app.agents.models import AgentCreate, AgentVersionCreate
@@ -67,20 +68,21 @@ def test_the_agent_its_version_1_and_its_publication_are_one_transaction(
     repo.create(mp.principal(), NEW)
     statements = db.statements()
     assert [s for s, _ in statements] == [
+        ent._READ,  # the entitlement read (max_agents) runs first, in the same transaction
         pg._INSERT,
         pg._INSERT_FIRST_VERSION,
         pg._INSERT_PUBLICATION,
     ]
     assert db.begun == 1 and db.committed == 1  # one transaction, committed once
-    agent_id, tenant = statements[0][1][:2]
-    assert tenant == mp.TENANT and statements[1][1] == (
+    agent_id, tenant = statements[1][1][:2]
+    assert tenant == mp.TENANT and statements[2][1] == (
         agent_id,
         mp.TENANT,
         "Be brief.",
         mp.USER,
         "worker",
     )
-    assert statements[2][1] == (
+    assert statements[3][1] == (
         mp.TENANT,
         agent_id,
         1,

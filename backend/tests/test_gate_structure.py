@@ -153,7 +153,13 @@ def test_engines_are_built_only_by_the_gated_runners_and_alembic() -> None:
         for path in APP.rglob("*.py")
         if path.name != "engine.py" and _names(_tree(path), "create_admin_engine")
     }
-    assert users == {"bootstrap.py", "migrate.py", "canary.py", "context_keys.py"}
+    assert users == {
+        "bootstrap.py",
+        "migrate.py",
+        "canary.py",
+        "context_keys.py",
+        "catalog_check.py",
+    }
     assert _names(_tree(ENV_PY), "create_admin_engine")  # the third consumer, checked below
 
 
