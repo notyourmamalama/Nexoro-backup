@@ -1045,6 +1045,29 @@ def test_trigger_owner_authority_unknown_makes_the_approval_unknown() -> None:
     assert by_name(findings, TRIGGER_APPROVAL).status == "UNKNOWN"
 
 
+def test_an_optional_approved_trigger_that_is_absent_is_info() -> None:
+    findings = events([trigger(trigger_name="other")],
+                      approved=[_approved_trigger(optional_if_absent=True)])  # fmt: skip
+    assert by_name(findings, "trigger ensure_rls").status == "INFO"
+
+
+def test_an_optional_approved_trigger_that_is_present_is_still_fully_checked() -> None:
+    approved = _approved_trigger(optional_if_absent=True, event="ddl_command_start")
+    findings = events(approved=[approved], context=ctx(targets=TARGETS))
+    assert by_name(findings, TRIGGER_APPROVAL).status == "ATTENTION"
+
+
+def test_rls_auto_enable_absent_is_info_only_when_every_approved_user_is_optional() -> None:
+    function = function_approval(details(), ctx(), executor_rows(["postgres"]))
+    for optional, status in ((True, "INFO"), (False, "ATTENTION")):
+        trig = trigger_approval(trigger(), ctx(), function, optional_if_absent=optional)
+        findings = evaluate_rls_auto_enable(
+            [], [], [], None, server_version_num=PG17, roles=ctx(),
+            validated=ValidatedPolicy((trig,), function, None, (), True),
+        )  # fmt: skip
+        assert by_name(findings, "public.rls_auto_enable").status == status
+
+
 def test_unapproved_and_missing_triggers_need_attention() -> None:
     findings = events([trigger(trigger_name="surprise")], approved=[_approved_trigger()])
     assert by_name(findings, "trigger surprise: approval").status == "ATTENTION"

@@ -20,12 +20,22 @@ def _messages(turns: tuple[Turn, ...]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for turn in turns:
         if turn.role == "tool":  # consecutive results travel in ONE user message
-            block = {
+            block: dict[str, Any] = {
                 "type": "tool_result",
                 "tool_use_id": turn.tool_use_id,
                 "content": turn.text,
                 "is_error": turn.is_error,
             }
+            if turn.image is not None:
+                source = {
+                    "type": "base64",
+                    "media_type": turn.image.media_type,
+                    "data": turn.image.data,
+                }
+                block["content"] = [
+                    {"type": "text", "text": turn.text},
+                    {"type": "image", "source": source},
+                ]
             if out and out[-1]["role"] == "user" and isinstance(out[-1]["content"], list):
                 out[-1]["content"].append(block)
             else:

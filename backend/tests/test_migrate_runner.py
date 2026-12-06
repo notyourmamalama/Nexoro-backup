@@ -53,7 +53,7 @@ from tests.test_bootstrap_tool import (  # noqa: F401 - fixtures and fakes share
     backend_dir,
 )
 
-pytestmark = pytest.mark.registry
+pytestmark = [pytest.mark.registry, pytest.mark.usefixtures("restore_logging")]
 
 
 def apply_answers(**overrides: Any) -> dict[str, Any]:

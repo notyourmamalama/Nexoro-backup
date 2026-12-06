@@ -1,5 +1,5 @@
 /** Typed calls for the customer's task history and task detail. Only the fields a customer is shown are typed here:
- * the API returns more (the task input, internal messages), and none of it is read by the screens. */
+ * the API returns more (internal messages and inputs), and the screens read only a chat request's own words. */
 
 import { apiFetch } from "@/lib/api/client";
 import type { TaskResult, TaskStatus } from "@/lib/api/nexoro";
@@ -32,6 +32,8 @@ export type Step = {
   id: string;
   step_order: number;
   title: string;
+  /** read only for a chat request, whose words are here */
+  input?: { model?: { prompt?: unknown } };
   status: "pending" | "running" | "completed" | "failed" | "cancelled" | "awaiting_approval";
   agent_id: string | null;
   error_code: string | null;
@@ -42,7 +44,10 @@ export type Approval = {
   id: string;
   task_id: string;
   agent_id: string;
+  connection_id: string;
   tool_id: string;
+  /** Exactly what will run if approved: shown to the person deciding. */
+  payload: Record<string, unknown>;
   payload_digest: string;
   status: "pending" | "approved" | "rejected" | "expired" | "revoked" | "consumed";
   requested_by: string;
@@ -58,6 +63,18 @@ const base = (t: string) => `/api/v1/client/tenants/${encodeURIComponent(t)}`;
 
 export const listTasks = (t: string, limit = 100) =>
   apiFetch<Task[]>(`${base(t)}/tasks?limit=${limit}`);
+export const PAGE_SIZE = 50;
+/** One page of what the customer asked for, newest first. `before` is the last id already shown. */
+export const listTaskPage = (
+  t: string,
+  { q = "", statuses = [], before }: { q?: string; statuses?: TaskStatus[]; before?: string },
+) => {
+  const params = new URLSearchParams({ limit: String(PAGE_SIZE), customer_only: "true" });
+  if (q) params.set("q", q);
+  for (const s of statuses) params.append("status", s);
+  if (before) params.set("before", before);
+  return apiFetch<Task[]>(`${base(t)}/tasks?${params}`);
+};
 export const getTask = (t: string, id: string) => apiFetch<Task>(`${base(t)}/tasks/${id}`);
 export const getTaskResult = (t: string, id: string) =>
   apiFetch<TaskResult>(`${base(t)}/tasks/${id}/result`);
@@ -65,5 +82,22 @@ export const listTaskEvents = (t: string, id: string) =>
   apiFetch<TaskEvent[]>(`${base(t)}/tasks/${id}/events?limit=200`);
 export const listTaskApprovals = (t: string, id: string) =>
   apiFetch<Approval[]>(`${base(t)}/approvals?task_id=${id}&limit=50`);
+export const listPendingApprovals = (t: string) =>
+  apiFetch<Approval[]>(`${base(t)}/approvals?status=pending&limit=100`);
+/** The newest approval records of any state. */
+export const listRecentApprovals = (t: string) =>
+  apiFetch<Approval[]>(`${base(t)}/approvals?limit=50`);
+/** Decides THIS exact action: the digest is the one the person was shown. */
+export const decideApproval = (
+  t: string,
+  id: string,
+  decision: "approve" | "reject",
+  payload_digest: string,
+  reason: string | null,
+) =>
+  apiFetch<Approval>(`${base(t)}/approvals/${id}/${decision}`, {
+    method: "POST",
+    body: { payload_digest, reason },
+  });
 export const listTaskSteps = (t: string, id: string) =>
   apiFetch<Step[]>(`${base(t)}/tasks/${id}/steps`);

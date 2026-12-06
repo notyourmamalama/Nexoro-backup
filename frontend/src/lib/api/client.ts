@@ -1,7 +1,7 @@
 /** Authenticated calls to the Nexoro API. A 401 means the session is over. */
 
-import { validAccessToken, clearSession } from "@/lib/auth/session";
-import { apiBaseUrl } from "@/lib/config";
+import { clearSession, goToSignIn, validAccessToken } from "../auth/session"; // relative: the unit tests resolve no aliases
+import { apiBaseUrl } from "../config";
 
 export class ApiError extends Error {
   constructor(
@@ -14,6 +14,14 @@ export class ApiError extends Error {
 }
 
 export class SignedOutError extends Error {}
+
+/** The session is over: forget it and load the sign-in page afresh. Done here so no caller can miss it by showing
+ * the error as its own message; a full load also drops the pages Next keeps in memory. */
+function ended(): SignedOutError {
+  clearSession();
+  goToSignIn();
+  return new SignedOutError();
+}
 
 const MESSAGES: Record<number, string> = {
   403: "You do not have access to this.",
@@ -36,7 +44,7 @@ type Init = {
 
 async function send(path: string, init: Init, accept: string): Promise<Response> {
   const token = await validAccessToken();
-  if (!token) throw new SignedOutError();
+  if (!token) throw ended();
   const doFetch = init.fetchImpl ?? globalThis.fetch.bind(globalThis);
   const blob = init.body instanceof Blob ? init.body : null;
   const response = await doFetch(`${apiBaseUrl}${path}`, {
@@ -52,10 +60,7 @@ async function send(path: string, init: Init, accept: string): Promise<Response>
     cache: "no-store",
     signal: init.signal,
   });
-  if (response.status === 401) {
-    clearSession();
-    throw new SignedOutError();
-  }
+  if (response.status === 401) throw ended();
   if (!response.ok) {
     let code: string | null = null;
     try {

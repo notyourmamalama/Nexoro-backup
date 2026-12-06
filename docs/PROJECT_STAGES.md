@@ -1,25 +1,28 @@
 # NEXORO — Master Project Stages & Progress Tracker
 
-Single central progress record. Last updated: **2026-12-03**. Branch `prototype/investor-preview`, HEAD `9a612e6`
-(plus ~109 uncommitted changed files that hold the Stage 2.2 email-draft work; see S4).
+Single central progress record. Last updated: **2026-12-06**. Branch `prototype/investor-preview`, HEAD `b813e4e`
+(plus about 246 uncommitted changed or new paths: the Stage 2.2 email-draft work, Stage 5 admin work and Stage 6 changes; nothing from this period is committed).
 
 ---
 
 ## NEXT ACTION (exactly one)
 
-### Owner's choice of the next task — Stage 3 is complete
+### Decide the pending approvals below (owner): Stage 6 is complete
 
-- **State:** Stage 3 is 18 of 18 (S3-T16 verified live, E35). Stage 4 is 19 of 22: S4-T17 is IMPLEMENTED — UNVERIFIED (assessed read-only: no graphical desktop, no image input to a model); S4-T19 and S4-T20 are NOT STARTED (recording them as deferred was not decided).
-- **Pending approvals:** commit; apply `dl2_0001` to the dev database and check the S4-T11 screen in a browser.
-- **Also open:** S6-T07, S1-T15, D1 (also covers `dl2_0001`), D2, D5, D6.
+- **State:** Stage 6: all 13 tasks S6-T01 to T13 VERIFIED (S6-T07 and T10 on 2026-12-06 with a real Gmail account).
+- **Action:** choose which pending approval to take first (commit, then the dev-database migrations); each needs its own approval.
+- **Done 2026-12-06:** S6-T07 (one real approved Gmail send) and S6-T10 (live Gmail connect, refused renewal, reconnect, disconnect): `docs/evidence/S6-T07-T10-live-run.md`.
+- **Pending approvals:** commit; apply `dl2_0001`, `ck1_0001`, `ph1_0001` and `rr1_0001` to the dev database; check the S4-T11 screen in a browser. The S4-T19a packet authorizes no live action.
+- **Not proven:** notifications from a real failing or pausing agent (S6-T02); callback logging in any hosting or proxy layer (S6-T10); cost calculation (no price list); live-model attachment use (S6-T11).
+- **Also open:** S1-T15, D1, D2, D5, D6.
 
-**Current development focus:** none until the owner chooses.
+**Current development focus:** completing the existing customer application. Parked: S4-T17 (including the proposed approver-screen design, not approved) and S4-T19a/b (paused indefinitely by the owner, 2026-12-05).
 
 ## Open decisions
 
 | # | Decision | Needed from | Affects | Blocks now? |
 |---|---|---|---|---|
-| D1 | **Hosted database migration gap.** `fl1_0001` and `dl1_0001` exist only on the local dev database. `docs/DECISIONS.md` (2026-11-22) records the migration SQL as not applied to any live database; no later hosted application is recorded. When and where to apply it. | Owner | S1-T06, S8-T04 | No |
+| D1 | **Hosted database migration gap.** `fl1_0001` and `dl1_0001` exist only on the local dev database. `docs/DECISIONS.md` (2026-11-22) records the migration SQL as not applied to any live database; no later hosted application is recorded. When and where to apply it. 2026-12-06: the chain through `rw1_0001` is applied to hosted STAGING (S1-T06, `docs/evidence/S1-T06.md`); the dev database and S8-T04 remain. | Owner | S1-T06, S8-T04 | No |
 | D2 | **E2B provision limit.** `MAX_PROVISIONS` is 15 (uncommitted) and the local ledger has 15 attempts after S3-T16's two live runs on 2026-12-03, so NO provision remains. Any further live E2B run needs a new owner decision to raise the limit. | Owner | any new live E2B work | No |
 | D3 | **Leftover files.** Nine untracked files (SQL-editor captures and `migrate.py.recovery-copy`) are in `backend/`; none is used by code or tests. Commit, move to `docs/evidence`, or delete. | Owner | none | No |
 | D4 | **Live evidence is not protected.** The offline tests write their results and event logs to the same temp-folder names as live runs (about 287 event files on 2026-11-24 alone). The real run's results JSON was overwritten that way. Offline runs should write under a pytest temp directory, and a live run's results should be copied into `docs/evidence`. | Owner | S3-T15 confirmation | No |
@@ -44,17 +47,17 @@ foundations. Nexoro pays AI providers; customers supply no model keys.
 <!-- STAGE-TABLE-START -->
 | Stage | Name | Verified tasks | Total tasks | Status |
 |---|---|---:|---:|---|
-| 1 | Platform Foundation | 7 | 15 | Largely built; core security verified, data features unverified |
+| 1 | Platform Foundation | 15 | 15 | Verified at local and throwaway-PostgreSQL scope, and the chain through `rw1_0001` applied to and catalog-checked on the hosted staging database (2026-12-06): tenant context and RLS, auth, RBAC, agents, skills, memory, knowledge, files, conversations, route coverage and database role enforcement for writes (`rw1_0001`); sign-in checked with real Supabase accounts against a local database. Nothing is applied to the dev database or the TEST project beyond what earlier stages recorded; a `nexoro_app` login and the signed-context smoke test passed on staging, but no tenant data or viewer-write refusal has been exercised there |
 | 2 | Model Intelligence & Cost Management | 10 | 10 | Complete: gateway, NIM, tiers, escalation, budgets, usage accounting and reporting verified (one model serves all three tiers, D5) |
 | 3 | Execution & Orchestration | 18 | 18 | Complete: execution, reliability, approvals, the E2B backend, a real-model browser task on real E2B and the seven isolation checks (one live run, S3-T16) verified |
-| 4 | Integrations & Agent Identities | 19 | 22 | Email loop verified end to end (unattended intake, a real draft, one human-approved real send) and integration permissions proven at the real execution boundary, including a live revocation check |
-| 5 | Master Studio | 0 | 11 | APIs exist; Studio is a skeleton |
-| 6 | Client Application | 3 | 13 | The Lead chat, task history and detail, and the email review screen with its audit history run against the real backend; most other screens are unbuilt or unverified |
+| 4 | Integrations & Agent Identities | 19 | 23 | Email loop verified end to end (unattended intake, a real draft, one human-approved real send) and integration permissions proven at the real execution boundary, including a live revocation check |
+| 5 | Master Studio | 11 | 11 | Staff gate (S5-T01), client creation (S5-T02), the default Lead Agent of a new client (S5-T03), adding specialists under the Lead (S5-T04), publishing a new agent version with its token limit (S5-T05), assigning and removing skills (S5-T06), connections and mailboxes for a client (S5-T07), agent access to mailboxes and connections (S5-T08), per-client features and limits (S5-T09) agent and task monitoring (S5-T10) and emergency stop of all execution, one client or one agent (S5-T11) verified at local and throwaway-stack scope |
+| 6 | Client Application | 13 | 13 | Sign-in and tenant separation verified with two real accounts on a local app; other screens verified at local scope. Approving a real action (S6-T07) and live Gmail connect, reauthorise and disconnect (S6-T10) verified on 2026-12-06 with a throwaway account; some checks remain offline-only (see S6-T10) |
 | 7 | Agent Desktop Visibility & Human Takeover | 1 | 9 | Browser sandbox only |
 | 8 | Commercial Readiness & Product Integration | 0 | 9 | Not started |
 <!-- STAGE-TABLE-END -->
 
-**Verified task count: 58 out of 107** (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
+**Verified task count: 87 out of 108** (re-counted from every task's status on 2026-12-06: 15 + 10 + 18 + 19 + 11 + 13 + 1 + 0) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
 
 ---
 
@@ -112,6 +115,24 @@ claimed as rerun.
 | E33 | 2026-12-02 | `docs/evidence/s4-t11-owner-reconciliation-2026-12-02.md` | **Offline, real PostgreSQL 17 throwaway clusters (no provider, model or send):** S4-T11 owner reconciliation routes, migration `dl2_0001`, replies-page section. Uncommitted. |
 | E34 | 2026-12-03 | `docs/evidence/s3-t16-offline-preparation-2026-12-03.md`; `docs/evidence/e2b-run-11400ae72734-events.jsonl` (preserved copy of the 2026-11-24 event log) | **Offline preparation only (no sandbox):** S3-T16 harness changes and 7 tests; 339 related tests pass. Not verification. Uncommitted. |
 | E35 | 2026-12-03 | `docs/evidence/s3-t16-live-20261203-run-aa7f9b15935f/` (passing run); `docs/evidence/s3-t16-live-20261203-run-255dc95ff375/` (failed first run); `docs/evidence/s3-t16-live-approval-packet-2026-12-03.md` | **Live E2B, two runs of two sandboxes each, run by the owner:** S3-T16. Second run: seven of seven items PASS, sandboxes destroyed. No model call. Uncommitted. |
+| E36 | 2026-12-04 | `docs/evidence/s4-t20-slack-offline-2026-12-04.md`; `docs/evidence/channel-foundation-offline-2026-12-04.md`; `backend/tests/test_slack.py`, `backend/tests/test_pg_slack.py` | **Offline, mock Slack and real PostgreSQL 17 throwaway clusters (no Slack call):** S4-T20 Slack adapter and the shared channel foundation. Not live evidence. Uncommitted |
+| E37 | 2026-12-04 | `docs/evidence/s4-t19-phone-offline-2026-12-04.md`; `backend/tests/test_phone.py`, `backend/tests/test_pg_phone.py` | **Offline, mock Agent Identity and real PostgreSQL 17 throwaway clusters (no provider call, number or phone call):** S4-T19a inbound phone, MOCK-VERIFIED. Not live evidence. Uncommitted |
+| E38 | 2026-12-05 | `docs/evidence/s4-t17-vision-offline-2026-12-05.md`; `backend/tests/test_computer_vision.py` | **Offline: scripted model and scripted environment.** A validated screenshot reaches the model as an image through the real runner, executor and sandbox; clicks are bounded by the observed screen; no image bytes are stored. No real model, desktop or isolation boundary. |
+| E39 | 2026-12-05 | `docs/evidence/s4-t17-approval-offline-2026-12-05.md`; `backend/tests/test_computer_approval.py` | **Offline: scripted model and screen.** Click and type pause for an owner's approval bound to the exact action and screen hash; changed screen, rejection, expiry, repeats and retries do not execute. No real environment, model or input event. |
+| E40 | 2026-12-05 | `docs/evidence/s4-t17-session-offline-2026-12-05.md`; `backend/tests/test_computer_session.py` | **Offline: scripted model and environment.** The environment that showed the screen is kept through the approval pause and runs the approved action; a lost or expired session fails the task and is never replaced. In one process's memory; no real browser or desktop state. |
+| E41 | 2026-12-05 | `docs/evidence/s6-customer-app-local-e2e-2026-12-05.md`; `frontend/src/lib/api/approval-view.test.ts` | **Local end-to-end, scripted development model, throwaway database.** Chat to delegation, result, PDF report, history search, and approve/reject from the new inbox (seeded test approvals). Not live; hosted sign-in and agent resume from the inbox not shown. |
+| E42 | 2026-12-05 | `docs/evidence/s6-t01-real-sign-in-local-2026-12-05.md` | **Real Supabase sign-in, local database and scripted model.** The owner signed in and used the workspace. Sign-out shown (browser-side only); expiry and tenant separation not shown. |
+| E43 | 2026-12-05 | `docs/evidence/S6-T04.md` | **Local browser, scripted model, throwaway database.** Team view with status. |
+| E44 | 2026-12-05 | `docs/evidence/S6-T05.md` | **Local browser, scripted model, throwaway database.** Agent detail pages. |
+| E45 | 2026-12-05 | `docs/evidence/S6-T11.md` | **Local browser, scripted model.** Chat attachment reaches the agent. |
+| E46 | 2026-12-05 | `docs/evidence/S6-T12.md` | **Local browser and HTTP checks, two disposable tenants.** Generated file access. |
+| E47 | 2026-12-05 | `docs/evidence/S6-T01.md` | **Local browser, disposable test accounts, stand-in sign-in endpoints.** Expiry logout and tenant isolation; two logout faults fixed. |
+| E48 | 2026-12-05 | `docs/evidence/S6-T08.md` | **Local browser, scripted model.** Results, files and history search, with its limit. |
+| E49 | 2026-12-05 | `docs/evidence/S6-T02.md` | **Local browser, scripted model, one seeded approval.** Dashboard lists, counts and states. |
+| E50 | 2026-12-05 | `docs/evidence/S6-T09.md` | **Local browser, scripted model.** Usage figures match the API; spend unavailable (no price list). |
+| E51 | 2026-12-05 | `docs/evidence/S6-T10.md` | **Local browser, fake providers.** Connect, expire, reconnect, disconnect for key-based and OAuth accounts. |
+| E52 | 2026-12-05 | `docs/evidence/S6-T07.md` | **Local browser, fixture approvals, fake provider.** Permissions, rejection, approval, expiry and tenant isolation; no action executed. |
+| E53 | 2026-12-05 | `docs/evidence/stage6-final-local-pass.md` | **Local production build, scripted model, stand-in sign-in.** Customer workflow, history paging and two-customer check. |
 
 ---
 
@@ -139,16 +160,16 @@ claimed as rerun.
 - **Notes:** the live identity provider is covered by S1-T03.
 
 ### S1-T03 — Supabase-issued login end to end
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED (real Supabase sign-in and signing keys, 2026-12-05; local throwaway database; token refusals shown offline and partly live)
 - **Dependencies:** S1-T02
 - **Completion criteria:**
-  - [ ] A real Supabase user logs in from the client app and receives a session.
-  - [ ] The API accepts that token and resolves the user's tenant and role.
-  - [ ] An expired or foreign token is refused.
+  - [x] A real Supabase user logs in from the client app and receives a session.
+  - [x] The API accepts that token and resolves the user's tenant and role.
+  - [x] An expired or foreign token is refused.
 - **Evidence required:** live run against the configured Supabase project.
-- **Current evidence:** `--auth supabase` mode and a login page exist; every recorded workflow used the local dev issuer.
-- **Verification:** log in through `/login` against Supabase and call `/me`.
-- **Notes:** none.
+- **Current evidence:** `docs/evidence/S1-T03.md`, 2026-12-06 (reconciliation; no new live call): E42 and S6-T01 Run 2 (2026-12-05) are live sign-ins of real accounts against the staging Supabase project, validated by the API against the project's ES256 keys, with a no-local-account token refused and a forced expiry logging out; 554 offline authentication tests passed (expired, wrong issuer or audience, forged signature, unknown key, forged claims).
+- **Verification:** log in through `/login` against Supabase and call `/me` (done as the workspace sign-in in E42 and Run 2; no standalone `/me` call recorded).
+- **Notes:** the database was a throwaway local one, roles seeded from user ids; natural expiry not waited for; a foreign-issuer or wrong-key token was refused by offline tests, not tried live. Full suite not run.
 
 ### S1-T04 — Authorization and RBAC
 - **Status:** VERIFIED
@@ -173,15 +194,15 @@ claimed as rerun.
 - **Notes:** 16 revisions in `app/db/migrate.py`.
 
 ### S1-T06 — Migrations applied to a hosted test/staging database
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED
 - **Dependencies:** S1-T05
 - **Completion criteria:**
-  - [ ] The current chain (through `dl1_0001`) is applied to the hosted test or staging database via the guarded runner.
-  - [ ] Version row and constraints are verified there.
+  - [x] The current chain (through `dl1_0001`) is applied to the hosted test or staging database via the guarded runner.
+  - [x] Version row and constraints are verified there.
 - **Evidence required:** staging run with the TEST/staging guard.
-- **Current evidence:** E1 records that, as of 2026-11-22, the migration SQL had not been applied to any live database; no later hosted application is recorded. Runner and guards exist.
+- **Current evidence:** `docs/evidence/S1-T06.md` (2026-12-06, owner-run on hosted STAGING): bootstrap applied (44 statements) and verified; chain applied through `rw1_0001` (1,439 statements, one transaction); `python -m app.db.catalog_check --env staging` PASS: version row exactly `rw1_0001` and the catalog (including 464 constraints) equals `tests/golden/nexoro_catalog.json`. Addendum: signing key loaded and `smoke_principal --env staging` 9/9 PASS (login as `nexoro_app`, signed-context and denial checks, nothing written). Limits: no viewer-write refusal or tenant data on staging, outputs owner-pasted.
 - **Verification:** `python -m app.db.migrate apply` with the confirm-ref guard.
-- **Notes:** a deployment prerequisite, not needed for local product work.
+- **Notes:** a deployment prerequisite, not needed for local product work. 2026-12-06: the approval packet is prepared and NOT run (`docs/S1-T06_STAGING_APPROVAL_PACKET.md`: 46 revisions through `rw1_0001`, render, read-only preflight, owner decisions, apply, verify, rollback); the owner chose "prepare only". Later the same day the owner ran the steps; see the evidence file.
 
 ### S1-T07 — Row-level security and tenant isolation
 - **Status:** VERIFIED
@@ -217,71 +238,71 @@ claimed as rerun.
 - **Notes:** none.
 
 ### S1-T10 — Memory
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED (local scope: throwaway PostgreSQL 17)
 - **Dependencies:** S1-T01, S1-T05
 - **Completion criteria:**
-  - [ ] An agent can store, retrieve and archive a memory scoped to its tenant.
-  - [ ] Memory is not visible across tenants.
+  - [x] An agent can store, retrieve and archive a memory scoped to its tenant.
+  - [x] Memory is not visible across tenants.
 - **Evidence required:** PostgreSQL tests or a workflow.
-- **Current evidence:** `app/memory`, memory routes and `tests/test_memory_postgres.py` exist; no recorded pass.
-- **Verification:** run the memory PostgreSQL tests.
-- **Notes:** none.
+- **Current evidence:** `docs/evidence/S1-T10.md`, 2026-12-06: `tests/test_pg_memory.py` (new, 5 passed on real PostgreSQL 17: store, read back, list, archive, correction, per-subject facts, another workspace sees and changes nothing, viewer and owner rights); memory offline suites 106 passed. The existing `test_memory_postgres.py` uses a fake database and is not server evidence.
+- **Verification:** run the memory PostgreSQL tests (done; a real-PostgreSQL test file was added because the existing one is a fake-driver test).
+- **Notes:** local scope. Not covered on real PostgreSQL: search, expiry, the fenced write; HTTP routes covered by S1-T14. Full suite not run.
 
 ### S1-T11 — Knowledge sources and search
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED (local scope: throwaway PostgreSQL 17, rule-based extractor)
 - **Dependencies:** S1-T01, S1-T05
 - **Completion criteria:**
-  - [ ] A source can be added, extracted and searched; proposals need approval.
-  - [ ] Results are tenant-scoped.
+  - [x] A source can be added, extracted and searched; proposals need approval.
+  - [x] Results are tenant-scoped.
 - **Evidence required:** PostgreSQL tests or a workflow.
-- **Current evidence:** `app/knowledge`, routes and `tests/test_knowledge*.py` exist; no recorded pass.
-- **Verification:** run the knowledge tests.
-- **Notes:** none.
+- **Current evidence:** `docs/evidence/S1-T11.md`, 2026-12-06: `tests/test_pg_knowledge.py` (new, 5 passed on real PostgreSQL 17: add, extract with verbatim evidence, search, approval into a verified memory, final decisions, removal purges, failed document, another workspace sees and changes nothing, viewer refused); offline knowledge suites 63 passed. The existing suites are in-memory or SQL-text reviews, not server evidence.
+- **Verification:** run the knowledge tests (done; a real-PostgreSQL test file was added because the existing ones do not use a server).
+- **Notes:** local scope. No model-backed extractor run; replace/versioning, concurrent ingest and HTTP routes not covered on real PostgreSQL. Full suite not run.
 
 ### S1-T12 — File storage and attachments
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED (local scope: throwaway PostgreSQL 17, local file folder, scripted model)
 - **Dependencies:** S1-T01, S1-T05
 - **Completion criteria:**
-  - [ ] A file can be uploaded, read back and deleted, scoped to tenant.
-  - [ ] A file attached to a conversation reaches the agent.
+  - [x] A file can be uploaded, read back and deleted, scoped to tenant.
+  - [x] A file attached to a conversation reaches the agent.
 - **Evidence required:** PostgreSQL test or live document workflow.
-- **Current evidence:** `app/files`, files routes and a document live test exist; no recorded pass.
-- **Verification:** `tests/test_pg_documents.py`, `tests/live/test_nim_documents_pg_live.py`.
-- **Notes:** none.
+- **Current evidence:** `docs/evidence/S1-T12.md`, 2026-12-06: `test_pg_documents`, `test_pg_document_completion` and `test_pg_partial_documents` on real PostgreSQL 17, 52 passed (upload, byte-exact download, delete with tombstone, tenant scoping, viewer refusals, extraction, the Lead and specialist receiving the attached pages in their recorded requests). S6-T11 and S6-T12 browser runs cover the same flow in the UI.
+- **Verification:** `tests/test_pg_documents.py` (done). `tests/live/test_nim_documents_pg_live.py` was not run (paid).
+- **Notes:** local scope. The model is scripted and storage is a local folder; the live NIM document test is not run. Full suite not run.
 
 ### S1-T13 — Conversations and turns API
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED (local scope: throwaway PostgreSQL 17, scripted model; HTTP route evidenced by S6-T03)
 - **Dependencies:** S1-T01, S1-T05
 - **Completion criteria:**
-  - [ ] A customer message creates a turn that reaches the Lead Agent and returns events and messages.
-  - [ ] History and summaries are retrievable.
+  - [x] A customer message creates a turn that reaches the Lead Agent and returns events and messages.
+  - [x] History and summaries are retrievable.
 - **Evidence required:** PostgreSQL workflow.
-- **Current evidence:** conversations/turns routes and PostgreSQL tests exist; E5 submitted work to the team through the engine, not recorded through this API.
-- **Verification:** `tests/test_pg_conversations.py` plus a live turn.
-- **Notes:** none.
+- **Current evidence:** `docs/evidence/S1-T13.md`, 2026-12-06: `tests/test_pg_conversations.py` 18 passed on real PostgreSQL 17 (turn reaches the Lead through the production worker, answered once, events in order, concurrency, fencing, cross-tenant refusals); new `tests/test_pg_conversation_history.py` 4 passed (history order and paging, summary with citations and regeneration, foreign citations refused, another workspace refused). S6-T03 (live) covers the HTTP chat route.
+- **Verification:** `tests/test_pg_conversations.py` plus a live turn (the live turn is S6-T03's E23; done).
+- **Notes:** local scope. The turn tests are service-level, not HTTP; summaries are caller-written, not model-generated. Full suite not run.
 
 ### S1-T14 — Foundational API surface coverage
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED (offline test evidence; the inventory is the one pinned in the test, see Notes)
 - **Dependencies:** S1-T04
 - **Completion criteria:**
-  - [ ] Every route is covered by an authorization test.
-  - [ ] The API inventory matches the contract.
+  - [x] Every route is covered by an authorization test.
+  - [x] The API inventory matches the contract.
 - **Evidence required:** route-coverage test result.
-- **Current evidence:** `tests/test_route_coverage.py` exists; a focused run on 2026-11-29 included it in a larger set that passed (E6).
-- **Verification:** run it on its own and record the result.
-- **Notes:** none.
+- **Current evidence:** `docs/evidence/S1-T14.md`, 2026-12-06: `tests/test_route_coverage.py` alone, 12 passed; the six RBAC suites, 158 passed; the real app has 162 routes on 136 paths under `/api/v1` with no guard violation.
+- **Verification:** run it on its own and record the result (done).
+- **Notes:** "the contract" is the inventory pinned in the test; `docs/PHASE2_CONTRACT.md` lists only three routes and there is no full API contract or OpenAPI snapshot. Guard kind per route is proven, not a separate refusal test for every route.
 
 
 ### S1-T15 — Database role enforcement for write policies
-- **Status:** NOT STARTED
+- **Status:** VERIFIED (local scope: throwaway PostgreSQL 17; `rw1_0001` not applied to the dev or any hosted database)
 - **Dependencies:** S1-T05
 - **Completion criteria:**
-  - [ ] Row-level security policies distinguish roles on writes: a VIEWER-signed context (including a worker's service identity) cannot update or delete connections or credentials, insert channels, assign agents to channels, set `can_send`, create agents or assign tasks, except the narrow inserts the service paths need (events, a connector task with scope `agentidentity.create_draft`).
-  - [ ] A PostgreSQL test per refused write proves it for a real viewer membership, and the two service paths and the other existing flows still pass.
+  - [x] Row-level security policies distinguish roles on writes: a VIEWER-signed context (including a worker's service identity) cannot update or delete connections or credentials, insert channels, assign agents to channels, set `can_send`, create agents or assign tasks, except the narrow inserts the service paths need (events, a connector task with scope `agentidentity.create_draft`).
+  - [x] A PostgreSQL test per refused write proves it for a real viewer membership, and the two service paths and the other existing flows still pass.
 - **Evidence required:** a migration on a throwaway cluster plus the PostgreSQL permission tests.
-- **Current evidence:** FINDING 2026-11-30 (`tests/test_pg_service_paths.py::test_the_viewers_actual_reads_and_writes_in_the_database`, throwaway PostgreSQL 17, application role under a signed viewer context): the database refuses only cross-tenant access, changing or deleting an event, and deleting a task. It ALLOWS a viewer context to update a connection, delete a credential, insert a channel, assign an agent to a channel, turn on `can_send`, create an agent and assign the pending task. Roles are enforced only by the service layer (the Python manage checks). No schema, policy or migration was changed.
+- **Current evidence:** `docs/evidence/S1-T15.md`, 2026-12-06: migration `rw1_0001` (role lookup from the membership table; restrictive write policies on connections, credentials, channels, assignments, agents and tasks); `tests/test_pg_role_writes.py` 6 passed; the finding test rewritten so every write it recorded as allowed is now refused; 56 PostgreSQL files run on the new migration with the failures found fixed (see the evidence file); catalog golden regenerated. The 2026-11-30 finding it answers is recorded in the evidence file.
 - **Verification:** the permission tests above after the migration.
-- **Notes:** pre-existing and not widened by S4-T21; deferred by the owner as a separate security task. A migration needs the owner's approval and a plan for hosted databases (D1). Until then 'viewer-only' is a service-layer property.
+- **Notes:** local scope. The owner's "Start S1-T15" was taken as approval to write and test the migration on throwaway clusters only; the hosted rollout needs the approvals in `docs/S1-T06_STAGING_APPROVAL_PACKET.md` (D1). Only the six named tables are covered; other manage-only tables remain service-layer enforced. One unrelated `test_pg_agentmail` failure untouched.
 ---
 
 # STAGE 2 — Model Intelligence & Cost Management
@@ -776,7 +797,7 @@ claimed as rerun.
 - **Completion criteria:**
   - [ ] The model receives screen images and Nexoro validates and performs mouse and keyboard actions.
 - **Evidence required:** live run.
-- **Current evidence:** `app/connectors/computer.py` and `tests/test_computer_environment.py` exist.
+- **Current evidence:** `app/connectors/computer.py`, `tests/test_computer_environment.py`. **Offline only, 2026-12-05 (E38):** the screen image reaches a scripted model as vision input (both adapters' request shapes checked against a mock transport) and clicks are validated against that screen. Not shown: a real vision model, a real desktop or screen, real input events, a viewable screenshot for the customer. **2026-12-05 (E39), offline:** click and type require an owner's approval bound to the action and screen hash. **2026-12-05 (E40), offline:** the session is preserved across the approval pause within one worker process. The criterion stays unchecked.
 - **Verification:** live computer-use task.
 - **Notes:** depends on S7-T01.
 
@@ -790,25 +811,35 @@ claimed as rerun.
 - **Verification:** the PostgreSQL tests above and the live check below. **LIVE, 2026-12-01 (E29, owner-approved):** the owner connected a separate DISPOSABLE Agent Identity organisation key (through a hidden prompt in their own terminal; it never entered the conversation) as a NEW connection `d554f320-...` in the throwaway cluster's demo tenant, under a provider limiter that allows exactly one `GET /me`: the limiter log shows 1 request, allowed. The connection was granted to an agent, revoked locally (a no-op at Agent Identity: no provider call; credential rows 0; events `[created, granted, revoked]`), then a queued task needing it was dispatched by the worker: `failed connection_unusable`, a `denied / connection_unusable` execution row, no further provider request. The real connection lives in the real dev database, which was never started. (The earlier wording, "revoke the Agent Identity connection", was replaced: the real connection is never revoked.)
 - **Notes:** verified 2026-12-01. **Not proven / limitations:** in-flight provider calls are not retroactively cancelled (no new provider call crosses the provider boundary after revocation takes effect; a call already underway may complete); grants, task scope and the approval gate are checked once before the credential read, so a grant removed after that check is not re-read before the call; the live check used one disposable key, one local stack with a scripted model and one tenant; the disposable key itself stays valid at the provider until the owner revokes it there.
 
-### S4-T19 — Phone identity
-- **Status:** NOT STARTED
+### S4-T19a — Inbound phone
+- **Status:** MOCK-VERIFIED
 - **Dependencies:** S4-T18
 - **Completion criteria:**
-  - [ ] An agent has a provider number; inbound and outbound calls or texts pass the same guards.
+  - [ ] An agent has a provider number that declines by default; signed call events create call records and Lead-routed tasks; number operations are owner-only.
+- **Evidence required:** live run.
+- **Current evidence:** **Offline only, 2026-12-04 (E37, `docs/evidence/s4-t19-phone-offline-2026-12-04.md`):** mock Agent Identity and real PostgreSQL 17 throwaway clusters. No provider call, number or phone call.
+- **Verification:** live inbound call.
+- **Notes:** split from S4-T19 on 2026-12-04. Market: US/Canada; provider: Agent Identity. The criterion above is NOT met: it needs a live run, a separately approved live packet, `ck1_0001` and `ph1_0001` on the target database, and a transcript retention rule. Uncommitted.
+
+### S4-T19b — Controlled outbound phone
+- **Status:** BLOCKED
+- **Dependencies:** S4-T19a
+- **Completion criteria:**
+  - [ ] An approved outbound call goes only to the approved destination for the approved purpose, with the owner approving every call.
 - **Evidence required:** live run.
 - **Current evidence:** none.
-- **Verification:** live call or text.
-- **Notes:** provider not chosen (open question in the vision document).
+- **Verification:** live call.
+- **Notes:** blocked while the outbound path over Nexoro's own WebSocket voice server and the required permissions are unverified. This is not a finding that controlled outbound is impossible. A scripted call must also bind the approval to the exact script.
 
 ### S4-T20 — Social integrations
-- **Status:** NOT STARTED
+- **Status:** IMPLEMENTED — UNVERIFIED
 - **Dependencies:** S4-T18
 - **Completion criteria:**
   - [ ] One officially supported platform is connected through delegated access with audit.
 - **Evidence required:** live run.
-- **Current evidence:** none.
+- **Current evidence:** **Offline only, 2026-12-04 (E36, `docs/evidence/s4-t20-slack-offline-2026-12-04.md`):** a Slack adapter for the CLIENT'S OWN Slack app (direct messages and mentions in; one approval-gated send tool out), built on the shared channel foundation; verified with a mock Slack and a real PostgreSQL 17 throwaway cluster. No Slack app, workspace or Slack API call.
 - **Verification:** one post or message.
-- **Notes:** provider not chosen.
+- **Notes:** platform: Slack, one app per client (owner decision 2026-12-04). The criterion above is NOT met: it needs a live run. Needs a real client app, a public HTTPS endpoint, the `ck1_0001` migration on the target database and owner approval for each. Uncommitted.
 
 ### S4-T21 — Automatic inbound sync and planner pass
 - **Status:** VERIFIED
@@ -826,138 +857,138 @@ claimed as rerun.
 # STAGE 5 — Master Studio
 
 ### S5-T01 — Studio access and shell
-- **Status:** IN PROGRESS
+- **Status:** VERIFIED
 - **Dependencies:** S1-T04
 - **Completion criteria:**
-  - [ ] Only Nexoro staff reach Studio; clients are refused server-side.
+  - [x] Only Nexoro staff reach Studio; clients are refused server-side.
 - **Evidence required:** HTTP test plus browser check.
-- **Current evidence:** one `/studio` page and `/admin/me` route exist; admin routes are only `me`.
-- **Verification:** staff and client tokens.
-- **Notes:** none.
+- **Current evidence:** `docs/evidence/S5-T01.md`, 2026-12-06: on a throwaway real PostgreSQL stack, staff token 200, both client owners 403, no or unknown token 401, header and query admin claims no effect, staff has no standing in a workspace; in a local browser the `/studio` shell shows for staff, a refusal for a client and a redirect to sign-in with no session. Offline: `test_rbac_admin.py`, `test_integration_auth_rbac.py`.
+- **Verification:** staff and client tokens (done).
+- **Notes:** local scope: stand-in sign-in, no real Supabase staff account, no staff MFA. The shell had no staff action at this point; the S4 admin functions now provide one (S5-T02).
 
 ### S5-T02 — Client (tenant) creation
-- **Status:** NOT STARTED
+- **Status:** VERIFIED
 - **Dependencies:** S5-T01
 - **Completion criteria:**
-  - [ ] Staff create a tenant with its owner, status and limits from Studio.
+  - [x] Staff create a tenant with its owner, status and limits from Studio.
 - **Evidence required:** end-to-end run.
-- **Current evidence:** tenants are seeded by scripts only.
-- **Verification:** create a client and log in as its owner.
-- **Notes:** none.
+- **Current evidence:** `docs/evidence/S5-T02.md`, 2026-12-06: migration `ad1_0001` (`nexoro_admin.create_tenant`, audited, signed one-use claim) on throwaway PostgreSQL: 7 database tests, 8 of 8 HTTP checks, and a local browser run where staff created a client and its new owner then signed in to that workspace.
+- **Verification:** create a client and log in as its owner (done).
+- **Notes:** local scope. `ad1_0001` is not applied to the development database (needs separate approval). The owner's user id is typed; no invitation or name. DS-14 resolved by the S4 admin functions.
 
 ### S5-T03 — Workspace provisioning
-- **Status:** NOT STARTED
+- **Status:** VERIFIED (local scope: throwaway PostgreSQL, stand-in sign-in; `ad5_0001` not on the dev database)
 - **Dependencies:** S5-T02
 - **Completion criteria:**
-  - [ ] A new client gets a default workspace with a Lead Agent.
+  - [x] A new client gets a default workspace with a Lead Agent.
 - **Evidence required:** end-to-end run.
-- **Current evidence:** the dev seed does this for one tenant.
+- **Current evidence:** `docs/evidence/S5-T03.md`, 2026-12-06: `create_tenant` now also creates the Lead Agent (published version 1) in the same transaction; 12 database tests, 8 of 8 HTTP checks, and a browser run (Studio creates a client, its owner sees the Lead Agent in the Team view).
 - **Verification:** provision a fresh client.
-- **Notes:** none.
+- **Notes:** earlier clients are not backfilled. Execution for a new client needs its tenant and a worker identity in `NEXORO_DISPATCH_TARGETS` (explicit allow-list; registry discovery blocked): open decision, not part of this criterion.
 
 ### S5-T04 — Agent and team provisioning
-- **Status:** IN PROGRESS
+- **Status:** VERIFIED (local scope: throwaway PostgreSQL, stand-in sign-in; `ad6_0001` not on the dev database)
 - **Dependencies:** S5-T03, S1-T08
 - **Completion criteria:**
-  - [ ] Staff add specialists and set the Lead relationship from Studio.
+  - [x] Staff add specialists and set the Lead relationship from Studio.
 - **Evidence required:** end-to-end run.
-- **Current evidence:** agent APIs exist; no Studio screens.
-- **Verification:** add a specialist.
-- **Notes:** none.
+- **Current evidence:** `docs/evidence/S5-T04.md`, 2026-12-06: `nexoro_admin.add_specialist` creates a published specialist under the client's single Lead in one transaction with one audit row; 21 database tests, 12 of 12 HTTP checks, and a browser run (Studio adds a specialist, the owner sees it reporting to the Lead).
+- **Verification:** add a specialist (done).
+- **Notes:** local scope. The Lead is found by the database, never named by the caller. No editing, retiring or re-parenting of existing agents; a client with no Lead is refused.
 
 ### S5-T05 — Specialist configuration and versions
-- **Status:** IN PROGRESS
+- **Status:** VERIFIED (local scope: throwaway PostgreSQL, stand-in sign-in, scripted model; `ad7_0001` not on the dev database)
 - **Dependencies:** S5-T04
 - **Completion criteria:**
-  - [ ] Instructions, tier and limits are edited and published as a new version.
+  - [x] Instructions, tier and limits are edited and published as a new version.
 - **Evidence required:** UI run.
-- **Current evidence:** `PATCH` and `publish` routes exist.
-- **Verification:** publish and run a task on it.
-- **Notes:** none.
+- **Current evidence:** `docs/evidence/S5-T05.md`, 2026-12-06: `nexoro_admin.configure_agent` publishes the next version and sets or clears the agent's token limit in one transaction with one audit row; 21 database tests, 15 of 15 stack checks (a task created afterwards is pinned to the new version and runs; a limit of 1 stops it with `token_budget_exhausted`; clearing it lets it run), and a Studio browser run.
+- **Verification:** publish and run a task on it (done).
+- **Notes:** local scope. "Limits" is the per-agent token limit. No editing of name, role or Lead, no rollback or version list in Studio; no real model call.
 
 ### S5-T06 — Skill assignment
-- **Status:** IN PROGRESS
+- **Status:** VERIFIED (local scope: throwaway PostgreSQL, stand-in sign-in; `ad8_0001` not on the dev database)
 - **Dependencies:** S5-T04, S1-T09
 - **Completion criteria:**
-  - [ ] Skills are assigned and removed from Studio.
+  - [x] Skills are assigned and removed from Studio.
 - **Evidence required:** UI run.
-- **Current evidence:** API and a skills panel in the client app exist.
-- **Verification:** assign a skill and see the tool appear.
-- **Notes:** none.
+- **Current evidence:** `docs/evidence/S5-T06.md`, 2026-12-06: `nexoro_admin.assign_skill` and `unassign_skill` give an agent one pinned skill version of its own client (and take it away) with one audit row each; database tests (88 passed with the migration pins), 14 of 14 stack checks, and a Studio browser run (assigning shows the granted tools `web.search, db.read`; the owner's list shows them; removing empties it).
+- **Verification:** assign a skill and see the tool appear (done).
+- **Notes:** local scope. Skills are made by the client; staff assign and remove only. Ids are typed (staff cannot list a client's data). No in-place version change.
 
 ### S5-T07 — Integration configuration
-- **Status:** IN PROGRESS
+- **Status:** VERIFIED (local scope: throwaway PostgreSQL, stand-in sign-in and mail provider; `ad9_0001` not on the dev database)
 - **Dependencies:** S4-T18
 - **Completion criteria:**
-  - [ ] Staff create connections and mailbox channels for a client from Studio.
+  - [x] Staff create connections and mailbox channels for a client from Studio.
 - **Evidence required:** UI run.
-- **Current evidence:** connection and channel APIs exist; mailbox setup so far used scripts.
-- **Verification:** provision a mailbox from the UI.
-- **Notes:** none.
+- **Current evidence:** `docs/evidence/S5-T07.md`, 2026-12-06: staff `create_connection`, `read_credential` and `create_channel` functions (one audit row each, key never returned or audited); 7 database tests, 16 of 16 stack checks, and a Studio browser run (client created, mailbox account connected with a key, a shared and a dedicated mailbox created; the owner sees them and the key appears nowhere).
+- **Verification:** provision a mailbox from the UI (done).
+- **Notes:** local scope. Staff enter the API key (owner decision). API-key plain mail providers only; no OAuth or agentidentity. Ids are typed. The stand-in is not live AgentMail. One unrelated `test_pg_agentmail` revoke test fails, untouched code.
 
 ### S5-T08 — Permission configuration
-- **Status:** IN PROGRESS
+- **Status:** VERIFIED (local scope: throwaway PostgreSQL, stand-in sign-in and mail provider; `ad10_0001` not on the dev database)
 - **Dependencies:** S5-T04
 - **Completion criteria:**
-  - [ ] Channel assignments, grants and approval requirements are set from Studio.
+  - [x] Channel assignments, grants and approval requirements are set from Studio.
 - **Evidence required:** UI run.
-- **Current evidence:** assignment and grant APIs exist.
-- **Verification:** change a grant and see a call refused.
-- **Notes:** none.
+- **Current evidence:** `docs/evidence/S5-T08.md`, 2026-12-06: staff `set_channel_access`, `remove_channel_access`, `grant_connection` and `ungrant_connection` (one audit row each); 7 database tests including the real executor (no grant: refused `connection_not_granted`; staff grant: succeeds; staff ungrant: refused again, no provider request), 22 of 22 stack checks, and a Studio browser run.
+- **Verification:** change a grant and see a call refused (done, on the real executor).
+- **Notes:** local scope. Owner decision: "approval requirements" means send permission (`can_send`); a person's approval of sensitive actions is fixed by tool risk and cannot be turned off from Studio. Ids are typed. The refused call is shown in a database test, not through an agent run.
 
 ### S5-T09 — Entitlements
-- **Status:** NOT STARTED
+- **Status:** VERIFIED (local scope: throwaway PostgreSQL, stand-in sign-in and mail provider; `ad11_0001` not on the dev database)
 - **Dependencies:** S5-T02
 - **Completion criteria:**
-  - [ ] Features and limits per client are set and enforced by the API.
+  - [x] Features and limits per client are set and enforced by the API.
 - **Evidence required:** end-to-end run.
-- **Current evidence:** none.
-- **Verification:** disable a feature and see it refused.
-- **Notes:** needed by S8-T03.
+- **Current evidence:** `docs/evidence/S5-T09.md`, 2026-12-06: `nexoro_admin.set_entitlements` (mailboxes on or off, most active agents) with `nexoro.tenant_entitlements` (the application role can only read); enforced in the client's own agent and mailbox creation inside the same transaction; 9 database tests (including two creations at once at limit 1), 17 of 17 stack checks, and a Studio browser run (mailboxes off: owner refused 403 `mailboxes_not_enabled`; limit 1: refused 403 `agent_limit_reached`; turned back on: both succeed).
+- **Verification:** disable a feature and see it refused (done).
+- **Notes:** local scope. Owner decision: the feature set is mailboxes and agents only. Staff's own actions are not held to the plan; no read-back endpoint yet. S8-T03 builds on this.
 
 ### S5-T10 — Agent and task monitoring
-- **Status:** IN PROGRESS
+- **Status:** VERIFIED (local scope: throwaway PostgreSQL and stack, stand-in sign-in; `ad12_0001` not on the dev database)
 - **Dependencies:** S5-T01
 - **Completion criteria:**
-  - [ ] Staff see agents, queues, task traces, errors and usage across a client.
+  - [x] Staff see agents, queues, task traces, errors and usage across a client.
 - **Evidence required:** UI run.
-- **Current evidence:** monitoring summary, task trace and diagnostics routes exist; no Studio view.
-- **Verification:** inspect a failed task from Studio.
-- **Notes:** none.
+- **Current evidence:** `docs/evidence/S5-T10.md`, 2026-12-06: audited staff read functions `monitor_tenant` and `monitor_task` (metadata only; the staff role has no right to titles, inputs, outputs, error messages or event data); 6 database tests; stack check 14 of 14; Studio browser run showing the overview and a failed task's trace (`model_not_allowed`, its failing step and events) with none of the client's words.
+- **Verification:** inspect a failed task from Studio (done).
+- **Notes:** local scope. Owner decision: metadata only. Ids are typed; the newest 100 tasks at most; usage is totals. One unrelated `test_pg_agentmail` revoke failure untouched; full suite not run.
 
 ### S5-T11 — Emergency controls
-- **Status:** NOT STARTED
-- **Dependencies:** S5-T10
+- **Status:** VERIFIED (throwaway databases and stack only: all three scopes in Studio and over HTTP, audit reasons, no retry after resume; the dev database is untouched)
+- **Dependencies:** S5-T10 (not verified: T11 was verified on its own completion criterion, not on top of a Studio monitoring view)
 - **Completion criteria:**
-  - [ ] Staff stop one agent, one tenant or all execution; running work halts and new claims are refused.
+  - [x] Staff stop one agent, one tenant or all execution; running work halts and new claims are refused.
 - **Evidence required:** end-to-end run.
-- **Current evidence:** per-task cancel only.
+- **Current evidence:** per-task cancel; `docs/evidence/S5-T11-slice1.md` (tenant stop) `docs/evidence/S5-T11-slice2.md` (agent stop) and `docs/evidence/S5-T11-slice3.md` (global stop, inbound gate) and `docs/evidence/S5-T11-slice4.md` (end-to-end run, Studio control), throwaway databases only.
 - **Verification:** stop a tenant mid-task.
-- **Notes:** none.
+- **Notes:** all slices are code and throwaway-database tests plus a throwaway-stack run (`docs/evidence/S5-T11-slice4.md`). Migrations `ad2_0001`, `ad3_0001` and `ad4_0001` are not applied to the dev database. A provider call already in flight is not interrupted; no client-visible stopped state. 12 unrelated backend tests fail in the working tree (not T11). Nothing committed.
 
 ---
 
 # STAGE 6 — Client Application
 
 ### S6-T01 — Client authentication
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED
 - **Dependencies:** S1-T03
 - **Completion criteria:**
-  - [ ] A client logs in, sees only its tenant, and is logged out on expiry.
+  - [x] A client logs in, sees only its tenant, and is logged out on expiry.
 - **Evidence required:** browser run.
-- **Current evidence:** `/login` and session code exist; dev issuer only.
+- **Current evidence:** E42: a real account signed in to a locally seeded workspace. E47 (`docs/evidence/S6-T01.md`), 2026-12-05: with disposable test accounts, sign-in, forced expiry logout and cross-tenant refusal shown in a local browser; two logout faults found and fixed.
 - **Verification:** browser run with a real user.
-- **Notes:** none.
+- **Notes:** local scope. 2026-12-05: two real accounts on a local production build passed sign-in, isolation, forced expiry logout, live provider logout (204) and failed-logout warning (`docs/evidence/S6-T01.md`, "Run 2 result"). Not shown: natural expiry, refusal of a logged-out refresh token, hosted onboarding.
 
 ### S6-T02 — Dashboard
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED
 - **Dependencies:** S6-T01
 - **Completion criteria:**
-  - [ ] Shows workforce status, active and recent tasks, notifications.
+  - [x] Shows workforce status, active and recent tasks, notifications.
 - **Evidence required:** browser run.
-- **Current evidence:** a tenant home page exists; content not verified.
+- **Current evidence:** E49 (`docs/evidence/S6-T02.md`), 2026-12-05: team status, active and recent tasks, and in-app notifications (approval needed, result ready, request failed) in a local browser with the scripted model; the approval and failure were fixtures.
 - **Verification:** browser run.
-- **Notes:** none.
+- **Notes:** notifications are derived from tasks and approvals on each read: no read or dismissed state, no email or push. The owner accepted that form as the dashboard's notifications on 2026-12-05. Local scope, scripted model; the approval and failure shown were fixtures. Loading state and narrow width checked 2026-12-05 (E53). Counts cover the newest 200 task rows.
 
 ### S6-T03 — Lead Agent chat
 - **Status:** VERIFIED
@@ -970,24 +1001,24 @@ claimed as rerun.
 - **Notes:** the chat marked the answer "Partly covered (unverified)": the Lead delegated without calling `plan_work`, so no plan recorded the parts of the request (the product flagged it honestly; see S3-T10). **Not proven:** documents and attachments in this run (S6-T11 is separate); concurrent chats; a specialist using a tool inside a delegated task; plan-first behaviour of the real Lead on every request; other request types; the Studio, approval inbox and task-tracking screens; cost (no price book); distinct model capability per tier (`worker` and `nano` route to the same model, D5). Progress was read as page text, with one screenshot at the end of the answer.
 
 ### S6-T04 — Team view
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED
 - **Dependencies:** S6-T01
 - **Completion criteria:**
-  - [ ] Shows the Lead and specialists with status.
+  - [x] Shows the Lead and specialists with status.
 - **Evidence required:** browser run.
-- **Current evidence:** team page and component exist.
+- **Current evidence:** E43 (`docs/evidence/S6-T04.md`), 2026-12-05: local browser run on the real API with the scripted model; Lead and five specialists with Working, Ready and Disabled. Status fix: no more "Ready" when tasks cannot be read.
 - **Verification:** browser run.
-- **Notes:** none.
+- **Notes:** local only; "Waiting for approval" unit-tested only; status read from the newest 100 tasks.
 
 ### S6-T05 — Agent detail pages
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED
 - **Dependencies:** S6-T04
 - **Completion criteria:**
-  - [ ] Shows profile, skills, identity and recent work.
+  - [x] Shows profile, skills, identity and recent work.
 - **Evidence required:** browser run.
-- **Current evidence:** agent page, profile, skills panel and identity component exist.
+- **Current evidence:** E44 (`docs/evidence/S6-T05.md`), 2026-12-05: local browser run; profile, skills, identity and recent work shown.
 - **Verification:** browser run.
-- **Notes:** none.
+- **Notes:** local only; connected identity state not shown in a browser; stale "no connect button" text on the page (S6-T10).
 
 ### S6-T06 — Task tracking
 - **Status:** VERIFIED
@@ -1000,64 +1031,64 @@ claimed as rerun.
 - **Notes:** pure-logic frontend tests only (no DOM test setup); polling, not push; a delegated task shows its specialists' results but not each specialist's own steps.
 
 ### S6-T07 — Approval inbox
-- **Status:** NOT STARTED
+- **Status:** VERIFIED
 - **Dependencies:** S3-T12
 - **Completion criteria:**
-  - [ ] Pending approvals are listed and approved, rejected or changed with the exact payload shown.
+  - [x] Pending approvals are listed and approved, rejected or changed with the exact payload shown.
 - **Evidence required:** browser run.
-- **Current evidence:** API exists; no UI.
-- **Verification:** approve one real action.
-- **Notes:** none.
+- **Current evidence:** E41; E52 (`docs/evidence/S6-T07.md`), 2026-12-05: owner-only decisions enforced by the backend, an email approval bypass closed, inbox context and decision history; local browser with fixture approvals and a fake provider.
+- **Verification:** approve one real action: done 2026-12-06 (`docs/evidence/S6-T07-T10-live-run.md`): a real `gmail.send_message` to the throwaway account itself, rejected once, then approved by the owner in the page, executed once, shown used, repeat refused.
+- **Notes:** one throwaway Gmail account, scripted agent, local app. Only email and chat replies can be changed (on their review page, fake provider only); other actions are rejected and asked again. Computer actions cannot be approved or executed.
 
 ### S6-T08 — Results and history
-- **Status:** NOT STARTED
+- **Status:** VERIFIED
 - **Dependencies:** S6-T06
 - **Completion criteria:**
-  - [ ] Completed work, outputs and a searchable history are available.
+  - [x] Completed work, outputs and a searchable history are available.
 - **Evidence required:** browser run.
-- **Current evidence:** API for results exists; no UI.
+- **Current evidence:** E41; E48 (`docs/evidence/S6-T08.md`) and E53 (`docs/evidence/stage6-final-local-pass.md`), 2026-12-05: results and files, and a history that searches, filters and pages through requests older than the newest 100, in a local browser with the scripted model.
 - **Verification:** browser run.
-- **Notes:** none.
+- **Notes:** local scope. Search covers title, description and a chat request's full text, not results or files. The late-word search and full Goal display (2026-12-05) are tested offline, not in a browser.
 
 ### S6-T09 — Usage display
-- **Status:** NOT STARTED
+- **Status:** VERIFIED
 - **Dependencies:** S2-T08
 - **Completion criteria:**
-  - [ ] Usage and spend are shown for the tenant.
+  - [x] Usage and spend are shown for the tenant.
 - **Evidence required:** browser run.
-- **Current evidence:** API only.
+- **Current evidence:** E50 (`docs/evidence/S6-T09.md`), 2026-12-05: the usage page matches the existing usage API in a local browser; empty, failure and tenant-isolation checks passed; a recorded cost (disposable fixture) is shown.
 - **Verification:** browser run.
-- **Notes:** none.
+- **Notes:** local scope. Spend appears only where a cost was recorded; no price list is configured, so otherwise the page says cost is unavailable. Cost calculation is not part of this verification.
 
 ### S6-T10 — Integration settings
-- **Status:** IN PROGRESS
+- **Status:** VERIFIED
 - **Dependencies:** S4-T18
 - **Completion criteria:**
-  - [ ] A client connects, reauthorises or disconnects permitted integrations.
+  - [x] A client connects, reauthorises or disconnects permitted integrations.
 - **Evidence required:** browser run.
-- **Current evidence:** an external-identity component shows an agent's identity; no connect flow.
-- **Verification:** browser run.
-- **Notes:** none.
+- **Current evidence:** E51 (`docs/evidence/S6-T10.md`), 2026-12-05: an Integrations page connects, reconnects and disconnects key-based accounts against a fake provider in a local browser; the OAuth connect, callback, reconnect and disconnect lifecycle against a fake Google. Provider revocation is recorded as confirmed or unconfirmed.
+- **Verification:** browser run, plus the live Gmail checklist run 2026-12-06 (`docs/evidence/S6-T07-T10-live-run.md`).
+- **Notes:** live with one throwaway Google account and the existing OAuth client in testing mode: connect, a live read, refused renewal shown on the page and to the agent, same-account reconnect, disconnect confirmed by Google's revoke call, no callback code in local logs. NOT exercised live (offline only): a different-account reconnect refusal, shared-account disconnect, refused refresh while sending a reply, hosting or proxy logs; the cancel-at-Google path was not run. A setup failure (Google `access_denied`, then a failed identity lookup until the Gmail API was enabled) was fixed outside the product.
 
 ### S6-T11 — File uploads and attachments
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED
 - **Dependencies:** S1-T12
 - **Completion criteria:**
-  - [ ] A file attached in chat reaches the agent and is listed in the conversation.
+  - [x] A file attached in chat reaches the agent and is listed in the conversation.
 - **Evidence required:** browser run.
-- **Current evidence:** attachments component and files API exist.
+- **Current evidence:** E45 (`docs/evidence/S6-T11.md`), 2026-12-05: a harmless text file attached through the chat control was stored, listed under the message, reached the specialist's model context and appeared in its findings and report. Local, SCRIPTED model.
 - **Verification:** browser run with a real file.
-- **Notes:** none.
+- **Notes:** scripted only: attachment use by a live model is not tested; OS file picker not exercised; one text file (PDF upload covered by backend tests).
 
 ### S6-T12 — Generated artifact access
-- **Status:** IN PROGRESS
+- **Status:** VERIFIED
 - **Dependencies:** S6-T11
 - **Completion criteria:**
-  - [ ] Files an agent produces can be opened or downloaded by the right tenant only.
+  - [x] Files an agent produces can be opened or downloaded by the right tenant only.
 - **Evidence required:** browser run.
-- **Current evidence:** file content route exists; no verified UI.
+- **Current evidence:** E46 (`docs/evidence/S6-T12.md`), 2026-12-05: owner download in the browser returned the exact bytes; a second test tenant got 404 and unauthenticated calls 401, with no file bytes.
 - **Verification:** browser run.
-- **Notes:** none.
+- **Notes:** local storage and two disposable tenants only.
 
 ### S6-T13 — Email draft review screen
 - **Status:** VERIFIED
@@ -1284,6 +1315,234 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2026-12-06 — S5-T02 verified at local scope
+- **Affected tasks:** S5-T02 VERIFIED; Stage 5 now 2 of 11, total 68 of 108.
+- **Evidence:** `docs/evidence/S5-T02.md`. Migration `ad1_0001` (throwaway databases only); 7 real-PostgreSQL tests, HTTP check 8 of 8, local browser create-then-sign-in-as-owner. Not applied to the development database.
+
+### 2026-12-06 — S5-T01 verified at local scope
+- **Affected tasks:** S5-T01 VERIFIED; Stage 5 now 1 of 11, total 67 of 108.
+- **Evidence:** `docs/evidence/S5-T01.md`. Real PostgreSQL stack HTTP check 8 of 8; local browser staff, client and signed-out runs; 148 frontend tests. Local scope only.
+
+### 2026-12-05 — mailbox move is one locked database function
+- **Affected tasks:** S6-T10 (status unchanged); counts unchanged.
+- **Change:** `rl1_0001` rewritten (throwaway databases only): `nexoro_auth.relink_mailbox`, single-use claim bound to the
+  old connection, owner rows locked. Replaces the two entries below on enforcement and the stale-snapshot note.
+- **Evidence:** `docs/evidence/S6-T07-dry-run.md`. 0 failed; offline only, not live.
+
+### 2026-12-05 — mailbox move: signed owner authorisation, audit, catalog snapshot
+- **Affected tasks:** S6-T10 (status unchanged); counts unchanged.
+- **Change:** `rl1_0001` (throwaway databases only); catalog snapshot reconciled through `rl1_0001`, triggers added.
+- **Evidence:** `docs/evidence/S6-T07-dry-run.md`. Not live.
+
+### 2026-12-05 — mailbox move enforced by the database
+- **Affected tasks:** S6-T10 (status unchanged); counts unchanged.
+- **Change:** `rl1_0001` (not applied anywhere but throwaway databases) now adds two triggers.
+- **Evidence:** `docs/evidence/S6-T07-dry-run.md`. Catalog golden snapshot is stale and not updated. Not live.
+
+### 2026-12-05 — fixed: a mailbox can be re-added after disconnect
+- **Affected tasks:** S6-T10 (status unchanged); counts unchanged.
+- **Change:** migration `rl1_0001`; not applied to any existing database.
+- **Evidence:** `docs/evidence/S6-T07-dry-run.md`. 391 + 42 tests; fake-Google dry run 0 failed. Not live.
+
+### 2026-12-05 — fixed: a send with an unclear result is not offered again
+- **Affected tasks:** S6-T07 (status unchanged); counts unchanged.
+- **Evidence:** `docs/evidence/S6-T07-dry-run.md`. 501 affected tests; fake-Google dry run 50 checks. Not live.
+
+### 2026-12-05 — S6-T07 restricted launcher and fake-Google dry run
+- **Affected tasks:** S6-T07 and S6-T10 (statuses unchanged); counts unchanged.
+- **Evidence:** `docs/evidence/S6-T07-dry-run.md`. Fake provider; Google not contacted; live run not approved.
+- **Found:** after an unclear send the app asks to send again; a mailbox cannot be re-added after disconnect (409).
+
+### 2026-12-05 — S6-T02 accepted by the owner
+- **Affected tasks:** S6-T02 (IMPLEMENTED — UNVERIFIED → VERIFIED, local scope); NEXT ACTION; counts.
+- **Decision:** in-app notifications are enough for the dashboard. No email, push or read state. Evidence: E49, E53.
+
+### 2026-12-05 — S6-T01 verified with two real accounts
+- **Affected tasks:** S6-T01 (IMPLEMENTED — UNVERIFIED → VERIFIED, local scope); NEXT ACTION; counts.
+- **Evidence:** `docs/evidence/S6-T01.md`, "Run 2 result".
+
+### 2026-12-05 — S6-T10 refused-refresh recording
+- **Completed work:** migration `rr1_0001` and the code that records and shows a refused sign-in refresh. Approved for the file, code and disposable databases only.
+- **Affected tasks:** S6-T10 (stays IMPLEMENTED — UNVERIFIED); NEXT ACTION; counts unchanged.
+- **Not done:** `rr1_0001` is not applied to the dev or production database; no live Google call; uncommitted.
+
+### 2026-12-05 — Stage 6: Google account safety and full-request search
+
+Reconnect refuses a different Google account; disconnect no longer ends a possibly shared grant; history searches and
+shows the whole chat request. Showing a refused refresh from sync, reconciliation or rotation waits for an approved
+migration. Offline tests only; no live call, migration or commit.
+
+### 2026-12-05 — Stage 6: final local implementation pass
+
+History searches and pages through all requests (S6-T08 VERIFIED, local). Customer workflow and two-customer check
+repeated on a local production build. Integration gaps reviewed; three need a migration or a product decision and
+were not made. S6-T01, T02, T07 and T10 stay open. No live call, migration or commit.
+
+### 2026-12-05 — S6-T01: two-customer check on a local production build
+
+Disposable accounts and a stand-in sign-in: sign-in, expiry, sign-out, failed sign-out, account switching, Back/Forward
+and cross-workspace refusal passed. No real account or provider. S6-T01 stays IMPLEMENTED — UNVERIFIED; counts unchanged.
+
+### 2026-12-05 — S6-T01: closure check prepared, blocked
+
+The two-customer checklist was wrong and is replaced. A real check needs two existing accounts in two throwaway
+workspaces; the local stack seeds one. Nothing was launched. S6-T01 stays IMPLEMENTED — UNVERIFIED; counts unchanged.
+
+### 2026-12-05 — S6-T01: sign-out and caching faults fixed
+
+A late token refresh could sign a signed-out account back in, a failed sign-out looked successful, and downloads could
+be cached. All fixed with focused tests (fake provider, throwaway database). No browser, production or real-account
+check. S6-T01 stays IMPLEMENTED — UNVERIFIED; counts unchanged.
+
+### 2026-12-05 — S6-T01: expiry fault fixed, real-account checklist
+
+A session that ended during some actions left the customer's page up; the API client now loads the sign-in page.
+Offline tests only. S6-T01 stays IMPLEMENTED — UNVERIFIED; counts unchanged.
+
+### 2026-12-05 — S6-T07: browser tools traced, chat edit checked
+
+`browser.click` and `browser.type` cannot perform a computer action and stay unblocked. Chat edit and approve passed in
+a local browser (fake provider, nothing sent). S6-T07 stays IMPLEMENTED — UNVERIFIED: no real action has been approved
+and run.
+
+### 2026-12-05 — S6-T07: execution guard and edited-reply browser check
+
+An already approved computer action could still run; the executor now refuses it. Edit, then approve by the same
+owner, verified in a local browser (fake provider, nothing sent). S6-T07 stays IMPLEMENTED — UNVERIFIED: no real
+action has been approved and run.
+
+### 2026-12-05 — S6-T07: final hardening
+
+The computer-action block moved into the approval service. Owner decided that an owner may approve their own edit;
+the editor is now recorded on the new version's approval event, without a migration. Offline tests only. S6-T07 stays
+IMPLEMENTED — UNVERIFIED.
+
+### 2026-12-05 — S6-T07: policy consistency pass
+
+The general approval route now refuses computer actions (rejection still works); offline tests only. Whether an owner
+may approve a reply they edited is not settled by any document: reported to the owner, nothing changed. S6-T07 stays
+IMPLEMENTED — UNVERIFIED.
+
+### 2026-12-05 — S6-T07: approval permissions and editing
+
+Closed a route that approved an email without its review checks; added task, account, state and decision history to
+the inbox. No migration. Local and fake only. S6-T07 stays IMPLEMENTED — UNVERIFIED; counts unchanged.
+
+### 2026-12-05 — Stage 6: OAuth safety fixes and minimum notifications
+
+Callback code kept out of the web request log; refused refresh shown without changing stored state; reconnect also
+for an active connection; in-app notifications on the dashboard. No migration. Local and fake only. S6-T02 and
+S6-T10 stay IMPLEMENTED — UNVERIFIED; counts unchanged.
+
+### 2026-12-05 — Stage 6: OAuth integration gap
+
+- **Affected tasks:** S6-T09 (→ VERIFIED, local scope); S6-T10 (IN PROGRESS → IMPLEMENTED — UNVERIFIED); S6-T02 unchanged; evidence E50, E51; NEXT ACTION; counts.
+- **Completed work:** OAuth callback page, connect and reconnect; provider revocation recorded as confirmed or unconfirmed.
+- **Evidence gaps:** fake provider only; callback code in web logs; refused refresh token not expired.
+
+### 2026-12-05 — Stage 6 Group 2: integrations (offline)
+
+- **Affected tasks:** S6-T10 (stays IN PROGRESS); evidence E51; NEXT ACTION.
+- **Completed work:** integrations page for key-based accounts on the existing connection API.
+- **Evidence gaps:** no OAuth connect or reauthorise; fake provider only; nothing live.
+
+### 2026-12-05 — Stage 6 Group 2: usage
+
+- **Affected tasks:** S6-T09 (NOT STARTED → IMPLEMENTED — UNVERIFIED); evidence E50; NEXT ACTION.
+- **Completed work:** customer usage page on the existing usage API.
+- **Evidence gaps:** no price list, so no spend; scripted token counts.
+
+### 2026-12-05 — Stage 6 Group 2: dashboard
+
+- **Affected tasks:** S6-T02 (stays IMPLEMENTED — UNVERIFIED); evidence E49; NEXT ACTION.
+- **Completed work:** active tasks, recent tasks and approvals waiting on the workspace home.
+- **Evidence gaps:** no notifications feature; scripted model; seeded approval.
+
+### 2026-12-05 — Stage 6 Group 1: results and history
+
+- **Affected tasks:** S6-T08 (stays IMPLEMENTED — UNVERIFIED); evidence E48; NEXT ACTION.
+- **Evidence gaps:** search reaches only recent tasks; owner decision on sufficiency pending.
+
+### 2026-12-05 — Stage 6 Group 1: sign-in and tenant isolation
+
+- **Affected tasks:** S6-T01 (stays IMPLEMENTED — UNVERIFIED); evidence E47.
+- **Completed work:** fixed an unusable sign-in screen after logout, and cached pages of a signed-out customer reappearing briefly on Back.
+- **Evidence gaps:** the real-user check of expiry and isolation.
+
+### 2026-12-05 — Stage 6 Group 1: attachments and generated files
+
+- **Affected tasks:** S6-T11 (IMPLEMENTED — UNVERIFIED → VERIFIED, scripted scope), S6-T12 (IN PROGRESS → VERIFIED, local scope); evidence E45, E46; counts.
+- **Evidence gaps:** no live model; no hosted file storage.
+
+### 2026-12-05 — Stage 6 Group 1: team view and agent pages
+
+- **Affected tasks:** S6-T04, S6-T05 (IMPLEMENTED — UNVERIFIED → VERIFIED, local browser scope); evidence E43, E44; counts.
+- **Evidence gaps:** local scripted stack only; approval-waiting badge and connected identity not shown in a browser.
+
+### 2026-12-05 — Real sign-in checked locally
+
+- **Affected tasks:** S6-T01 (stays IMPLEMENTED — UNVERIFIED); evidence E42.
+- **Status changes:** none.
+- **Evidence gaps:** expiry, second tenant; no hosted workspace. The Supabase logout call added afterwards is mock-tested only.
+
+### 2026-12-05 — Customer application journey completed locally
+
+- **Affected tasks:** S6-T07 and S6-T08 (NOT STARTED → IMPLEMENTED — UNVERIFIED); NEXT ACTION; evidence E41.
+- **Completed work:** approval inbox, shared workspace navigation, chat links to details and approvals, produced files on task detail, history search.
+- **Status changes:** as above; verified count unchanged.
+- **Blockers:** hosted sign-in unverified.
+- **Evidence gaps:** scripted model; approvals seeded; full suite not run.
+
+### 2026-12-05 — S4-T17 session kept across the approval pause (offline)
+
+- **Affected tasks:** S4-T17 (stays IMPLEMENTED — UNVERIFIED).
+- **Completed work:** parked sessions, approval bound to the session, `computer_session_lost` fail-closed path, release by the worker sweep.
+- **Evidence:** E40.
+- **Status changes:** none.
+- **Blockers:** the approver cannot see the screen; no real environment behind `computer`; real-model run needs approval.
+- **Evidence gaps:** offline only; single process; real sandbox idle behaviour unknown; full suite not run.
+
+### 2026-12-05 — S4-T17 approval gate for click and type (offline)
+
+- **Affected tasks:** S4-T17 (stays IMPLEMENTED — UNVERIFIED).
+- **Completed work:** screen-bound, single-use owner approval; fresh screen check before execution; stale approvals revoked; one approved action per step.
+- **Evidence:** E39.
+- **Status changes:** none.
+- **Decisions:** owner: no screenshot bytes are stored; no screen history.
+- **Blockers:** no environment that survives the approval pause; the approver cannot see the screen; real-model run needs approval.
+- **Evidence gaps:** offline only; screen approval not run on PostgreSQL; full suite not run.
+
+### 2026-12-05 — S4-T17 screen image to model (offline); S4-T19 paused
+
+- **Affected tasks:** S4-T17 (stays IMPLEMENTED — UNVERIFIED); S4-T19a and S4-T19b paused indefinitely by the owner, statuses unchanged.
+- **Completed work:** image input in the model contract and both adapters; validated PNG screenshots up to 1280x800; clicks and typing need an observed screen and clicks must fall inside it; only the newest screen stays in the conversation; the task stores hash, size and actions, not the image.
+- **Evidence:** E38.
+- **Status changes:** none.
+- **Blockers:** no real environment backend (S7-T01 or a narrower one, not decided); screenshot retention not decided; `computer.click` does not require approval; real-model run needs approval.
+- **Evidence gaps:** offline only; PostgreSQL tests and the full suite not run.
+
+### 2026-12-04 — S4-T19 split; S4-T19a inbound phone MOCK-VERIFIED (offline)
+
+- **Affected tasks:** S4-T19 (NOT STARTED, split) → S4-T19a (MOCK-VERIFIED) and S4-T19b (BLOCKED).
+- **Original criterion, kept verbatim:** "- [ ] An agent has a provider number; inbound and outbound calls or texts pass the same guards." (evidence required: live run). It is not met and not marked verified. Texts are not covered by either half: the provider offers no SMS today and the owner left SMS out of the inbound scope.
+- **Reason for the split:** inbound can be built on documented behaviour; controlled outbound depends on an unverified own-agent WebSocket path and permissions.
+- **Completed work:** `agentidentity_phone` connector, owner-only number operations with release approval, call records and one Lead-routed follow-up task per call, migration `ph1_0001`.
+- **Evidence:** E37.
+- **Status changes:** S4-T19a and S4-T19b. Stage 4 total 22 → 23, overall total 107 → 108; verified counts unchanged (19; 58).
+- **Decisions:** market US/Canada; Agent Identity first; inbound default `auto_reject`; every outbound call needs the owner's approval.
+- **Blockers:** live run needs a separately approved packet; none approved.
+- **Evidence gaps:** provider request and event shapes are unconfirmed against a live account; the full backend suite was not run; D6's stale test still fails.
+
+### 2026-12-04 — Shared channel foundation and S4-T20 Slack adapter (offline)
+
+- **Affected tasks:** S4-T20 (NOT STARTED → IMPLEMENTED — UNVERIFIED). The shared foundation is not a tracker task.
+- **Completed work:** channel kinds `chat` and `phone` (migration `ck1_0001`); a neutral signed webhook; owner adoption of a workspace; Slack adapter with owner-supplied bot token and signing secret; validation errors no longer repeat the submitted body; review wording made neutral.
+- **Evidence:** E36.
+- **Status changes:** S4-T20 only. Verified counts unchanged (58 of 107).
+- **Decisions:** Slack, with each client's own app.
+- **Blockers:** live run needs a real Slack app and workspace, a public HTTPS endpoint, and the migration on the target database; none approved.
+- **Evidence gaps:** nothing was run against Slack; the review screens were not opened in a browser; the full backend suite was not run.
 
 ### 2026-12-03 — S3-T16 VERIFIED (live run), Stage 3 complete
 

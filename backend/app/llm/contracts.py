@@ -54,12 +54,22 @@ class ToolUse(_Strict):
     input: dict[str, Any]
 
 
+class Image(_Strict):
+    """A picture a tool returned (a screenshot): sent to the model, never stored with the task."""
+
+    media_type: Literal["image/png"] = "image/png"
+    data: Annotated[str, StringConstraints(min_length=1, max_length=800_000)]  # base64
+    width: Annotated[int, Field(ge=1)]
+    height: Annotated[int, Field(ge=1)]
+
+
 class Turn(_Strict):
     role: Literal["user", "assistant", "tool"]
     text: str = ""
     tool_uses: tuple[ToolUse, ...] = ()  # assistant turns: what the model asked for
     tool_use_id: str | None = None  # tool turns: which request this answers
     is_error: bool = False
+    image: Image | None = None  # tool turns only
 
 
 class ModelRequest(_Strict):

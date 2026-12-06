@@ -32,7 +32,6 @@ never an automatic resend."""
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime
-from email.utils import parseaddr
 from enum import StrEnum
 from threading import Lock
 from typing import Protocol
@@ -44,9 +43,10 @@ from app import telemetry
 from app.agents.models import AgentLifecycle
 from app.agents.repository import AgentRepository
 from app.agents.service import MANAGE_ROLES
-from app.comms.models import ChannelStatus
+from app.comms.kinds import RULES, reply_payload, reply_subject
+from app.comms.models import ChannelKind, ChannelStatus
 from app.comms.repository import ChannelRepository
-from app.connectors.executor import approval_digest
+from app.connectors.executor import DEFINITELY_NOT_SENT, approval_digest
 from app.connectors.models import ConnectionStatus
 from app.connectors.provider import ToolRegistry
 from app.connectors.repository import ConnectorRepository
@@ -72,7 +72,6 @@ SEND_TOOLS = {
 SEND_TOOL = SEND_TOOLS["agentmail"]  # the original name, kept for existing callers
 MAX_BODY = 20_000
 APPROVAL_TTL_SECONDS = 86_400  # an approval of a draft's exact content lives 24 hours (S4-T13)
-_EMAIL = re.compile(r"^[^\s@<>,;\"\\]{1,64}@[^\s@<>,;\"\\]{1,190}$")
 
 
 class ReplyStatus(StrEnum):
@@ -135,6 +134,7 @@ class ReplyReview(BaseModel):
     proposal: ReplyProposal
     inbound: InboundView
     version: str  # the first 12 characters of the content hash the approval is bound to
+    kind: ChannelKind = ChannelKind.EMAIL  # for wording only
     state: str  # PENDING_REVIEW, BLOCKED, APPROVED, SENDING, SENT (accepted by the provider), SEND_UNCERTAIN, REJECTED, EXPIRED, SUPERSEDED or FAILED
     thread_changed: bool
     expires_at: datetime | None
@@ -359,18 +359,6 @@ class InMemoryReplyRepository:
 # Nothing ever resends on its own; an uncertain one waits for a person (``resolve``).
 UNCERTAIN = "outcome_unknown"
 NOT_SENT = "confirmed_not_sent"
-DEFINITELY_NOT_SENT = frozenset(
-    {
-        "approval_rejected", "approval_required", "approval_unavailable", "approval_expired",
-        "rate_limited", "credential_unavailable", "invalid_input", "bad_request", "unauthorized",
-        "forbidden", "not_found", "not_configured", "unknown_tool", "provider_missing",
-        "agent_disabled", "agent_inactive", "connection_not_granted", "connection_unusable",
-        "insufficient_scopes", "skill_not_assigned", "task_mismatch", "task_scope_invalid",
-        "task_scope_missing", "tool_disabled", "tool_not_required_by_skill",
-        "tool_outside_task_scope", "resource_check_failed", "channel_required", "no_channel",
-        "send_not_permitted",
-    }
-)  # fmt: skip
 
 
 def failure_code(code: str | None) -> str:
@@ -378,36 +366,7 @@ def failure_code(code: str | None) -> str:
     return code if code in DEFINITELY_NOT_SENT else UNCERTAIN
 
 
-_THREAD = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _LINE_BREAK = re.compile(r"[\r\n]")
-_RFC_ID = re.compile(r"^<[^\s<>]{1,300}>$")
-
-
-def _threading(provider: str, thread_id: str, message_id: str) -> dict[str, str]:
-    """What makes the reply belong to the original conversation, per provider. AgentMail: its reply
-    endpoint, addressed by the provider message id. Gmail: threadId plus In-Reply-To/References (the
-    RFC Message-ID). A field the original lacks is left out, never invented."""
-    if provider in ("agentmail", "agentidentity"):
-        return {"reply_to": message_id} if message_id and " " not in message_id else {}
-    if provider == "gmail":
-        out: dict[str, str] = {}
-        if _THREAD.match(thread_id):
-            out["thread_id"] = thread_id
-        if _RFC_ID.match(message_id):
-            out["in_reply_to"] = message_id
-        return out
-    return {}
-
-
-def _recipient(sender: str) -> str | None:
-    address = parseaddr(sender)[1].strip()
-    return address if _EMAIL.match(address) else None
-
-
-def _subject(original: str) -> str:
-    clean = " ".join(original.split())
-    clean = clean if re.match(r"(?i)re:\s", clean) else f"Re: {clean or '(no subject)'}"
-    return clean[:300]
 
 
 class ReplyService:
@@ -495,6 +454,7 @@ class ReplyService:
         *,
         subject: str | None = None,
         expect_to: list[str] | None = None,
+        edited_by: UUID | None = None,
     ) -> ReplyProposal | None:
         sp = service.principal
         if agent_id is None:
@@ -505,13 +465,13 @@ class ReplyService:
             return None
         channel = self._channels.get_channel(sp, event.channel_id) if event else None
         agent = self._agents.get(sp, agent_id)
-        recipient = _recipient(event.sender) if event else None
+        recipient = RULES[channel.kind].recipient(event) if event and channel else None
         body = text.strip()[:MAX_BODY]
         if event is None or channel is None or agent is None or recipient is None or not body:
             return None  # nothing a person could review and send
         if expect_to is not None and expect_to != [recipient]:
             return None  # a draft addressed to anyone but the sender is never offered
-        subject = subject if subject is not None else _subject(event.subject)
+        subject = reply_subject(channel.kind, event.subject, subject)
         if not subject or len(subject) > 300 or _LINE_BREAK.search(subject):
             return None
         proposal_id = uuid5(NAMESPACE_URL, f"nexoro-reply:{sp.tenant.tenant_id}:{origin_task_id}")
@@ -523,7 +483,9 @@ class ReplyService:
             ),
             None,
         )
-        send_tool = SEND_TOOLS.get(channel.provider, "")
+        send_tool = SEND_TOOLS.get(channel.provider) or str(
+            getattr(self._registry.provider(channel.provider), "send_tool", "")
+        )
         skill_id = self._send_skill(service, agent.id, send_tool)
         tool = self._registry.tool(send_tool)
         blocked: str | None = None
@@ -554,12 +516,7 @@ class ReplyService:
             blocked_reason=blocked,
         )
         if blocked is None and skill_id is not None and tool is not None:
-            payload = {
-                "to": [recipient],
-                "subject": subject,
-                "text": body,
-                **_threading(channel.provider, event.thread_id, event.message_id),
-            }
+            payload = reply_payload(channel.kind, channel.provider, recipient, subject, body, event)
             send = self._tasks.create_for_connector(
                 service,
                 agent_id=agent.id,
@@ -606,6 +563,7 @@ class ReplyService:
                     payload=resolved,
                     payload_digest=digest,
                     ttl_seconds=self._ttl,
+                    edited_by=edited_by,
                 ),
             )
             if asked is None:
@@ -779,6 +737,12 @@ class ReplyService:
         """Where a person can look to settle an uncertain send. Nexoro makes no automatic provider query
         and never resends; whatever the Sent folder shows is what the owner records."""
         channel = self._channels.get_channel(principal, proposal.channel_id)
+        if channel is not None and channel.kind is not ChannelKind.EMAIL:
+            return (
+                f"Look in the conversation with {proposal.recipient} at {proposal.inbox_address} for this "
+                "message. If it is there, record it as sent (the provider accepted it; that is not proof of "
+                "delivery); if it is not, record it as not sent. Nothing is ever resent automatically."
+            )
         where = (
             f"Search the Sent folder of {proposal.inbox_address} (Gmail: in:sent to:{proposal.recipient})"
             if channel is not None and channel.provider == "gmail"
@@ -804,7 +768,12 @@ class ReplyService:
         were (the approval is revoked or rejected, never revived, and an expired one stays expired); the
         new one has its own send task, content hash and approval, which a person must decide again. The
         chain is linear: the new proposal's origin is the old one's send task, so concurrent revisions
-        of one proposal collapse to one (a different edit loses with ``ConflictError``)."""
+        of one proposal collapse to one (a different edit loses with ``ConflictError``).
+
+        Policy: the editing owner may approve their own edit (an explicit exception to "nobody approves
+        their own request", decided 2026-12-05). Three identities are kept apart on the new send task:
+        the requester (the platform, ``approvals.requested_by``), the editor (``edited_by`` on its
+        ``approval.requested`` event) and the approver (``approvals.decided_by``)."""
         self._require_reviewer(principal)
         old = self.get_proposal(principal, reply_id)  # 404 across tenants
         if service.principal.tenant.tenant_id != principal.tenant.tenant_id:
@@ -817,6 +786,9 @@ class ReplyService:
             raise ConflictError
         if _LINE_BREAK.search(new_subject):
             raise ConflictError
+        channel = self._channels.get_channel(principal, old.channel_id)
+        if channel and RULES[channel.kind].fixed_subject and new_subject != old.subject:
+            raise ConflictError  # this kind has no subject: refused before anything is withdrawn
         existing = self._successor(principal, old)
         if existing is not None:
             if (existing.subject, existing.body) == (new_subject, new_body):
@@ -838,6 +810,7 @@ class ReplyService:
             new_body,
             subject=new_subject,
             expect_to=[old.recipient],
+            edited_by=None if unchanged else principal.user_id,  # a renewal edits nothing
         )
         if fresh is None or (fresh.subject, fresh.body) != (new_subject, new_body):
             raise ConflictError  # could not be proposed, or a concurrent different revision won
@@ -915,8 +888,10 @@ class ReplyService:
             )
         else:
             state = proposal.status.value.upper()  # REJECTED or SENT
+        channel = self._channels.get_channel(principal, proposal.channel_id)
         return ReplyReview(
             proposal=proposal,
+            kind=channel.kind if channel else ChannelKind.EMAIL,
             inbound=InboundView(
                 sender=event.sender, subject=event.subject, text=event.text,
                 thread_id=event.thread_id, message_id=event.message_id, received_at=event.received_at,
@@ -946,6 +921,8 @@ class ReplyService:
             is ApprovalStatus.EXPIRED
         ):
             raise ConflictError  # the 24 hours are over: an old decision authorizes nothing
+        if payload_digest != proposal.payload_digest:
+            raise ConflictError  # a decision about some other message, even when repeated
         if proposal.status is not ReplyStatus.PENDING:
             if (
                 proposal.reviewer_id == principal.user_id
@@ -959,8 +936,6 @@ class ReplyService:
             or proposal.blocked_reason
         ):
             raise ConflictError  # cannot be sent as things stand
-        if payload_digest != proposal.payload_digest:
-            raise ConflictError  # a decision about some other message
         if self._thread_changed(principal, proposal):
             raise ConflictError  # a newer message arrived in the thread: a person must look again
         agent = self._agents.get(principal, proposal.agent_id)

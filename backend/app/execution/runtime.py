@@ -37,9 +37,9 @@ from app.comms.postgres import PostgresChannelRepository
 from app.comms.pubsub import load_push_config
 from app.comms.replies import ReplyService
 from app.comms.reply_postgres import PostgresReplyRepository
-from app.comms.service import ChannelService
+from app.comms.service import ChannelService, channel_guards
 from app.comms.worker import InboundWorker
-from app.connectors import agentidentity, agentmail, crypto, gmail
+from app.connectors import agentidentity, agentidentity_phone, agentmail, crypto, gmail, slack
 from app.connectors.browser import BrowserProvider
 from app.connectors.executor import ToolExecutor
 from app.connectors.postgres import PostgresConnectorRepository
@@ -208,6 +208,8 @@ def build_connector_catalog(
         gmail.GmailProvider(gmail.load_config(environ)),
         agentmail.AgentMailProvider(),
         agentidentity.AgentIdentityProvider(),
+        slack.SlackProvider(),
+        agentidentity_phone.AgentIdentityPhoneProvider(),
     ]
     if sandbox_backend_name(environ) == "e2b":
         providers.append(BrowserProvider())
@@ -294,6 +296,7 @@ def build_runtime(
             agentmail.CONNECTOR_ID: channel_service.guard,
             agentidentity.CONNECTOR_ID: channel_service.guard,
             gmail.SEND_TOOL: channel_service.guard,
+            **channel_guards(registry, channel_service.guard),
         },
         journal=DraftJournal(channel_repository, draft_ledger),
     )  # fmt: skip
@@ -430,6 +433,8 @@ def _inbound_worker(
         agents,
         tasks,
         dict(models.tier_aliases) if models is not None else {},
+        usage=UsageService(PostgresUsageRepository(engine, signer), task_repository),
+        connectors=connectors,
     )
     push = load_push_config(environ)
     google = registry.provider(gmail.CONNECTOR_ID)

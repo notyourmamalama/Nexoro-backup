@@ -533,3 +533,32 @@ def test_recovery_of_one_blocked_event_without_any_new_email(m: AID) -> None:
         pull(m, box) == DraftSweep() and len(tasks_of(m)) == 1
     )  # 7. a duplicate sync adds nothing
     assert len(m.channels.events(OWNER, box.id)) == 1  # and no new email was ever needed
+
+
+def test_the_planner_holds_events_while_staff_stop_everything_the_tenant_or_the_agent(
+    m: AID,
+) -> None:
+    """S5-T11 inbound gate: no task, no attempt, no failure; the resume plans the same stored event."""
+    _, agent, box = rig(m)
+    for hold, release in (
+        (
+            lambda: setattr(m.task_repo, "halted", True),
+            lambda: setattr(m.task_repo, "halted", False),
+        ),
+        (
+            lambda: m.task_repo.suspended.add(OWNER.tenant.tenant_id),
+            lambda: m.task_repo.suspended.clear(),
+        ),
+    ):
+        hold()
+        assert pull(m, box) == DraftSweep() and tasks_of(m) == []
+        assert (the_event(m, box).status, the_event(m, box).attempts) == (EventStatus.RECEIVED, 0)
+        release()
+    row = m.agents._rows[(OWNER.tenant.tenant_id, agent)]  # noqa: SLF001
+    m.agents._rows[(OWNER.tenant.tenant_id, agent)] = row.model_copy(update={"staff_stopped": True})  # noqa: SLF001
+    assert planner(m).sweep(OWNER, ignore_backoff=False).routed == 0 and tasks_of(m) == []
+    event = the_event(m, box)
+    assert (event.status, event.attempts, event.error_code) == (EventStatus.RECEIVED, 0, None)
+    m.agents._rows[(OWNER.tenant.tenant_id, agent)] = row  # noqa: SLF001
+    m.clock.advance(seconds=121)  # an agent hold keeps the planner's short lease until it lapses
+    assert planner(m).sweep(OWNER) == DraftSweep(routed=1) and len(tasks_of(m)) == 1

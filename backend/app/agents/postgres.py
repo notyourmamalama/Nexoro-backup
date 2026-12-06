@@ -29,6 +29,7 @@ from app.core.security.infrastructure import InfrastructureReason, Infrastructur
 from app.db.principal_context import SETTING_NAME
 from app.db.tenant_context import TenantContextSigner
 from app.db.tenant_tx import run_in_tenant_transaction
+from app.entitlements import require_agent_room
 from app.llm.contracts import Tier
 from app.memory.postgres import _corrupt, _rows
 from app.skills.errors import ConflictError
@@ -39,7 +40,7 @@ _TXID = "SELECT pg_catalog.txid_current()"
 _SET_CONTEXT = f"SELECT pg_catalog.set_config('{SETTING_NAME}', %s, true)"
 _COLUMNS = (
     "id, tenant_id, name, description, instructions, enabled, created_at, updated_at, coordinator, "
-    "role, lifecycle, parent_agent_id"
+    "role, lifecycle, parent_agent_id, staff_stopped"
 )
 _INSERT = (
     "INSERT INTO nexoro.agents (id, tenant_id, name, description, instructions, enabled, "
@@ -113,6 +114,7 @@ def _as_agent(row: Row, tenant_id: UUID) -> Agent:
         role=row[9],
         lifecycle=row[10],
         parent_agent_id=row[11],
+        staff_stopped=row[12],
     )
     if agent.tenant_id != tenant_id:  # RLS never returns this; refuse if it ever did
         raise InfrastructureUnavailableError(InfrastructureReason.DATABASE)
@@ -174,6 +176,7 @@ class PostgresAgentRepository:
         agent_id = uuid4()
 
         def work(c: Connection) -> Agent:
+            require_agent_room(c, tenant_id)
             rows = _rows(
                 c,
                 _INSERT,

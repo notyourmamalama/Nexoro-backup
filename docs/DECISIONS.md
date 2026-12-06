@@ -1253,10 +1253,10 @@ function-owner-controllers: none
 #### Hook approval: pgrst-ddl-watch
 reviewed-by: Claude Sonnet 5.5 (AI-assisted technical review)
 approved-by: Atul (human project owner)
-reviewed-on: 2026-11-16
-evidence-source: Owner-run read-only capture in the Supabase SQL editor on the TEST project (stage_a_3.json, stage_b_3.json, definitions_3.json, taken after the TEST bootstrap); replayed offline and the definition hash matched across the stage A, stage B and definitions captures
-evidence-review: Body read in full by AI-assisted analysis (Claude): issues NOTIFY pgrst for schema-changing command tags outside pg_temp; no dynamic SQL, no Nexoro schemas; no independent human review is claimed
-properties-verified: Owner, security attributes, search_path, EXECUTE grants, event, tags and enabled state were compared by the T9 evaluator against that capture; no live re-check and no DEV evidence
+reviewed-on: 2026-12-06
+evidence-source: Owner-run read-only capture in the Supabase SQL editor on the STAGING project (definitions-sql output, 2026-12-06); the full function text was pasted, saved and its SHA-256 recomputed offline: it matched the supplied hash. Supersedes the 2026-11-16 TEST-project capture, whose definition differs (the live staging function is newer)
+evidence-review: Body read in full and diffed against the previous approved text by AI-assisted analysis (Claude): still only issues NOTIFY pgrst; the change finds the schema of triggers and rules and also skips auth, realtime, _realtime and storage objects; no dynamic SQL, no Nexoro schemas, search_path still empty; no independent human review is claimed
+properties-verified: Owner, security attributes, search_path, EXECUTE grants, event, tags and enabled state matched the approval in the 2026-12-06 read-only staging preflight; only the definition hash differed; the new text was then reviewed by diff against the 2026-11-16 text
 hash-comparison: match
 trigger: pgrst_ddl_watch
 trigger-event: ddl_command_end
@@ -1276,7 +1276,7 @@ function-kind: f
 function-return-type: event_trigger
 function-language: plpgsql
 function-security-definer: false
-function-definition-sha256: 2b4b5d702ddf70fbd1a05c9825f9f9016d5c0ef97dd3df5f5b012ea23d9b94b1
+function-definition-sha256: 66c99caf2c3af1e5160a809bbd7dc47ae9fb7e583d782168a67402965864c0c2
 function-acl-default: false
 function-execute-acl: PUBLIC, postgres(grantable), supabase_admin
 function-effective-executors: not applicable
@@ -1293,10 +1293,10 @@ function-owner-controllers: none
 #### Hook approval: pgrst-drop-watch
 reviewed-by: Claude Sonnet 5.5 (AI-assisted technical review)
 approved-by: Atul (human project owner)
-reviewed-on: 2026-11-16
-evidence-source: Owner-run read-only capture in the Supabase SQL editor on the TEST project (stage_a_3.json, stage_b_3.json, definitions_3.json, taken after the TEST bootstrap); replayed offline and the definition hash matched across the stage A, stage B and definitions captures
-evidence-review: Body read in full by AI-assisted analysis (Claude): issues NOTIFY pgrst for dropped non-temporary schema objects; no dynamic SQL, no Nexoro schemas; no independent human review is claimed
-properties-verified: Owner, security attributes, search_path, EXECUTE grants, event, tags and enabled state were compared by the T9 evaluator against that capture; no live re-check and no DEV evidence
+reviewed-on: 2026-12-06
+evidence-source: Owner-run read-only capture in the Supabase SQL editor on the STAGING project (definitions-sql output, 2026-12-06); the full function text was pasted, saved and its SHA-256 recomputed offline: it matched the supplied hash. Supersedes the 2026-11-16 TEST-project capture, whose definition differs (the live staging function is newer)
+evidence-review: Body read in full and diffed against the previous approved text by AI-assisted analysis (Claude): still only issues NOTIFY pgrst; the change finds the schema of triggers and rules and also skips auth, realtime, _realtime and storage objects; no dynamic SQL, no Nexoro schemas, search_path still empty; no independent human review is claimed
+properties-verified: Owner, security attributes, search_path, EXECUTE grants, event, tags and enabled state matched the approval in the 2026-12-06 read-only staging preflight; only the definition hash differed; the new text was then reviewed by diff against the 2026-11-16 text
 hash-comparison: match
 trigger: pgrst_drop_watch
 trigger-event: sql_drop
@@ -1316,7 +1316,7 @@ function-kind: f
 function-return-type: event_trigger
 function-language: plpgsql
 function-security-definer: false
-function-definition-sha256: 3a2696133853e17a0456cbfbb233a03815f50895492143e84df983b558d76593
+function-definition-sha256: 853337f0cff2faf3f88c785e0a8a1910b60f9967ed5f9f1f6df4ea0c18a37385
 function-acl-default: false
 function-execute-acl: PUBLIC, postgres(grantable), supabase_admin
 function-effective-executors: not applicable
@@ -1397,15 +1397,15 @@ disposition-rationale: The function is SECURITY INVOKER and runs as the role iss
 #### Hook approval: disposition-pgrst-ddl-watch-invoker-search-path
 reviewed-by: Claude Sonnet 5.5 (AI-assisted technical review)
 approved-by: Atul (human project owner)
-reviewed-on: 2026-11-16
-evidence-source: Owner-run read-only capture in the Supabase SQL editor on the TEST project (stage_a_3.json, stage_b_3.json, definitions_3.json, taken after the TEST bootstrap); replayed offline and the definition hash matched across the stage A, stage B and definitions captures
+reviewed-on: 2026-12-06
+evidence-source: Owner-run read-only capture in the Supabase SQL editor on the STAGING project (definitions-sql output, 2026-12-06); the full function text was pasted, saved and its SHA-256 recomputed offline: it matched the supplied hash. Supersedes the 2026-11-16 TEST-project capture, whose definition differs (the live staging function is newer)
 evidence-review: Finding classified from the full function body and its invoker execution context by AI-assisted analysis (Claude); no independent human review is claimed
-properties-verified: Owner, security attributes, search_path, EXECUTE grants, event, tags and enabled state were compared by the T9 evaluator against that capture; no live re-check and no DEV evidence
+properties-verified: Owner, security attributes, search_path, EXECUTE grants, event, tags and enabled state matched the approval in the 2026-12-06 read-only staging preflight; only the definition hash differed; the new text was then reviewed by diff against the 2026-11-16 text
 hash-comparison: match
 disposition: ACCEPTED_RISK
 disposition-trigger: pgrst_ddl_watch
 disposition-function: extensions.pgrst_ddl_watch
-disposition-function-sha256: 2b4b5d702ddf70fbd1a05c9825f9f9016d5c0ef97dd3df5f5b012ea23d9b94b1
+disposition-function-sha256: 66c99caf2c3af1e5160a809bbd7dc47ae9fb7e583d782168a67402965864c0c2
 disposition-finding-type: invoker search_path
 disposition-finding-detail: function SET clause: search_path=(empty): pg_temp is not listed exactly once and last, so the session's temporary schema is searched first for tables, views and types
 disposition-rationale: The function is SECURITY INVOKER and runs as the role issuing the DDL; a pg_temp schema belongs to one session, so the unqualified type names in the body can only be hijacked by that same session, which gains no privilege it lacks; the body has no dynamic SQL; analysis is AI-assisted, no independent human review is claimed
@@ -1413,15 +1413,15 @@ disposition-rationale: The function is SECURITY INVOKER and runs as the role iss
 #### Hook approval: disposition-pgrst-drop-watch-invoker-search-path
 reviewed-by: Claude Sonnet 5.5 (AI-assisted technical review)
 approved-by: Atul (human project owner)
-reviewed-on: 2026-11-16
-evidence-source: Owner-run read-only capture in the Supabase SQL editor on the TEST project (stage_a_3.json, stage_b_3.json, definitions_3.json, taken after the TEST bootstrap); replayed offline and the definition hash matched across the stage A, stage B and definitions captures
+reviewed-on: 2026-12-06
+evidence-source: Owner-run read-only capture in the Supabase SQL editor on the STAGING project (definitions-sql output, 2026-12-06); the full function text was pasted, saved and its SHA-256 recomputed offline: it matched the supplied hash. Supersedes the 2026-11-16 TEST-project capture, whose definition differs (the live staging function is newer)
 evidence-review: Finding classified from the full function body and its invoker execution context by AI-assisted analysis (Claude); no independent human review is claimed
-properties-verified: Owner, security attributes, search_path, EXECUTE grants, event, tags and enabled state were compared by the T9 evaluator against that capture; no live re-check and no DEV evidence
+properties-verified: Owner, security attributes, search_path, EXECUTE grants, event, tags and enabled state matched the approval in the 2026-12-06 read-only staging preflight; only the definition hash differed; the new text was then reviewed by diff against the 2026-11-16 text
 hash-comparison: match
 disposition: ACCEPTED_RISK
 disposition-trigger: pgrst_drop_watch
 disposition-function: extensions.pgrst_drop_watch
-disposition-function-sha256: 3a2696133853e17a0456cbfbb233a03815f50895492143e84df983b558d76593
+disposition-function-sha256: 853337f0cff2faf3f88c785e0a8a1910b60f9967ed5f9f1f6df4ea0c18a37385
 disposition-finding-type: invoker search_path
 disposition-finding-detail: function SET clause: search_path=(empty): pg_temp is not listed exactly once and last, so the session's temporary schema is searched first for tables, views and types
 disposition-rationale: The function is SECURITY INVOKER and runs as the role issuing the DDL; a pg_temp schema belongs to one session, so the unqualified type names in the body can only be hijacked by that same session, which gains no privilege it lacks; the body has no dynamic SQL; analysis is AI-assisted, no independent human review is claimed
@@ -1462,3 +1462,34 @@ Nothing in this section changes a hook approval, a disposition, the facts record
 - **Evidence classes.** *Independently verified:* none. *Recovered (artifact exists, produced by the owner):* the three TEST captures and the 2026-11-15 console output and screenshot, all under `docs/evidence/`. *Owner-reported (no raw artifact):* the 2026-11-13 supautils `SHOW` values (only the owner's typed values survive in a session message); that the live T9 gate passed in the three canary invocations.
 - **Still unresolved, not verified by anything above:** the deployed supautils version; direct observation of event-trigger firing and function execution roles for all five DDL roles; ownership-transfer behaviour (`ownership-transfer-by` is documentation- and source-based); independent human review (the records were reviewed by an AI-assisted reviewer and approved by the owner); DEV evidence; the raw 2026-11-13 supautils `SHOW` output.
 - **Superseded drafts:** `docs/R7_FACTS_RECORD_DRAFT.md` and `docs/DS1_TEST_AUTHORIZATION_PACKAGE_DRAFT.md` are marked as superseded by the approved records and kept for history.
+
+
+### DS-14 resolved: staff act on clients through audited S4 admin functions (2026-12-06)
+Decision (user: "Use S4 admin functions"). Staff do not get a new context kind or any standing in a client's
+workspace. Each staff action is one `SECURITY DEFINER` function in `nexoro_admin`, owned by `nexoro_admin_definer`.
+The database re-checks the signed context, a one-use purpose claim naming exactly the action, and that the signed user
+is an active platform admin, then writes an audit row. First function: `nexoro_admin.create_tenant` (`ad1_0001`,
+S5-T02). The context's tenant is the NEW tenant, which has no members, so staff gain nothing in any workspace.
+Not applied to the development database. Later staff actions (suspend, limits) add functions the same way.
+
+### Hook approvals may be optional if absent (2026-12-06)
+`ApprovedTrigger.optional_if_absent` (set only for `ensure_rls`) makes a hook that Supabase does not ship on a
+project report INFO instead of ATTENTION ("approved as optional; not present"), and the same for
+`public.rls_auto_enable` when every approved trigger using it is optional. When the hook IS present it is checked
+exactly like any other approval (every field and the definition hash). Found on the STAGING project, which has neither
+`ensure_rls` nor `public.rls_auto_enable`. Reviewed by Claude Sonnet 5.5 (AI-assisted technical review); approved by
+Atul (human project owner).
+
+### RR-2 staging canary result and decision (2026-12-06; one run by the owner)
+- **Run:** `python -m app.db.canary --env staging` ran once in one rolled-back transaction on the STAGING project (a throwaway role `nxcanary_7f2cfc1774317fa0` with a random SCRAM verifier sent as a bound parameter and set inside the server by a `DO` block). The canary tool was extended to accept `--env staging` for this (same guards, `--confirm-ref`, T9 hook gate). The project reference was supplied by the owner and is not recorded here.
+- **Evidence (owner-exported Supabase Postgres log, 100 rows, 14:09:02Z to 14:58:45Z; and API/edge log, 8 rows):** the DDL control `CREATE ROLE nxcanary_7f2cfc1774317fa0 ...` appears once (14:53:19Z), so the search sees this channel. The bound-parameter control, the nested `ALTER ROLE` control, the verifier salt, the verifier key prefix and `SCRAM-SHA-256` are absent from both exports (searched by the assistant in the saved files). The Postgres log shows top-level DDL only, consistent with `log_statement=ddl`. A `bootstrap verify` run at 14:56:26Z logged `role "nexoro_app" does not exist`: the bootstrap was not applied.
+- **Not covered (residual):** Supavisor/pooler logs were not exported; `auto_explain` logs bound values for calls over 10 s (a slow call is not exercised; the password statement is not expected to take that long); `pg_cron`, `pg_net`, `pg_tle`, `pgsodium`, `plan_filter` and `plpgsql_check` remain unassessed; the canary does not call `pg_temp.nexoro_set_app_password` itself; one run, one project.
+- **Decision (owner, 2026-12-06):** the staging evidence supports proceeding to the Stage 1.2c bootstrap with the residual items above accepted as open. This does not clear the verifier-exposure risk in general and does not apply to the pooler. Reviewed by Claude Sonnet 5.5 (AI-assisted technical review); approved by Atul (human project owner).
+
+### Stage 1.2c: amended bootstrap applied to STAGING (2026-12-06; run by the owner)
+- **Run:** `python -m app.db.bootstrap apply --env staging --confirm-ref <ref>` (the owner's own run; the reference is not recorded here): "Bootstrap applied to nexoro-staging: 44 statements in one transaction". Before it: the staging preflight was clean (no Nexoro role or schema; hook gate matched reviewed approvals; `ensure_rls` and `public.rls_auto_enable` optional and absent), and the RR-2 decision above was recorded.
+- **Verify (read-only, `python -m app.db.bootstrap verify --env staging`, owner-pasted output):** every check printed PASS and none FAIL: the five roles (four NOLOGIN owner roles, `nexoro_app` LOGIN, NOINHERIT, no elevated attributes, connection limit as approved, no memberships); only `postgres` is a member of each owner role and it can SET ROLE without inheriting; the five schemas have the designed owners and ACLs; `nexoro_app` has USAGE on `nexoro`, `nexoro_sec`, `nexoro_admin`, `nexoro_auth` and nothing on `nexoro_migrations` (MIG-T1); default privileges grant nobody but the owner; `nexoro_app` role settings (empty `search_path`, statement 15 s, idle-in-transaction 30 s, lock 5 s).
+- **Not yet done:** the post-apply preflight re-run, the migration chain (`ds1_0001` to `rw1_0001`), and its verification. There is no staging teardown. A successful `verify` does not show that the `nexoro_app` password works (no login test was run). Reviewed by Claude Sonnet 5.5 (AI-assisted technical review); owner-run and owner-approved (Atul, human project owner).
+
+### Principal key loader may run at a later chain revision (2026-12-06)
+`app.db.context_keys` (`load`, `retire`, `revoke`) required the recorded migration revision to be exactly `ds1_0001`, so a new environment had to load the key between two migration runs. Staging was migrated in one run to `rw1_0001` (S1-T06), so `load --env staging` refused ("the recorded revision is not exactly ds1_0001"); nothing was written. **Decision (owner):** accept exactly one recorded revision that is `ds1_0001` or a later revision in `migrate.REVISIONS`. Basis: only `principal_sql.py` (`ds1_0001`) defines `nexoro_sec.context_keys`; no later migration touches it, and the INSERT would fail and roll back if the table shape were wrong. Unchanged: one transaction, the T9 hook gate, the table lock, the live-key limit, the shared-secret refusal and `--confirm-ref`. Unknown, missing or multiple revisions are still refused. Tests: `tests/test_context_keys.py` (74 passed with the staging suite). Reviewed by Claude Sonnet 5.5 (AI-assisted technical review); approved by Atul (human project owner).

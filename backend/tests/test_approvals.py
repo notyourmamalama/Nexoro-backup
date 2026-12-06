@@ -631,3 +631,104 @@ def test_approvals_are_tenant_isolated_at_the_repository(ap: Approvals) -> None:
     assert repo.revoke_approval(OWNER_B, approval.id) is None
     assert ap.tasks.get_approval(OWNER, approval.id).status is ApprovalStatus.PENDING
     assert uuid4() != approval.id
+
+
+def test_rejection_follows_the_same_rules_and_records_who_decided(ap: Approvals) -> None:
+    task = ap.task()
+    ap.run()
+    approval = ap.pending(task.id)
+    body = {"payload_digest": approval.payload_digest}
+    path = f"/approvals/{approval.id}/reject"
+    assert ap.send("POST", path, "viewer_a", body).status_code == 403
+    assert ap.send("POST", path, "member_a", body).status_code == 403
+    with pytest.raises(TenantNotFoundError):
+        ap.tasks.reject(OWNER_B, approval.id, ApprovalDecision(**body))
+    assert ap.send("POST", path, "viewer_a", body, TENANT_B).status_code == 404
+    assert ap.tasks.get_approval(OWNER, approval.id).status is ApprovalStatus.PENDING
+    rejected = ap.tasks.reject(OWNER2, approval.id, ApprovalDecision(**body, reason="not this"))
+    assert (rejected.status, rejected.decided_by) == (ApprovalStatus.REJECTED, OWNER2_ID)
+    [event] = [e for e in ap.tasks.events(OWNER, task.id) if e.type is EventType.APPROVAL_REJECTED]
+    assert event.actor_id == OWNER2_ID and event.data["approval_id"] == str(approval.id)
+    with pytest.raises(ConflictError):  # a decided request cannot be decided again
+        ap.approve(approval, OWNER2)
+
+
+# ------------------------------------------------------- a send that may have gone out is never offered again
+
+SEND = "gmail.send_message"
+MAIL = {"to": ["a@example.test"], "subject": "s", "text": "t"}
+
+
+def _sending(ap: Approvals, status: int) -> tuple[Any, Any]:
+    env = ap.rig.env
+    ap.rig.connection = env.connect(scopes=[gmail.SEND], label="Sender")
+    env.service.grant(OWNER, ap.rig.connection.id, ap.rig.agent)
+    del env.google.responses[f"{gmail.API}/messages"]  # the fake matches by prefix
+    skill = env.skill(ap.rig.agent, [SEND])
+    ap.rig.env.google.responses[f"{gmail.API}/messages/send"] = Response(
+        status, json={"id": "s1", "threadId": "t1"}
+    )
+    task = ap.rig.task([ap.rig.call(SEND, MAIL, skill=skill)], scope=[SEND])
+
+    def invoke(**changed: str) -> Any:
+        return ap.rig.env.executor.invoke(
+            MEMBER,
+            InvokeRequest(
+                tool_id=SEND,
+                connection_id=ap.rig.connection.id,
+                agent_id=ap.rig.agent,
+                skill_id=skill,
+                task_id=task.id,
+                input={**MAIL, **changed},
+            ),
+        )
+
+    return task, invoke
+
+
+def _sends(ap: Approvals) -> int:
+    return len([r for r in ap.rig.env.google.requests if r.url.path.endswith("/messages/send")])
+
+
+def _run_approved(ap: Approvals, task: Any) -> Any:
+    ap.run()
+    ap.approve(ap.pending(task.id), OWNER2)
+    return ap.run(worker="w2")
+
+
+def test_an_unclear_send_is_not_offered_for_approval_again(ap: Approvals) -> None:
+    task, invoke = _sending(ap, 503)  # the provider may or may not have taken it
+    assert _run_approved(ap, task).outcome == "retrying"
+    ap.rig.env.clock.advance(seconds=300)
+    assert ap.run(worker="w3").outcome == "failed"
+    assert ap.tasks.get(OWNER, task.id).error_code == "outcome_unknown"
+    assert ap.tasks.list_approvals(OWNER, task_id=task.id, status=ApprovalStatus.PENDING) == []
+    assert _sends(ap) == 1
+
+
+def test_a_send_the_provider_refused_may_be_approved_again(ap: Approvals) -> None:
+    task, _ = _sending(ap, 429)  # rate limited: provably not sent
+    assert _run_approved(ap, task).outcome == "retrying"
+    ap.rig.env.clock.advance(seconds=300)
+    assert ap.run(worker="w3").outcome == "awaiting_approval" and _sends(ap) == 1
+
+
+def test_a_worker_that_died_after_using_the_approval_is_not_offered_it_again(ap: Approvals) -> None:
+    task, invoke = _sending(ap, 200)
+    ap.run()
+    approval = ap.pending(task.id)
+    ap.approve(approval, OWNER2)
+    ap.rig.env.task_repo.consume_approval(MEMBER, task.id, approval.payload_digest)
+    assert invoke().execution.error_code == "outcome_unknown"
+    assert invoke(text="reworded").execution.error_code == "outcome_unknown" and _sends(ap) == 0
+
+
+def test_an_email_already_sent_by_this_task_is_not_offered_again(ap: Approvals) -> None:
+    task, invoke = _sending(ap, 200)
+    # as a worker that died after the send, before the step was saved: the task is still open
+    ap.approve(ap.tasks.get_approval(OWNER, invoke().approval_id), OWNER2)
+    assert invoke().execution.status is ExecutionStatus.SUCCEEDED
+    assert invoke().execution.error_code == "already_sent" and _sends(ap) == 1
+    assert (
+        invoke(text="another").execution.error_code == "approval_required"
+    )  # a different email may

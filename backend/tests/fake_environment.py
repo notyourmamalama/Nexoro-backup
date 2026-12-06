@@ -5,8 +5,11 @@ against what it was provisioned for, the action digest, no replay) and then perf
 action. Its ``isolation`` is a parameter: a test claims "microvm" for it; nothing here isolates
 anything. It holds only the per-environment KEY, never the master."""
 
+import base64
+import struct
 import threading
 import time
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -14,6 +17,20 @@ from uuid import uuid4
 
 from app.sandbox.environment import CredentialRejected, action_digest, environment_key, verify
 from app.sandbox.models import SandboxSpec
+
+
+def screen_png(width: int, height: int) -> str:
+    """A real, blank greyscale PNG of that size, base64 encoded."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return (
+            struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+        )
+
+    raw = zlib.compress((b"\x00" + b"\xff" * width) * height)
+    header = struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", raw) + chunk(b"IEND", b"")
+    return base64.b64encode(png).decode()
 
 
 @dataclass
@@ -33,7 +50,9 @@ class FakeEnvironmentBackend:
         master: bytes,
         isolation: str = "microvm",
         wall: Callable[[], float] = time.time,
+        screen_override: dict[str, Any] | None = None,
     ) -> None:
+        self.screen_override = screen_override or {}
         self.isolation = isolation
         self.wall = wall
         self._master = master  # stands in for "the key was injected into the environment at start"
@@ -82,4 +101,5 @@ class FakeEnvironmentBackend:
             if tool == "computer.type":
                 return {"typed": len(action["text"])}
             env.frames += 1
-            return {"frame": env.frames}
+            screen = {"width": 640, "height": 480, "image": screen_png(640, 480)}
+            return {"frame": env.frames, **screen, **self.screen_override}

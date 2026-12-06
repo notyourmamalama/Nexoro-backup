@@ -6,16 +6,17 @@ provider transport. Nothing here reaches a mailbox, a model or a real email."""
 import threading
 from datetime import timedelta
 from typing import Any
+from uuid import UUID
 
 import pytest
 
 from app.comms.replies import UNCERTAIN, ReplyStatus
-from app.core.security.contracts import PermissionDeniedError, TenantNotFoundError
+from app.core.security.contracts import PermissionDeniedError, TenantNotFoundError, TenantRole
 from app.skills.errors import ConflictError
-from app.tasks.models import ApprovalStatus
+from app.tasks.models import ApprovalStatus, EventType
 from tests.test_agentidentity import AID
 from tests.test_agentidentity_draft import run
-from tests.test_connectors import MEMBER, OWNER, OWNER_B
+from tests.test_connectors import MEMBER, OWNER, OWNER_B, principal
 from tests.test_draft_approval import Flow, f, m  # noqa: F401 - fixtures
 
 
@@ -340,3 +341,57 @@ def test_other_content_cannot_reach_an_existing_send_task_so_no_orphan_approval_
     run(f.m)
     [sent] = f.sends()
     assert b"Winner body" in sent.content and b"Loser body" not in sent.content
+
+
+def identities(f: Flow, p: Any) -> tuple[Any, Any, Any, list[Any]]:
+    """(requester, editor, approver, the approval events' actors) of one version, as recorded."""
+    approval = f.m.tasks.get_approval(OWNER, p.approval_id)
+    events = [
+        e
+        for e in f.m.tasks.events(OWNER, p.send_task_id)
+        if e.type in (EventType.APPROVAL_REQUESTED, EventType.APPROVAL_APPROVED)
+    ]
+    editor = events[0].data.get("edited_by")
+    return approval.requested_by, editor, approval.decided_by, [e.actor_id for e in events]
+
+
+@pytest.mark.parametrize("approver_id", [OWNER.user_id, UUID(int=0x7A1)])
+def test_the_editor_is_recorded_apart_from_the_requester_and_the_approver(
+    f: Flow, approver_id: UUID
+) -> None:
+    approver = principal(OWNER.tenant.tenant_id, TenantRole.OWNER, approver_id)
+    platform = f.svc.principal.user_id
+    first = f.proposed()
+    assert identities(f, first)[:3] == (platform, None, None)  # nobody edited the agent's text
+    new = revise(f, first, body="Corrected by a person.")  # OWNER edits
+    f.replies.approve(approver, new.id, new.payload_digest)  # the editor may be the approver
+    assert identities(f, new) == (
+        platform,
+        str(OWNER.user_id),
+        approver_id,
+        [platform, approver_id],
+    )
+    assert identities(f, first)[1] is None  # the earlier version's history is not rewritten
+
+
+def test_a_renewal_names_no_editor_and_other_tenants_see_no_history(f: Flow) -> None:
+    old = expired(f)
+    assert identities(f, revise(f, old))[1] is None
+    edited = revise(f, f.replies.review(OWNER, revise(f, old).id).proposal, body="Edited later.")
+    assert identities(f, edited)[1] == str(OWNER.user_id)
+    with pytest.raises(TenantNotFoundError):
+        f.m.tasks.events(OWNER_B, edited.send_task_id)
+    for who, error in ((OWNER_B, TenantNotFoundError), (MEMBER, PermissionDeniedError)):
+        with pytest.raises(error):
+            revise(f, edited, who, body="Not theirs.")
+
+
+def test_repeating_an_approval_needs_the_same_digest(f: Flow) -> None:
+    first = f.proposed()
+    new = revise(f, first, body="Corrected by a person.")
+    done = f.replies.approve(OWNER, new.id, new.payload_digest)
+    assert f.replies.approve(OWNER, new.id, new.payload_digest) == done  # the same decision again
+    for stale in (first.payload_digest, "0" * 64):
+        with pytest.raises(ConflictError):
+            f.replies.approve(OWNER, new.id, stale)
+    assert f.replies.review(OWNER, new.id).proposal == done

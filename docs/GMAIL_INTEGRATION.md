@@ -33,7 +33,7 @@ sync service and one Pub/Sub authenticator.
 
 | Variable | Meaning |
 | --- | --- |
-| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI` | the OAuth client (existing) |
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI` | the OAuth client (existing). For connecting from the app, the redirect URI must be the web app's `/oauth/callback` page |
 | `NEXORO_GMAIL_TOPIC` | `projects/<project>/topics/<topic>` that Gmail publishes to |
 | `NEXORO_GMAIL_PUSH_AUDIENCE` | https audience set on the push subscription (the endpoint URL or a custom value) |
 | `NEXORO_GMAIL_PUSH_SERVICE_ACCOUNT` | the service account email of the push subscription |

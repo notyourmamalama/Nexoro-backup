@@ -21,6 +21,7 @@ Rules this module relies on, all enforced below it:
 - A step's tool call is data in ``step.input["tool_call"]``; nothing in a task or skill is executed.
 """
 
+import base64
 import hashlib
 import json
 import re
@@ -102,6 +103,7 @@ from app.llm.contracts import (
     MAX_OUTPUT_TOKENS,
     MAX_TURNS,
     TIER_RANK,
+    Image,
     ModelError,
     ModelProvider,
     ModelRequest,
@@ -131,6 +133,7 @@ from app.tasks.models import (
     TaskCreate,
     TaskStatus,
 )
+from app.tasks.repository import EXECUTION_STOPPED
 from app.tasks.service import TaskService
 from app.usage.budgets import BudgetDenied, BudgetScope, ReservationRequest, ReservationStatus
 from app.usage.models import Category, UsageFilter
@@ -139,7 +142,8 @@ from app.usage.service import UsageService, record_quietly
 # the heartbeat of the task currently running on this thread (None outside run_once)
 _BEAT: ContextVar[LeaseHeartbeat | None] = ContextVar("nexoro_lease_beat", default=None)
 # Refusals a model may correct (it is told the fixed code); every other refusal ends the step.
-CORRECTABLE = frozenset({"invalid_input", *BROWSER_REFUSALS})
+SCREEN_REFUSALS = ("screenshot_required", "outside_screen", "screen_changed", "one_action_per_step")
+CORRECTABLE = frozenset({"invalid_input", *SCREEN_REFUSALS, *BROWSER_REFUSALS})
 RESERVATION_TTL = (
     900  # longer than any gateway chain of provider calls: a hold must outlive its call
 )
@@ -160,7 +164,7 @@ class ToolCall(BaseModel):
 
 @dataclass(frozen=True)
 class RunReport:
-    outcome: str  # idle, completed, failed, retrying, awaiting_approval, lost_claim
+    outcome: str  # idle, completed, failed, retrying, awaiting_approval, lost_claim, stopped
     task_id: UUID | None = None
     attempt: int | None = None
     steps_run: int = 0
@@ -191,6 +195,16 @@ class _StopError(Exception):
         super().__init__(code)
         self.code = code
         self.retryable = retryable
+
+
+class _TenantStoppedError(Exception):
+    """Staff suspended the workspace (``tenant_suspended``) or stopped this task's agent
+    (``agent_stopped``). The task already ended with that code (a deliberate stop, not a failure to
+    retry); this worker writes nothing more."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
 
 
 class _PausedError(Exception):
@@ -269,6 +283,14 @@ class TaskRunner:
                 return True
             return task.status is TaskStatus.RUNNING and task.attempts == attempt
 
+        def waiting(task_id: UUID) -> bool:
+            try:
+                status = self._tasks.get(principal, task_id).status
+            except Exception:  # noqa: BLE001 - unsure means keep; its deadline still applies
+                return True
+            return status in (TaskStatus.AWAITING_APPROVAL, TaskStatus.QUEUED)
+
+        self._sandbox.release_parked(principal, waiting)
         return self._sandbox.recover_orphans(principal, live)
 
     def run_once(
@@ -281,6 +303,8 @@ class TaskRunner:
         claim is a lease the runner renews (a heartbeat thread) for as long as the work runs."""
         lease = self._lease if lease_seconds is None else lease_seconds
         heartbeat = min(self._heartbeat, lease / 3)
+        if self._tasks.stop_reason(principal):
+            return RunReport("idle")  # staff stopped all execution or this tenant (S5-T11)
         # Fail closed BEFORE claiming: a broken boundary must not claim (and so fail) any task.
         self._sandbox.assert_ready(self._executor, production=self._production)
         self._synthesize(principal)  # a finished delegation gets its consolidation task
@@ -342,6 +366,9 @@ class TaskRunner:
         the live claim, run, always close); this only supplies the body. If the sandbox cannot be
         opened the attempt fails closed: nothing runs outside the boundary."""
         try:
+            held = self._sandbox.held_session(principal, task)
+            if self._executor.revoke_lost_sessions(principal, task.id, held):
+                return self._end(principal, task, worker, "computer_session_lost", False, 0, None)
             return self._sandbox.run(
                 principal,
                 task,
@@ -398,6 +425,7 @@ class TaskRunner:
                 if step.status is StepStatus.COMPLETED:
                     continue  # a retry resumes after what already finished
                 self._still_mine()
+                self._halt_if_stopped(principal, task, worker)
                 try:
                     session.begin_step()  # the deadline and the step budget, before any work
                 except LimitError as limit:
@@ -429,9 +457,19 @@ class TaskRunner:
                 },
             )
         except ConflictError:  # cancelled, expired or taken over: this worker may write nothing
+            if code := self._stop_code(principal, task):  # ...if staff stopped it, that is why
+                return self._stopped_report(principal, task, worker, attempt, run, code, context)
             return RunReport("lost_claim", task.id, attempt, run, context=context)
+        except InfrastructureUnavailableError:
+            if code := self._stop_code(principal, task):  # a suspended tenant's context is refused
+                return self._stopped_report(principal, task, worker, attempt, run, code, context)
+            raise
         except _PausedError:
             return RunReport("awaiting_approval", task.id, attempt, run, context=context)
+        except _TenantStoppedError as stopped:
+            return self._stopped_report(
+                principal, task, worker, attempt, run, stopped.code, context
+            )
         except _StopError as stop:
             return self._end(
                 principal, task, worker, stop.code, stop.retryable, run, context, stop.detail
@@ -504,6 +542,57 @@ class TaskRunner:
         if finished.started_at is not None and finished.completed_at is not None:
             took = (finished.completed_at - finished.started_at).total_seconds() * 1000
             telemetry.observe("nexoro.step.duration_ms", took, outcome="completed")
+
+    def _halt_if_stopped(self, principal: TenantPrincipal, task: Task, worker: str) -> None:
+        """The tenant stop (S5-T11), asked of the database before every step, model turn and tool
+        call, not only at the claim. The database has already ended the task as ``tenant_suspended``
+        (and refuses every tenant write), so the worker only stops and writes nothing more. A
+        provider call already sent is not recalled; an interrupted step is not retried by itself."""
+        if code := self._stop_code(principal, task, quiet=False):
+            raise _TenantStoppedError(code)
+
+    def _stop_code(
+        self, principal: TenantPrincipal, task: Task, *, quiet: bool = True
+    ) -> str | None:
+        """Why staff stopped this task: all execution first, then the tenant, then its agent
+        (S5-T11, precedence in ``TaskService.stop_reason``). ``quiet`` turns a failed check into
+        "not stopped" for the
+        error paths, where the caller's own handling applies."""
+        try:
+            return self._tasks.stop_reason(principal, task.agent_id)
+        except Exception:
+            if not quiet:
+                raise
+        return None
+
+    def _stopped_report(
+        self,
+        principal: TenantPrincipal,
+        task: Task,
+        worker: str,
+        attempt: int,
+        run: int,
+        code: str,
+        context: TaskContext | None,
+    ) -> RunReport:
+        """The stop outcome. A tenant or agent stop was already written by the database function.
+        Stopping ALL execution writes nothing for every workspace at once, so this worker ends the
+        task it holds, for good (never retried), with its own code, by the fenced write.
+        If the claim is already gone, lease expiry settles it with the same code."""
+        if code == EXECUTION_STOPPED:
+            try:
+                self._tasks.fail(
+                    principal,
+                    task.id,
+                    attempt=attempt,
+                    worker=worker,
+                    error_code=code,
+                    error_message="stopped: all execution was stopped by Nexoro staff",
+                    retryable=False,
+                )
+            except (ConflictError, InfrastructureUnavailableError, TenantNotFoundError):
+                pass
+        return RunReport("stopped", task.id, attempt, run, code, context=context)
 
     @staticmethod
     def _still_mine() -> None:
@@ -608,11 +697,13 @@ class TaskRunner:
         connection_id: UUID,
         skill_id: UUID,
         tool_input: dict[str, Any],
+        images: list[Image] | None = None,
     ) -> dict[str, Any]:
         """One tool call through the sandbox and the ToolExecutor: the ONLY way any step,
         scripted or model-driven, reaches a tool. It pauses for approvals and ends the step on
         any refusal."""
         for _ in range(3):  # an approval decided meanwhile, or lapsed, asks the executor again
+            self._halt_if_stopped(principal, task, worker)
             try:
                 result = (
                     session.invoke(  # the only way a tool is called: identities from the context
@@ -650,10 +741,20 @@ class TaskRunner:
             raise _StopError(
                 code, retryable=record.status is ExecutionStatus.FAILED and code in RETRYABLE
             )
+        data = result.output
+        if record.tool_id == "computer.screenshot":
+            # the image goes to the model only; the task keeps what identifies it
+            data = dict(data)
+            image = data.pop("image")
+            raw = base64.b64decode(image)
+            data["image_sha256"] = hashlib.sha256(raw).hexdigest()
+            data["image_bytes"] = len(raw)
+            if images is not None:
+                images.append(Image(data=image, width=data["width"], height=data["height"]))
         output = {
             "execution_id": str(record.id),
             "tool_id": record.tool_id,
-            "result": result.output,
+            "result": data,
         }
         if len(json.dumps(output)) > MAX_PAYLOAD_BYTES:
             raise _StopError("output_too_large")
@@ -792,6 +893,7 @@ class TaskRunner:
             return out
 
         for turn_no in range(min(turns, MAX_TURNS)):
+            self._halt_if_stopped(principal, task, worker)
             try:
                 remaining = self._check_budget(principal, task)
                 if (
@@ -969,10 +1071,11 @@ class TaskRunner:
                     seen[again] = seen.get(again, 0) + 1
                     if seen[again] > spec.max_repeats:
                         raise _StopError("repeated_action")  # a model going round in circles
+                images: list[Image] = []
                 try:
                     done = self._call_tool(
                         principal, task, step, worker, session,
-                        entry[1], entry[2], entry[3], use.input,
+                        entry[1], entry[2], entry[3], use.input, images,
                     )  # fmt: skip
                 except _StopError as stop:
                     if stop.code not in CORRECTABLE:
@@ -987,9 +1090,9 @@ class TaskRunner:
                     )
                     continue
                 called: dict[str, Any] = {"tool_id": entry[1], "execution_id": done["execution_id"]}
-                if (
-                    entry[1] in JOURNALED_TOOLS
-                ):  # the draft's exact content is kept (bounded by the output cap)
+                if entry[1] in JOURNALED_TOOLS or entry[1].startswith(
+                    "computer."
+                ):  # the draft's exact content, or what was seen and done on a screen
                     called["result"] = done["result"]
                 calls.append(called)
                 spec_of = self._executor.tool_definition(entry[1])
@@ -998,7 +1101,14 @@ class TaskRunner:
                     if spec_of is not None and spec_of.untrusted_output
                     else json.dumps(done["result"])[:MAX_TOOL_RESULT_CHARS]
                 )
-                results.append(Turn(role="tool", tool_use_id=use.id, text=text))
+                results.append(
+                    Turn(
+                        role="tool",
+                        tool_use_id=use.id,
+                        text=text,
+                        image=images[0] if images else None,
+                    )
+                )
             if started:
                 last = response
                 # A delegation does not end the Lead's turn: every result above (queued workers and
@@ -1014,7 +1124,10 @@ class TaskRunner:
                     return handover(response, turn_no, "turn_limit")
                 if refused:
                     corrections += 1
-            request = request.model_copy(update={"turns": (*request.turns, *results)})
+            earlier = request.turns
+            if any(r.image for r in results):  # only the newest screen is worth its tokens
+                earlier = tuple(t.model_copy(update={"image": None}) for t in earlier)
+            request = request.model_copy(update={"turns": (*earlier, *results)})
         raise _StopError("model_turn_limit")
 
     @staticmethod
@@ -1819,6 +1932,8 @@ class TaskRunner:
         size = len(request.system.encode())
         for turn in request.turns:
             size += len(turn.text.encode()) + sum(len(json.dumps(u.input)) for u in turn.tool_uses)
+            if turn.image is not None:  # providers charge by area, not by bytes
+                size += turn.image.width * turn.image.height * 3 // 500
         size += sum(len(t.description) + len(json.dumps(t.input_schema)) for t in request.tools)
         return size // 3 + 8
 

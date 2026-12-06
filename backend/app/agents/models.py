@@ -82,6 +82,9 @@ class Agent(_Strict):
     role: str = ""
     lifecycle: AgentLifecycle = AgentLifecycle.ACTIVE
     parent_agent_id: UUID | None = None
+    staff_stopped: bool = (
+        False  # Nexoro staff stopped this agent (S5-T11); the client cannot change it
+    )
 
 
 class AgentVersionCreate(_Strict):

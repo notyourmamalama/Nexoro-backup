@@ -42,7 +42,25 @@ def _handle_upstream(request: Request, exc: Exception) -> JSONResponse:
     )
 
 
+class AccountError(Exception):
+    """A reconnect whose provider account was not shown to be the connection's own. 409 with a
+    fixed code, so the person can be told what to do; it only concerns a connection the caller may
+    already reauthorise."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+def _handle_account(request: Request, exc: Exception) -> JSONResponse:
+    code = exc.code if isinstance(exc, AccountError) else CONFLICT_DETAIL
+    return JSONResponse(
+        status_code=409, content={"detail": code}, headers={"Cache-Control": "no-store"}
+    )
+
+
 def register_domain_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(ConflictError, _handle)
     app.add_exception_handler(InvalidReferenceError, _handle_invalid)
     app.add_exception_handler(UpstreamError, _handle_upstream)
+    app.add_exception_handler(AccountError, _handle_account)

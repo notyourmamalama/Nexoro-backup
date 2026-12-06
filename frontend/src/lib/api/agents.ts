@@ -95,15 +95,34 @@ export type AgentStatus = { label: string; tone: "ok" | "busy" | "off" };
 const ACTIVE: TaskStatus[] = ["pending", "queued", "running", "retrying"];
 export const isActiveTask = (s: TaskStatus) => ACTIVE.includes(s);
 
-/** Status from what the platform knows: retired/disabled, working on a task now, or ready. */
-export function agentStatus(agent: Agent, busy: boolean): AgentStatus {
+/** What an agent's tasks say it is doing. `unknown`: they are not loaded, or could not be read. */
+export type Work = "working" | "waiting" | "idle" | "unknown";
+
+const WORK: Record<Work, AgentStatus> = {
+  working: { label: "Working", tone: "busy" },
+  waiting: { label: "Waiting for approval", tone: "busy" },
+  idle: { label: "Ready", tone: "ok" },
+  unknown: { label: "Status unavailable", tone: "off" },
+};
+
+/** Status from what the platform knows: retired or disabled, else what its tasks say. Never guessed. */
+export function agentStatus(agent: Agent, work: Work): AgentStatus {
   if (agent.lifecycle === "retired") return { label: "Retired", tone: "off" };
   if (!agent.enabled) return { label: "Disabled", tone: "off" };
-  return busy ? { label: "Working", tone: "busy" } : { label: "Ready", tone: "ok" };
+  return WORK[work];
 }
 
-export const busyAgents = (tasks: TaskRow[]): Set<string> =>
-  new Set(tasks.filter((t) => isActiveTask(t.status) && t.agent_id).map((t) => t.agent_id!));
+/** Per agent, from the tasks loaded; running work outranks a wait. An agent not listed is idle. */
+export function agentWork(tasks: TaskRow[]): Map<string, Work> {
+  const work = new Map<string, Work>();
+  for (const t of tasks) {
+    if (!t.agent_id) continue;
+    if (isActiveTask(t.status)) work.set(t.agent_id, "working");
+    else if (t.status === "awaiting_approval" && !work.has(t.agent_id))
+      work.set(t.agent_id, "waiting");
+  }
+  return work;
+}
 
 // ----------------------------------------------------------------------------- capabilities
 
@@ -162,7 +181,7 @@ export const PLACEHOLDERS: Capability[] = [
   {
     id: "connect_account",
     label: "Connecting an account from this page",
-    detail: "No connect or disconnect button exists yet; the screen only reports status.",
+    detail: "Use the Integrations page; this list only reports status.",
   },
   {
     id: "edit_permissions",

@@ -35,6 +35,7 @@ from app.comms.models import (
     MAX_SHORT,
     MAX_TEXT,
     Assignment,
+    CallEvent,
     Channel,
     ChannelEvent,
     ChannelKind,
@@ -85,6 +86,27 @@ class MailboxProvider(Protocol):
     def mailbox_address(self, token: str) -> str: ...
 
 
+@runtime_checkable
+class IdentityProvider(Protocol):
+    """A workspace or number the tenant already holds at a messaging provider: it receives events and is
+    adopted as a channel, never provisioned. ``parse_event`` returns None for the platform's OWN
+    messages, so a reply is never answered. Optional: ``verify_webhook``, ``handshake``."""
+
+    channel_kind: ChannelKind
+    send_tool: str
+
+    def parse_event(self, payload: Mapping[str, Any]) -> InboundMessage | None: ...
+
+    def channel_identity(self, token: str) -> tuple[str, str]:
+        """(the provider's id of the identity, the address shown to people)."""
+        ...
+
+
+def channel_guards[T](registry: ToolRegistry, guard: T) -> dict[str, T]:
+    """Every messaging connector's tools go through the channel guard: no per-provider wiring."""
+    return {p.spec.id: guard for p in registry.providers() if isinstance(p, IdentityProvider)}
+
+
 class WebhookRejected(Exception):  # noqa: N818 - an HTTP-level refusal, carries no detail
     """The delivery failed authentication or was malformed."""
 
@@ -94,6 +116,7 @@ class IngestResult:
     status: str  # stored | duplicate | ignored
     channel_id: UUID | None = None
     event_id: UUID | None = None  # the stored row, for routing
+    challenge: str | None = None  # a verified setup handshake to answer
 
 
 def _usable(agent: Agent | None) -> bool:
@@ -148,6 +171,7 @@ class ChannelService:
         sent to the provider is derived from tenant, connection and username, so a retry after a
         failed local write returns the same inbox instead of creating (and paying for) another."""
         self._require_owner(principal)
+        self._repo.require_mailboxes(principal)  # before any provider is asked
         connection = self._connections.get(principal, connection_id)  # 404 across tenants
         if (
             connection.status is not ConnectionStatus.ACTIVE
@@ -259,6 +283,7 @@ class ChannelService:
         (never from the caller); the connection must hold the read scope, and ``can_send`` needs the
         send scope too. Dedicated with ``agent_id``, else shared; one channel per mailbox."""
         self._require_owner(principal)
+        self._repo.require_mailboxes(principal)  # before any provider is asked
         connection = self._connections.get(principal, connection_id)  # 404 across tenants
         provider = self._registry.provider(connection.connector_id)
         if (
@@ -279,27 +304,109 @@ class ChannelService:
         except (CredentialError, ProviderError) as error:
             logger.warning("mailbox lookup failed (%s)", getattr(error, "code", "credential"))
             raise UpstreamError from None
-        channel = self._repo.find_by_external(principal, connection_id, address)
+        return self._link(
+            principal, connection, ChannelKind.EMAIL, address, address, agent_id, can_send
+        )
+
+    def adopt_identity(
+        self,
+        principal: TenantPrincipal,
+        connection_id: UUID,
+        *,
+        agent_id: UUID | None = None,
+        can_send: bool = False,
+    ) -> Channel:
+        """Make the workspace or number behind a messaging connection a channel. Its id and address come
+        from the provider, never from the caller. Dedicated with ``agent_id``, else shared."""
+        self._require_owner(principal)
+        self._repo.require_mailboxes(principal)  # before any provider is asked
+        connection = self._connections.get(principal, connection_id)  # 404 across tenants
+        provider = self._registry.provider(connection.connector_id)
+        if (
+            connection.status is not ConnectionStatus.ACTIVE
+            or not isinstance(provider, IdentityProvider)
+            or (agent_id is None and can_send)
+        ):
+            raise ConflictError
+        if agent_id is not None:
+            self._live_agent(principal, agent_id)
+        try:
+            external_id, address = provider.channel_identity(
+                self._connections.access_token(principal, connection)
+            )
+        except (CredentialError, ProviderError) as error:
+            logger.warning("identity lookup failed (%s)", getattr(error, "code", "credential"))
+            raise UpstreamError from None
+        return self._link(
+            principal,
+            connection,
+            provider.channel_kind,
+            external_id,
+            address,
+            agent_id,
+            can_send,
+        )
+
+    def _link(
+        self,
+        principal: TenantPrincipal,
+        connection: Connection,
+        kind: ChannelKind,
+        external_id: str,
+        address: str,
+        agent_id: UUID | None,
+        can_send: bool,
+    ) -> Channel:
+        """One channel per identity: created once, then joined only while it is shared and active.
+        After a disconnect it follows the new connection (see ``_follow``)."""
+        channel = self._repo.find_by_external(principal, connection.id, external_id)
+        if channel is None:
+            channel = self._follow(principal, connection, external_id, agent_id)
+        elif channel.status is not ChannelStatus.ACTIVE or (
+            agent_id is not None and not channel.shared
+        ):
+            raise ConflictError  # a deactivated identity, or a dedicated one that has its agent
         if channel is None:
             channel = self._repo.insert_channel(
                 principal,
                 NewChannel(
                     uuid4(),
-                    connection_id,
-                    ChannelKind.EMAIL,
+                    connection.id,
+                    kind,
                     connection.connector_id,
-                    address,
+                    external_id,
                     address,
                     shared=agent_id is None,
                 ),
             )
-        elif channel.status is not ChannelStatus.ACTIVE or (
-            agent_id is not None and not channel.shared
-        ):
-            raise ConflictError  # a deactivated mailbox, or a dedicated one that has its agent
         if agent_id is not None:
             self._repo.assign(principal, channel.id, agent_id, can_send)
         return channel
+
+    def _follow(
+        self,
+        principal: TenantPrincipal,
+        connection: Connection,
+        external_id: str,
+        agent_id: UUID | None,
+    ) -> Channel | None:
+        """The tenant's channel for this identity, moved here from a DISCONNECTED connection, or None
+        when there is none. No agent keeps access: the owner assigns again."""
+        old = self._repo.find_by_identity(principal, connection.connector_id, external_id)
+        if old is None:
+            return None
+        previous = self._connections.get(principal, old.connection_id)
+        if (
+            old.status is not ChannelStatus.ACTIVE
+            or previous.status is not ConnectionStatus.REVOKED
+            or (agent_id is None and not old.shared)  # a dedicated one needs its agent
+        ):
+            raise ConflictError
+        moved = self._repo.relink_channel(principal, old.id, previous.id, connection.id)
+        if moved is None:
+            raise ConflictError
+        logger.info("channel moved to a new connection")
+        return moved
 
     def deactivate(self, principal: TenantPrincipal, channel_id: UUID) -> Channel:
         self._require_owner(principal)
@@ -541,7 +648,7 @@ class InboundService:
         if (
             connection.status is not ConnectionStatus.ACTIVE
             or provider is None
-            or not isinstance(provider, MailProvider)
+            or not isinstance(provider, MailProvider | IdentityProvider)
         ):
             raise WebhookRejected
         try:
@@ -557,6 +664,10 @@ class InboundService:
         if not isinstance(payload, dict):
             raise WebhookRejected
         try:
+            handshake = getattr(provider, "handshake", None)  # asked only AFTER the signature check
+            challenge = handshake(payload) if handshake is not None else None
+            if challenge is not None:
+                return IngestResult("challenge", challenge=challenge[:MAX_SHORT])
             message = provider.parse_event(payload)
         except ProviderError:
             raise WebhookRejected from None
@@ -579,4 +690,7 @@ class InboundService:
                 received_at=message.received_at,
             ),
         )
+        if isinstance(message, CallEvent):
+            # also on a duplicate: the merge is idempotent, so a redelivery repairs a lost write
+            self._repo.merge_call(principal, channel.id, message)
         return IngestResult("stored" if created else "duplicate", channel.id, event.id)

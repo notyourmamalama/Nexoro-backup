@@ -18,7 +18,7 @@ stale or duplicate execution gets a conflict and writes nothing. No LLM or tool 
 import hashlib
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -73,11 +73,23 @@ from app.tasks.progress import (
     build_progress,
     build_result,
 )
-from app.tasks.repository import NewStep, NewTask, TaskRepository
+from app.tasks.repository import (
+    AGENT_STOPPED,
+    EXECUTION_STOPPED,
+    TENANT_SUSPENDED,
+    NewStep,
+    NewTask,
+    TaskRepository,
+)
 
 # The only tools a service identity may ever put in a task's scope (see create_for_connector).
 SERVICE_TASK_TOOLS = frozenset(
-    {"agentmail.send_message", "gmail.send_message", "agentidentity.send_message"}
+    {
+        "agentmail.send_message",
+        "gmail.send_message",
+        "agentidentity.send_message",
+        "slack.send_message",
+    }
 )
 # The ONLY tool scope of an agent-less PENDING task a service identity may create (the email-draft
 # planner): an unsent draft, guarded by the draft ledger, on a task nobody can claim until a person
@@ -340,6 +352,26 @@ class TaskService:
             origin=Origin.CONNECTOR,
         )
 
+    def create_approval_holder(
+        self,
+        service: ServicePrincipal,
+        *,
+        title: str,
+        input: dict[str, Any],  # noqa: A002 - the task's own field name
+        idempotency_key: str,
+    ) -> Task:
+        """A task with NO agent, NO steps and NO tool scope, requested by a service identity so a
+        human owner can decide an approval for a platform operation (releasing a phone number).
+        No worker can claim it and nothing runs."""
+        if not isinstance(service, ServicePrincipal):
+            raise TypeError("a verified service identity is required")
+        return self._create(
+            service.principal,
+            TaskCreate(title=title, input=input, idempotency_key=idempotency_key),
+            parent=None,
+            origin=Origin.CONNECTOR,
+        )
+
     def create_pending_for_connector(
         self,
         service: ServicePrincipal,
@@ -563,10 +595,22 @@ class TaskService:
         agent_id: UUID | None = None,
         parent_task_id: UUID | None = None,
         limit: int = 50,
+        statuses: Sequence[TaskStatus] = (),
+        customer_only: bool = False,
+        search: str = "",
+        before: UUID | None = None,
     ) -> list[Task]:
         self._require_manage(principal)
         return self._repo.list_tasks(
-            principal, status=status, agent_id=agent_id, parent_task_id=parent_task_id, limit=limit
+            principal,
+            status=status,
+            agent_id=agent_id,
+            parent_task_id=parent_task_id,
+            limit=limit,
+            statuses=statuses,
+            customer_only=customer_only,
+            search=search,
+            before=before,
         )
 
     def steps(self, principal: TenantPrincipal, task_id: UUID) -> list[Step]:
@@ -724,6 +768,8 @@ class TaskService:
         """Settle claims whose lease lapsed (retry while attempts remain, else failed) without
         taking a task: what ``claim`` does first, for a caller that needs only that."""
         self._require_manage(principal)
+        if self._repo.tenant_suspended(principal):
+            return 0  # the database already ended its running tasks; nothing here may be relabelled
         expired = self._repo.expire_leases(principal)
         self._notify_failed(principal, expired)
         return len(expired)
@@ -739,7 +785,11 @@ class TaskService:
         self._require_manage(principal)
         if not worker or not 1 <= lease_seconds <= MAX_LEASE_SECONDS:
             raise ValueError("a worker name and a lease of 1 to 3600 seconds are required")
+        if self._repo.tenant_suspended(principal):
+            return None  # staff stopped this tenant (S5-T11): no claim, and nothing else is touched
         self._notify_failed(principal, self._repo.expire_leases(principal))
+        if self._repo.execution_stopped(principal):
+            return None  # all execution is stopped (S5-T11); lapsed leases above ended for good
         # a waiting task whose approval lapsed fails
         self._notify_failed(principal, self._repo.expire_approvals(principal))
         for _ in range(MAX_CLAIM_SKIPS):
@@ -790,6 +840,34 @@ class TaskService:
             )
             self._notify_failed(principal, [unavailable] if unavailable is not None else [])
         return None
+
+    def tenant_suspended(self, principal: TenantPrincipal) -> bool:
+        """True while staff have suspended this tenant (S5-T11). The database ends the tenant's
+        running tasks as ``tenant_suspended`` at that moment and refuses every tenant write
+        meanwhile, so a worker only needs to ask, then stop. A provider call already sent stays."""
+        return self._repo.tenant_suspended(principal)
+
+    def execution_stopped(self, principal: TenantPrincipal) -> bool:
+        """True while staff have stopped ALL execution (S5-T11 slice 3). Workers ask, finish nothing
+        new and write the ``execution_stopped`` outcome for the task they hold."""
+        return self._repo.execution_stopped(principal)
+
+    def stop_reason(self, principal: TenantPrincipal, agent_id: UUID | None = None) -> str | None:
+        """Why staff stopped this work, in precedence order: all execution, then the tenant, then
+        the agent. ``None`` when nothing is stopped. Callers must treat an error as "unknown"."""
+        if self._repo.execution_stopped(principal):
+            return EXECUTION_STOPPED
+        if self._repo.tenant_suspended(principal):
+            return TENANT_SUSPENDED
+        if agent_id is not None and self._repo.agent_stopped(principal, agent_id):
+            return AGENT_STOPPED
+        return None
+
+    def agent_stopped(self, principal: TenantPrincipal, agent_id: UUID) -> bool:
+        """True while staff have stopped this agent (S5-T11 slice 2). The database has already
+        ended its running tasks as ``agent_stopped`` and refuses its claims and renewals; a worker
+        asks, then stops without writing. Other agents of the tenant are unaffected."""
+        return self._repo.agent_stopped(principal, agent_id)
 
     def renew_lease(
         self,
@@ -848,9 +926,15 @@ class TaskService:
         return approval
 
     def approve(
-        self, principal: TenantPrincipal, approval_id: UUID, data: ApprovalDecision
+        self,
+        principal: TenantPrincipal,
+        approval_id: UUID,
+        data: ApprovalDecision,
+        *,
+        from_inbox: bool = False,
     ) -> Approval:
-        return self._decide(principal, approval_id, data, approve=True)
+        """``from_inbox``: the general approval route, which skips an email's review checks."""
+        return self._decide(principal, approval_id, data, approve=True, from_inbox=from_inbox)
 
     def reject(
         self, principal: TenantPrincipal, approval_id: UUID, data: ApprovalDecision
@@ -864,6 +948,7 @@ class TaskService:
         data: ApprovalDecision,
         *,
         approve: bool,
+        from_inbox: bool = False,
     ) -> Approval:
         """Only a human owner of the SAME tenant (AGT-C3, AGT-T4), never the one whose call it is,
         and only for the exact payload they were shown. A second, late, expired, revoked or stale
@@ -875,6 +960,13 @@ class TaskService:
             raise TenantNotFoundError
         if approval.requested_by == principal.user_id:
             raise PermissionDeniedError  # nobody approves their own restricted action
+        if from_inbox and any(
+            (t.idempotency_key or "").startswith("reply:")
+            for t in self._tasks_of(principal, approval.task_id)
+        ):
+            raise ConflictError  # an email is approved on its review (thread and agent checks)
+        if approve and approval.tool_id.startswith("computer."):
+            raise ConflictError  # no screen review yet (S4-T17): reject only, any caller
         if data.payload_digest != approval.payload_digest:
             raise ConflictError  # a decision about some other payload (AGT-T5)
         decided = self._repo.decide_approval(

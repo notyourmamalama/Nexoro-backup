@@ -35,15 +35,33 @@ export const TASK_FILTERS = [
   ["failed", "Failed or cancelled"],
 ] as const;
 
-export function matchesFilter(t: Task, filter: string): boolean {
-  if (filter === "all") return true;
-  if (filter === "active") return isActive(t.status);
-  if (filter === "failed") return t.status === "failed" || t.status === "cancelled";
-  return t.status === filter;
+/** The statuses the server is asked for under a filter. None means every status. */
+export function filterStatuses(filter: string): TaskStatus[] {
+  if (filter === "all") return [];
+  if (filter === "active") return ["pending", "queued", "running", "retrying", "awaiting_approval"];
+  if (filter === "failed") return ["failed", "cancelled"];
+  return [filter as TaskStatus];
+}
+
+/** A re-read of the newest page over what is shown: older pages already loaded stay, as long as the two still
+ * join up. If they do not (more than a page of new tasks), only the new page is kept, so nothing is skipped. */
+export function refreshHead(held: Task[], head: Task[], pageSize: number): Task[] {
+  if (head.length < pageSize) return head;
+  const joint = held.findIndex((t) => t.id === head[head.length - 1].id);
+  if (joint < 0) return head;
+  const fresh = new Set(head.map((t) => t.id));
+  return [...head, ...held.slice(joint + 1).filter((t) => !fresh.has(t.id))];
 }
 
 export const newestFirst = (a: Task, b: Task): number =>
   Date.parse(b.created_at) - Date.parse(a.created_at);
+
+/** What the customer asked for, in full. A chat request's title is shortened; its words are in its first step. */
+export function goalText(t: Task, steps: Step[]): string {
+  const said = t.idempotency_key?.startsWith("turn:") ? orderedSteps(steps)[0]?.input : undefined;
+  const prompt = said?.model?.prompt;
+  return typeof prompt === "string" && prompt ? prompt : t.description || t.title;
+}
 
 /** When the task last changed, or finished. */
 export const lastChange = (t: Task): string => t.completed_at ?? t.updated_at;
@@ -120,11 +138,17 @@ export function auditRows(
   const person = (id: string | null) => (id === null ? null : id === me ? "You" : "A team member");
   const rows: AuditRow[] = events
     .filter((e) => !e.type.startsWith("step.")) // internal step bookkeeping is not history a customer reads
-    .map((e) => ({
-      when: e.created_at,
-      what: eventLabel(e.type),
-      who: null,
-    }));
+    .map((e) => {
+      // a version a person wrote names that person; one the agent wrote carries no ``edited_by``
+      const editor = e.type === "approval.requested" ? (e.data.edited_by ?? null) : null;
+      return {
+        when: e.created_at,
+        what: editor
+          ? `Edited version ${e.data.payload_digest.slice(0, 12)}: approval requested`
+          : eventLabel(e.type),
+        who: person(editor),
+      };
+    });
   for (const a of approvals) {
     if (a.decided_at)
       rows.push({
@@ -136,7 +160,7 @@ export function auditRows(
   if (proposal.sent_at)
     rows.push({
       when: proposal.sent_at,
-      what: `Accepted by the email provider${proposal.message_id ? ` (message ${proposal.message_id})` : ""}`,
+      what: `Accepted by the provider${proposal.message_id ? ` (message ${proposal.message_id})` : ""}`,
       who: null,
     });
   return rows.sort((x, y) => Date.parse(x.when) - Date.parse(y.when));

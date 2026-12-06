@@ -15,6 +15,7 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx import Response
 
@@ -440,3 +441,33 @@ def test_the_existing_rbac_world_still_works_through_the_canonical_chain() -> No
     assert world.get(ME, world.tokens["owner_a"]).status_code == 200
     assert world.get(ME).status_code == 401
     assert world.get(ADMIN_ME, world.tokens["owner_a"]).status_code == 403
+
+
+# ------------------------------------------------- every real client route, from outside the tenant
+
+
+def _client_calls(app: FastAPI) -> list[tuple[str, str]]:
+    """Each client route of the real app, aimed at tenant B with made-up resource ids."""
+    found = []
+    for template, methods in app.openapi()["paths"].items():
+        if template.startswith("/api/v1/client/tenants/{tenant_id}"):
+            path = template.replace("{tenant_id}", str(TENANT_B))
+            path = re.sub(r"\{[a-z_]+\}", str(SUSPENDED_USER), path)
+            found += [(method.upper(), path) for method in methods]
+    return found
+
+
+@pytest.mark.parametrize(("token", "status"), [(None, 401), ("tok-user", 404)])
+def test_no_client_route_serves_a_signed_out_caller_or_another_tenant(
+    chain: Chain, token: str | None, status: int
+) -> None:
+    calls = _client_calls(chain.app)
+    assert len(calls) > 50
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    refusal = {401: "Not authenticated", 404: "Not Found"}[status]
+    wrong = []
+    for method, path in calls:
+        got = chain.client.request(method, path, headers=headers)
+        if got.status_code != status or got.json() != {"detail": refusal}:
+            wrong.append((method, path, got.status_code, got.text[:80]))
+    assert wrong == []

@@ -17,6 +17,13 @@ credential or repository, and every tool call goes through ``ToolExecutor`` with
 the executor validates independently (see ``context``). The deadline is the smaller of the wall limit
 and 90 percent of the task lease, so an execution cannot outlive the claim that authorises it.
 
+One exception to 5: a session that has observed a screen and pauses for an approval is PARKED, not
+destroyed, so the approved action runs against the same environment. Its record stays ``running``;
+its context is deactivated, so nothing can act on it while parked. The resumed attempt of the same
+tenant and task takes it over; ``release_parked`` destroys it once it expires or the task stops
+waiting. shortcut: held in this process's memory, so another process or a restart cannot resume it
+(the task then fails); a durable registry needs a migration.
+
 Audit persistence is best effort once the sandbox is open: if the closing record cannot be saved the
 failure is counted and the task outcome is unchanged. The open record is a precondition (no open
 record, no execution), but nothing here can promise a row exists if the database fails afterwards.
@@ -24,8 +31,10 @@ record, no execution), but nothing here can promise a row exists if the database
 shortcut: limits are checked between calls, not by interrupting one (a provider call has its own HTTP
 timeout); a backend with a real process boundary can kill the environment. See ``backend``."""
 
+import threading
 import time
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID
@@ -54,6 +63,8 @@ from app.skills.errors import ConflictError
 from app.tasks.models import Task
 
 LEASE_SHARE = 0.9  # the deadline is at most this share of the task lease
+PARK_SECONDS = 900  # how long a session waits for a person (an idle desktop costs money)
+MAX_PARKED = 5  # per process; beyond it a paused session is destroyed
 
 __all__ = ["LimitError", "SandboxManager", "SandboxOpenError", "SandboxSession", "list_executions"]
 
@@ -76,6 +87,20 @@ def _status_for(outcome: str, code: str | None) -> SandboxStatus:
     return SandboxStatus.TIMED_OUT if code == "sandbox_timeout" else SandboxStatus.FAILED
 
 
+@dataclass(frozen=True)
+class _Parked:
+    handle: str
+    environment: Environment
+    session_id: UUID
+    screen: tuple[int, int, str]
+    agent: tuple[UUID, int]
+    tools: frozenset[str]
+    policy: str
+    deadline: float
+    row: UUID  # the execution record that still counts this environment as running
+    counts: dict[str, int]
+
+
 class SandboxSession:
     def __init__(
         self,
@@ -90,7 +115,9 @@ class SandboxSession:
         registry: ActiveSandboxes,
         clock: Callable[[], float],
         started: float,
+        park: Callable[["SandboxSession"], bool],
     ) -> None:
+        self._park = park
         self.id = execution.id
         self.isolation = execution.isolation
         self.context = context
@@ -149,6 +176,8 @@ class SandboxSession:
             return None
         self._closed = True
         self._registry.release(self.context)
+        if outcome == "awaiting_approval" and self._park(self):
+            return None
         cleanup: Any = "done"
         try:
             self._backend.destroy(self._handle)
@@ -199,6 +228,7 @@ class SandboxManager:
         enabled: bool = True,
         environment_key: bytes | None = None,
         platform_egress: Iterable[str] = (),
+        park_seconds: float = PARK_SECONDS,
     ) -> None:
         self._platform_egress = parse_hosts(platform_egress)  # malformed: refuse to start
         self._environment_key = environment_key  # the master key; an environment never holds it
@@ -209,6 +239,9 @@ class SandboxManager:
         self._clock = clock
         self.registry = registry if registry is not None else ActiveSandboxes()
         self.enabled = enabled
+        self.park_seconds = park_seconds
+        self._parked: dict[tuple[UUID, UUID], _Parked] = {}  # (tenant, task)
+        self._parking = threading.Lock()
 
     @staticmethod
     def _require_manage(principal: TenantPrincipal) -> None:
@@ -237,6 +270,91 @@ class SandboxManager:
             raise SandboxConfigurationError("executor_not_enforcing")
         if production and not self.production_capable:
             raise SandboxConfigurationError("sandbox_not_production_capable")
+
+    # ------------------------------------------------------------------ parked sessions
+
+    def _park(self, session: SandboxSession) -> bool:
+        context = session.context
+        environment = context.environment
+        if context.screen is None or environment is None:
+            return False  # no screen state to keep: the ordinary destroy
+        key = (context.tenant_id, context.task_id)
+        with self._parking:
+            if len(self._parked) >= MAX_PARKED or key in self._parked:
+                return False
+            self._parked[key] = _Parked(
+                handle=session._handle, environment=environment, session_id=context.session_id,
+                screen=context.screen, agent=(context.agent_id, context.agent_version),
+                tools=context.tools, policy=context.egress.digest if context.egress else "",
+                deadline=self._clock() + self.park_seconds, row=session.id,
+                counts={
+                    "steps_run": context.steps, "tool_calls": context.calls,
+                    "denied_calls": context.denied, "output_bytes": context.output_bytes,
+                },
+            )  # fmt: skip
+        telemetry.count("nexoro.sandbox.parked", backend=self._backend.name)
+        return True
+
+    def held_session(self, principal: TenantPrincipal, task: Task) -> UUID | None:
+        """The id of the live session kept for exactly this tenant, task, agent version and tool
+        set, or None. An expired or non-matching one is destroyed here."""
+        self._require_manage(principal)
+        parked = self._parked.get((principal.tenant.tenant_id, task.id))
+        if parked is None:
+            return None
+        if (
+            self._clock() >= parked.deadline
+            or parked.agent != (task.agent_id, task.agent_version)
+            or parked.tools != frozenset(task.tool_scope)
+        ):
+            self._discard(principal, task.id, "session_expired")
+            return None
+        return parked.session_id
+
+    def _discard(self, principal: TenantPrincipal, task_id: UUID, code: str) -> bool:
+        with self._parking:
+            parked = self._parked.pop((principal.tenant.tenant_id, task_id), None)
+        if parked is None:
+            return False
+        cleanup: Literal["done", "failed"] = "done"
+        try:
+            self._backend.destroy(parked.handle)
+        except Exception:  # noqa: BLE001 - recorded as a failed cleanup
+            cleanup = "failed"
+            telemetry.count("nexoro.sandbox.cleanup_failed", backend=self._backend.name)
+        self._close_parked(principal, parked, code, cleanup)
+        return True
+
+    def _close_parked(
+        self,
+        principal: TenantPrincipal,
+        parked: _Parked,
+        code: str,
+        cleanup: Literal["done", "failed"],
+    ) -> None:
+        try:
+            self._repo.close(
+                principal,
+                parked.row,
+                SandboxClose(
+                    status=SandboxStatus.PAUSED, outcome_code=code, wall_ms=0, cleanup=cleanup,
+                    **parked.counts,
+                ),
+            )  # fmt: skip
+        except Exception:  # noqa: BLE001 - as for any closing record: best effort
+            telemetry.count("nexoro.sandbox.audit_failed")
+
+    def release_parked(self, principal: TenantPrincipal, waiting: Callable[[UUID], bool]) -> int:
+        """Destroy this tenant's parked sessions that expired or whose task no longer waits.
+        ``waiting`` must answer True when unsure (the deadline still applies)."""
+        self._require_manage(principal)
+        tenant, now = principal.tenant.tenant_id, self._clock()
+        due = [
+            task_id
+            for (owner, task_id), parked in list(self._parked.items())
+            if owner == tenant and (now >= parked.deadline or not waiting(task_id))
+        ]
+        return sum(self._discard(principal, task_id, "session_released") for task_id in due)
 
     # ------------------------------------------------------------------ lifecycle
 
@@ -318,8 +436,15 @@ class SandboxManager:
         if stored is None:
             raise StaleClaimError
         handle: str | None = None
+        with self._parking:
+            parked = self._parked.pop((task.tenant_id, task.id), None)
         try:
-            handle = self._backend.provision(spec)
+            if parked is not None:
+                handle = parked.handle  # the same environment: nothing new is created
+                if parked.policy != spec.egress_digest:
+                    raise ConflictError  # opened under another network policy: never reused
+            else:
+                handle = self._backend.provision(spec)
             started = self._clock()
             context = SandboxContext(
                 execution_id=stored.id, tenant_id=task.tenant_id, task_id=task.id, agent_id=task.agent_id,
@@ -327,7 +452,13 @@ class SandboxManager:
                 tools=frozenset(spec.tools), limits=limits, deadline=started + limits.wall_seconds, clock=self._clock,
                 egress=policy, egress_source=source,
             )  # fmt: skip
-            if self._environment_key is not None and isinstance(self._backend, EnvironmentBackend):
+            if parked is not None:
+                parked.environment.rebind(context.require_live)
+                context.environment = parked.environment
+                context.session_id, context.screen = parked.session_id, parked.screen
+            elif self._environment_key is not None and isinstance(
+                self._backend, EnvironmentBackend
+            ):
                 context.environment = Environment(
                     self._backend, handle, self._environment_key, tenant=task.tenant_id,
                     agent=task.agent_id, task=task.id, attempt=task.attempts, live=context.require_live,
@@ -336,6 +467,8 @@ class SandboxManager:
             self.registry.register(context)
         except BaseException:
             cleanup = self._cleanup_failed_open(handle, task)  # never leaves an environment behind
+            if parked is not None:
+                self._close_parked(principal, parked, "session_released", cleanup)
             self._repo.close(
                 principal,
                 stored.id,
@@ -351,13 +484,15 @@ class SandboxManager:
                 ),
             )
             raise
+        if parked is not None:  # handed over: the new record now owns the environment
+            self._close_parked(principal, parked, "session_resumed", "done")
         telemetry.count(
             "nexoro.sandbox.opened", backend=self._backend.name, isolation=self._backend.isolation
         )
         return SandboxSession(
             context=context, execution=stored, principal=principal, executor=self._executor,
             backend=self._backend, handle=handle, repository=self._repo, registry=self.registry,
-            clock=self._clock, started=started,
+            clock=self._clock, started=started, park=self._park,
         )  # fmt: skip
 
     def _egress(
@@ -428,10 +563,13 @@ class SandboxManager:
         its record. Safe because only the current claim holder can act (every call checks the live claim), so
         the old worker cannot use what it left. Best effort: it never blocks the new attempt."""
         try:
+            held = {p.row for p in list(self._parked.values())}  # waiting, not lost
             rows = [
                 r
                 for r in self._repo.list_executions(principal, task.id, 50)
-                if r.status is SandboxStatus.RUNNING and r.attempt < task.attempts
+                if r.status is SandboxStatus.RUNNING
+                and r.attempt < task.attempts
+                and r.id not in held
             ]
             return self._abandon(principal, rows, {task.id: task.attempts}) if rows else 0
         except Exception:  # noqa: BLE001
@@ -450,10 +588,11 @@ class SandboxManager:
         re-claimed the task): destroy and close them. ``task_is_live`` must answer True when unsure."""
         self._require_manage(principal)
         cutoff = (now or datetime.now(UTC)) - timedelta(seconds=older_than_seconds)
+        held = {p.row for p in list(self._parked.values())}  # ``release_parked`` owns these
         orphans = [
             r
             for r in self._repo.list_running(principal, cutoff, limit)
-            if not task_is_live(r.task_id, r.attempt)
+            if r.id not in held and not task_is_live(r.task_id, r.attempt)
         ]
         by_task = {
             r.task_id: max(x.attempt for x in orphans if x.task_id == r.task_id) + 1

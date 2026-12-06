@@ -507,6 +507,7 @@ def test_ds1_is_the_root_revision() -> None:
     assert len(REVISION) <= 32  # the alembic_version column is VARCHAR(32)
 
 
+@pytest.mark.usefixtures("restore_logging")
 def test_offline_upgrade_renders_every_statement_in_the_version_table_schema(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -519,6 +520,7 @@ def test_offline_upgrade_renders_every_statement_in_the_version_table_schema(
     assert rendered.count("SET LOCAL ROLE") == sum(s.startswith("SET LOCAL ROLE") for s in UP_SQL)
 
 
+@pytest.mark.usefixtures("restore_logging")
 def test_offline_downgrade_renders_every_rollback_statement(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

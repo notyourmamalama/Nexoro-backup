@@ -2,12 +2,48 @@
  "column_grants": [
   [
    "nexoro.agent_publications",
+   "nexoro_admin_definer",
+   "INSERT",
+   false,
+   [
+    "agent_id",
+    "published_by",
+    "tenant_id",
+    "version"
+   ]
+  ],
+  [
+   "nexoro.agent_publications",
    "nexoro_app",
    "INSERT",
    false,
    [
     "agent_id",
     "published_by",
+    "tenant_id",
+    "version"
+   ]
+  ],
+  [
+   "nexoro.agent_skills",
+   "nexoro_admin_definer",
+   "INSERT",
+   false,
+   [
+    "agent_id",
+    "skill_id",
+    "tenant_id",
+    "version"
+   ]
+  ],
+  [
+   "nexoro.agent_skills",
+   "nexoro_admin_definer",
+   "SELECT",
+   false,
+   [
+    "agent_id",
+    "skill_id",
     "tenant_id",
     "version"
    ]
@@ -26,6 +62,31 @@
   ],
   [
    "nexoro.agent_versions",
+   "nexoro_admin_definer",
+   "INSERT",
+   false,
+   [
+    "agent_id",
+    "created_by",
+    "instructions",
+    "tenant_id",
+    "tier",
+    "version"
+   ]
+  ],
+  [
+   "nexoro.agent_versions",
+   "nexoro_admin_definer",
+   "SELECT",
+   false,
+   [
+    "agent_id",
+    "tenant_id",
+    "version"
+   ]
+  ],
+  [
+   "nexoro.agent_versions",
    "nexoro_app",
    "INSERT",
    false,
@@ -36,6 +97,46 @@
     "tenant_id",
     "tier",
     "version"
+   ]
+  ],
+  [
+   "nexoro.agents",
+   "nexoro_admin_definer",
+   "INSERT",
+   false,
+   [
+    "coordinator",
+    "description",
+    "id",
+    "instructions",
+    "name",
+    "parent_agent_id",
+    "role",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.agents",
+   "nexoro_admin_definer",
+   "SELECT",
+   false,
+   [
+    "coordinator",
+    "created_at",
+    "enabled",
+    "id",
+    "lifecycle",
+    "staff_stopped",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.agents",
+   "nexoro_admin_definer",
+   "UPDATE",
+   false,
+   [
+    "staff_stopped"
    ]
   ],
   [
@@ -106,6 +207,86 @@
    ]
   ],
   [
+   "nexoro.audit_logs",
+   "nexoro_admin_definer",
+   "INSERT",
+   false,
+   [
+    "admin_user_id",
+    "detail",
+    "function",
+    "nonce"
+   ]
+  ],
+  [
+   "nexoro.call_sessions",
+   "nexoro_app",
+   "INSERT",
+   false,
+   [
+    "call_id",
+    "caller",
+    "channel_id",
+    "duration_seconds",
+    "hangup_reason",
+    "has_recording",
+    "has_voicemail",
+    "id",
+    "status",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.call_sessions",
+   "nexoro_app",
+   "UPDATE",
+   false,
+   [
+    "caller",
+    "duration_seconds",
+    "hangup_reason",
+    "has_recording",
+    "has_voicemail",
+    "status",
+    "task_id",
+    "updated_at"
+   ]
+  ],
+  [
+   "nexoro.channel_agents",
+   "nexoro_admin_definer",
+   "INSERT",
+   false,
+   [
+    "agent_id",
+    "can_send",
+    "channel_id",
+    "granted_by",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.channel_agents",
+   "nexoro_admin_definer",
+   "SELECT",
+   false,
+   [
+    "agent_id",
+    "can_send",
+    "channel_id",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.channel_agents",
+   "nexoro_admin_definer",
+   "UPDATE",
+   false,
+   [
+    "can_send"
+   ]
+  ],
+  [
    "nexoro.channel_agents",
    "nexoro_app",
    "INSERT",
@@ -125,6 +306,18 @@
    false,
    [
     "can_send"
+   ]
+  ],
+  [
+   "nexoro.channel_agents",
+   "nexoro_auth_definer",
+   "SELECT",
+   false,
+   [
+    "agent_id",
+    "can_send",
+    "channel_id",
+    "tenant_id"
    ]
   ],
   [
@@ -196,6 +389,35 @@
   ],
   [
    "nexoro.channels",
+   "nexoro_admin_definer",
+   "INSERT",
+   false,
+   [
+    "address",
+    "connection_id",
+    "created_by",
+    "external_id",
+    "id",
+    "kind",
+    "provider",
+    "shared",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.channels",
+   "nexoro_admin_definer",
+   "SELECT",
+   false,
+   [
+    "id",
+    "shared",
+    "status",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.channels",
    "nexoro_app",
    "INSERT",
    false,
@@ -221,6 +443,53 @@
    ]
   ],
   [
+   "nexoro.channels",
+   "nexoro_auth_definer",
+   "SELECT",
+   false,
+   [
+    "connection_id",
+    "external_id",
+    "id",
+    "kind",
+    "provider",
+    "status",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.channels",
+   "nexoro_auth_definer",
+   "UPDATE",
+   false,
+   [
+    "connection_id"
+   ]
+  ],
+  [
+   "nexoro.connection_agent_grants",
+   "nexoro_admin_definer",
+   "INSERT",
+   false,
+   [
+    "agent_id",
+    "connection_id",
+    "granted_by",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.connection_agent_grants",
+   "nexoro_admin_definer",
+   "SELECT",
+   false,
+   [
+    "agent_id",
+    "connection_id",
+    "tenant_id"
+   ]
+  ],
+  [
    "nexoro.connection_agent_grants",
    "nexoro_app",
    "INSERT",
@@ -229,6 +498,32 @@
     "agent_id",
     "connection_id",
     "granted_by",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.connection_credentials",
+   "nexoro_admin_definer",
+   "INSERT",
+   false,
+   [
+    "ciphertext",
+    "connection_id",
+    "key_id",
+    "nonce",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.connection_credentials",
+   "nexoro_admin_definer",
+   "SELECT",
+   false,
+   [
+    "ciphertext",
+    "connection_id",
+    "key_id",
+    "nonce",
     "tenant_id"
    ]
   ],
@@ -259,6 +554,21 @@
   ],
   [
    "nexoro.connection_events",
+   "nexoro_admin_definer",
+   "INSERT",
+   false,
+   [
+    "actor_id",
+    "agent_id",
+    "connection_id",
+    "detail",
+    "event_type",
+    "id",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.connection_events",
    "nexoro_app",
    "INSERT",
    false,
@@ -269,6 +579,83 @@
     "detail",
     "event_type",
     "id",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.connection_events",
+   "nexoro_auth_definer",
+   "INSERT",
+   false,
+   [
+    "actor_id",
+    "agent_id",
+    "connection_id",
+    "detail",
+    "event_type",
+    "id",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.connection_events",
+   "nexoro_auth_definer",
+   "SELECT",
+   false,
+   [
+    "connection_id",
+    "detail",
+    "event_type",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.connection_refresh_refusals",
+   "nexoro_app",
+   "INSERT",
+   false,
+   [
+    "connection_id",
+    "credential_version",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.connection_refresh_refusals",
+   "nexoro_app",
+   "UPDATE",
+   false,
+   [
+    "credential_version",
+    "refused_at"
+   ]
+  ],
+  [
+   "nexoro.connections",
+   "nexoro_admin_definer",
+   "INSERT",
+   false,
+   [
+    "auth_type",
+    "connector_id",
+    "created_by",
+    "id",
+    "label",
+    "scopes",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.connections",
+   "nexoro_admin_definer",
+   "SELECT",
+   false,
+   [
+    "auth_type",
+    "connector_id",
+    "expires_at",
+    "id",
+    "status",
     "tenant_id"
    ]
   ],
@@ -302,6 +689,29 @@
     "revoked_at",
     "scopes",
     "status",
+    "updated_at"
+   ]
+  ],
+  [
+   "nexoro.connections",
+   "nexoro_auth_definer",
+   "SELECT",
+   false,
+   [
+    "auth_type",
+    "connector_id",
+    "expires_at",
+    "id",
+    "status",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.connections",
+   "nexoro_auth_definer",
+   "UPDATE",
+   false,
+   [
     "updated_at"
    ]
   ],
@@ -548,6 +958,18 @@
   ],
   [
    "nexoro.memberships",
+   "nexoro_admin_definer",
+   "INSERT",
+   false,
+   [
+    "role",
+    "status",
+    "tenant_id",
+    "user_id"
+   ]
+  ],
+  [
+   "nexoro.memberships",
    "nexoro_auth_definer",
    "SELECT",
    false,
@@ -556,6 +978,15 @@
     "status",
     "tenant_id",
     "user_id"
+   ]
+  ],
+  [
+   "nexoro.memberships",
+   "nexoro_auth_definer",
+   "UPDATE",
+   false,
+   [
+    "created_at"
    ]
   ],
   [
@@ -639,6 +1070,49 @@
    ]
   ],
   [
+   "nexoro.phone_numbers",
+   "nexoro_app",
+   "INSERT",
+   false,
+   [
+    "agent_id",
+    "created_by",
+    "id",
+    "identity_id",
+    "org_connection_id",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.phone_numbers",
+   "nexoro_app",
+   "UPDATE",
+   false,
+   [
+    "agent_id",
+    "identity_id",
+    "number",
+    "provider_number_id",
+    "state",
+    "updated_at",
+    "verified_at"
+   ]
+  ],
+  [
+   "nexoro.platform_controls",
+   "nexoro_admin_definer",
+   "UPDATE",
+   false,
+   [
+    "changed_at",
+    "changed_by",
+    "execution_stopped",
+    "reason",
+    "resumed_at",
+    "stopped_at"
+   ]
+  ],
+  [
    "nexoro.reply_proposals",
    "nexoro_app",
    "INSERT",
@@ -716,6 +1190,18 @@
   ],
   [
    "nexoro.skill_versions",
+   "nexoro_admin_definer",
+   "SELECT",
+   false,
+   [
+    "required_tools",
+    "skill_id",
+    "tenant_id",
+    "version"
+   ]
+  ],
+  [
+   "nexoro.skill_versions",
    "nexoro_app",
    "INSERT",
    false,
@@ -727,6 +1213,17 @@
     "skill_id",
     "tenant_id",
     "version"
+   ]
+  ],
+  [
+   "nexoro.skills",
+   "nexoro_admin_definer",
+   "SELECT",
+   false,
+   [
+    "enabled",
+    "id",
+    "tenant_id"
    ]
   ],
   [
@@ -779,6 +1276,34 @@
   ],
   [
    "nexoro.task_events",
+   "nexoro_admin_definer",
+   "INSERT",
+   false,
+   [
+    "actor_id",
+    "agent_id",
+    "data",
+    "task_id",
+    "tenant_id",
+    "type"
+   ]
+  ],
+  [
+   "nexoro.task_events",
+   "nexoro_admin_definer",
+   "SELECT",
+   false,
+   [
+    "agent_id",
+    "created_at",
+    "seq",
+    "task_id",
+    "tenant_id",
+    "type"
+   ]
+  ],
+  [
+   "nexoro.task_events",
    "nexoro_app",
    "INSERT",
    false,
@@ -809,6 +1334,34 @@
   ],
   [
    "nexoro.task_steps",
+   "nexoro_admin_definer",
+   "SELECT",
+   false,
+   [
+    "agent_id",
+    "completed_at",
+    "created_at",
+    "error_code",
+    "id",
+    "started_at",
+    "status",
+    "step_order",
+    "task_id",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.task_steps",
+   "nexoro_admin_definer",
+   "UPDATE",
+   false,
+   [
+    "completed_at",
+    "status"
+   ]
+  ],
+  [
+   "nexoro.task_steps",
    "nexoro_app",
    "INSERT",
    false,
@@ -834,6 +1387,42 @@
     "output",
     "started_at",
     "status"
+   ]
+  ],
+  [
+   "nexoro.tasks",
+   "nexoro_admin_definer",
+   "SELECT",
+   false,
+   [
+    "agent_id",
+    "attempts",
+    "completed_at",
+    "created_at",
+    "depth",
+    "error_code",
+    "id",
+    "max_attempts",
+    "origin",
+    "parent_task_id",
+    "started_at",
+    "status",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.tasks",
+   "nexoro_admin_definer",
+   "UPDATE",
+   false,
+   [
+    "claim_expires_at",
+    "claimed_by",
+    "completed_at",
+    "error_code",
+    "error_message",
+    "status",
+    "updated_at"
    ]
   ],
   [
@@ -889,6 +1478,70 @@
    ]
   ],
   [
+   "nexoro.tenant_entitlements",
+   "nexoro_admin_definer",
+   "INSERT",
+   false,
+   [
+    "mailboxes_enabled",
+    "max_agents",
+    "tenant_id",
+    "updated_by"
+   ]
+  ],
+  [
+   "nexoro.tenant_entitlements",
+   "nexoro_admin_definer",
+   "SELECT",
+   false,
+   [
+    "mailboxes_enabled",
+    "max_agents",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.tenant_entitlements",
+   "nexoro_admin_definer",
+   "UPDATE",
+   false,
+   [
+    "mailboxes_enabled",
+    "max_agents",
+    "updated_at",
+    "updated_by"
+   ]
+  ],
+  [
+   "nexoro.tenants",
+   "nexoro_admin_definer",
+   "INSERT",
+   false,
+   [
+    "id",
+    "status"
+   ]
+  ],
+  [
+   "nexoro.tenants",
+   "nexoro_admin_definer",
+   "SELECT",
+   false,
+   [
+    "id",
+    "status"
+   ]
+  ],
+  [
+   "nexoro.tenants",
+   "nexoro_admin_definer",
+   "UPDATE",
+   false,
+   [
+    "status"
+   ]
+  ],
+  [
    "nexoro.tenants",
    "nexoro_auth_definer",
    "SELECT",
@@ -896,6 +1549,49 @@
    [
     "id",
     "status"
+   ]
+  ],
+  [
+   "nexoro.tenants",
+   "nexoro_auth_definer",
+   "UPDATE",
+   false,
+   [
+    "created_at"
+   ]
+  ],
+  [
+   "nexoro.token_budgets",
+   "nexoro_admin_definer",
+   "INSERT",
+   false,
+   [
+    "agent_id",
+    "created_by",
+    "scope",
+    "tenant_id",
+    "token_limit"
+   ]
+  ],
+  [
+   "nexoro.token_budgets",
+   "nexoro_admin_definer",
+   "SELECT",
+   false,
+   [
+    "agent_id",
+    "scope",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.token_budgets",
+   "nexoro_admin_definer",
+   "UPDATE",
+   false,
+   [
+    "token_limit",
+    "updated_at"
    ]
   ],
   [
@@ -992,6 +1688,19 @@
   ],
   [
    "nexoro.usage_records",
+   "nexoro_admin_definer",
+   "SELECT",
+   false,
+   [
+    "agent_id",
+    "category",
+    "quantity",
+    "tenant_id",
+    "unit"
+   ]
+  ],
+  [
+   "nexoro.usage_records",
    "nexoro_app",
    "INSERT",
    false,
@@ -1022,6 +1731,26 @@
   ],
   [
    "nexoro.users",
+   "nexoro_admin_definer",
+   "INSERT",
+   false,
+   [
+    "id"
+   ]
+  ],
+  [
+   "nexoro.users",
+   "nexoro_admin_definer",
+   "SELECT",
+   false,
+   [
+    "id",
+    "is_active",
+    "is_platform_admin"
+   ]
+  ],
+  [
+   "nexoro.users",
    "nexoro_auth_definer",
    "SELECT",
    false,
@@ -1030,9 +1759,2354 @@
     "is_active",
     "is_platform_admin"
    ]
+  ],
+  [
+   "nexoro.users",
+   "nexoro_auth_definer",
+   "UPDATE",
+   false,
+   [
+    "created_at"
+   ]
+  ]
+ ],
+ "constraints": [
+  [
+   "nexoro.agent_publications",
+   "agent_publications_pkey",
+   "PRIMARY KEY (seq)"
+  ],
+  [
+   "nexoro.agent_publications",
+   "agent_publications_version_fk",
+   "FOREIGN KEY (agent_id, version, tenant_id) REFERENCES nexoro.agent_versions(agent_id, version, tenant_id)"
+  ],
+  [
+   "nexoro.agent_skills",
+   "agent_skills_agent_fk",
+   "FOREIGN KEY (agent_id, tenant_id) REFERENCES nexoro.agents(id, tenant_id)"
+  ],
+  [
+   "nexoro.agent_skills",
+   "agent_skills_pkey",
+   "PRIMARY KEY (agent_id, skill_id)"
+  ],
+  [
+   "nexoro.agent_skills",
+   "agent_skills_version_fk",
+   "FOREIGN KEY (skill_id, version, tenant_id) REFERENCES nexoro.skill_versions(skill_id, version, tenant_id)"
+  ],
+  [
+   "nexoro.agent_versions",
+   "agent_versions_agent_fk",
+   "FOREIGN KEY (agent_id, tenant_id) REFERENCES nexoro.agents(id, tenant_id)"
+  ],
+  [
+   "nexoro.agent_versions",
+   "agent_versions_instructions_check",
+   "CHECK (((char_length(instructions) >= 1) AND (char_length(instructions) <= 8000)))"
+  ],
+  [
+   "nexoro.agent_versions",
+   "agent_versions_pkey",
+   "PRIMARY KEY (agent_id, version)"
+  ],
+  [
+   "nexoro.agent_versions",
+   "agent_versions_tenant_key",
+   "UNIQUE (agent_id, version, tenant_id)"
+  ],
+  [
+   "nexoro.agent_versions",
+   "agent_versions_tier_check",
+   "CHECK ((tier = ANY (ARRAY['nano'::text, 'worker'::text, 'boss'::text])))"
+  ],
+  [
+   "nexoro.agent_versions",
+   "agent_versions_version_check",
+   "CHECK ((version >= 1))"
+  ],
+  [
+   "nexoro.agents",
+   "agents_description_check",
+   "CHECK ((char_length(description) <= 1000))"
+  ],
+  [
+   "nexoro.agents",
+   "agents_id_tenant_key",
+   "UNIQUE (id, tenant_id)"
+  ],
+  [
+   "nexoro.agents",
+   "agents_instructions_check",
+   "CHECK (((char_length(instructions) >= 1) AND (char_length(instructions) <= 8000)))"
+  ],
+  [
+   "nexoro.agents",
+   "agents_lifecycle_check",
+   "CHECK ((lifecycle = ANY (ARRAY['active'::text, 'retired'::text])))"
+  ],
+  [
+   "nexoro.agents",
+   "agents_name_check",
+   "CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))"
+  ],
+  [
+   "nexoro.agents",
+   "agents_parent_fk",
+   "FOREIGN KEY (parent_agent_id, tenant_id) REFERENCES nexoro.agents(id, tenant_id)"
+  ],
+  [
+   "nexoro.agents",
+   "agents_parent_not_self",
+   "CHECK (((parent_agent_id IS NULL) OR (parent_agent_id <> id)))"
+  ],
+  [
+   "nexoro.agents",
+   "agents_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.agents",
+   "agents_role_check",
+   "CHECK ((char_length(role) <= 100))"
+  ],
+  [
+   "nexoro.agents",
+   "agents_tenant_id_fkey",
+   "FOREIGN KEY (tenant_id) REFERENCES nexoro.tenants(id)"
+  ],
+  [
+   "nexoro.approvals",
+   "approvals_agent_fk",
+   "FOREIGN KEY (agent_id, tenant_id) REFERENCES nexoro.agents(id, tenant_id)"
+  ],
+  [
+   "nexoro.approvals",
+   "approvals_connection_fk",
+   "FOREIGN KEY (connection_id, tenant_id) REFERENCES nexoro.connections(id, tenant_id)"
+  ],
+  [
+   "nexoro.approvals",
+   "approvals_consumed_rule",
+   "CHECK (((status = 'consumed'::text) = (consumed_at IS NOT NULL)))"
+  ],
+  [
+   "nexoro.approvals",
+   "approvals_decided_rule",
+   "CHECK (((status <> ALL (ARRAY['approved'::text, 'rejected'::text, 'consumed'::text])) OR (decided_by IS NOT NULL)))"
+  ],
+  [
+   "nexoro.approvals",
+   "approvals_decision_pair",
+   "CHECK (((decided_by IS NULL) = (decided_at IS NULL)))"
+  ],
+  [
+   "nexoro.approvals",
+   "approvals_digest_check",
+   "CHECK ((payload_digest ~ '^[0-9a-f]{64}$'::text))"
+  ],
+  [
+   "nexoro.approvals",
+   "approvals_expiry_rule",
+   "CHECK ((expires_at > created_at))"
+  ],
+  [
+   "nexoro.approvals",
+   "approvals_payload_check",
+   "CHECK (((jsonb_typeof(payload) = 'object'::text) AND (octet_length((payload)::text) <= 20000)))"
+  ],
+  [
+   "nexoro.approvals",
+   "approvals_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.approvals",
+   "approvals_reason_check",
+   "CHECK (((decision_reason IS NULL) OR (char_length(decision_reason) <= 200)))"
+  ],
+  [
+   "nexoro.approvals",
+   "approvals_separation",
+   "CHECK (((decided_by IS NULL) OR (decided_by <> requested_by)))"
+  ],
+  [
+   "nexoro.approvals",
+   "approvals_status_check",
+   "CHECK ((status = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text, 'consumed'::text, 'expired'::text, 'revoked'::text])))"
+  ],
+  [
+   "nexoro.approvals",
+   "approvals_step_fk",
+   "FOREIGN KEY (step_id, task_id, tenant_id) REFERENCES nexoro.task_steps(id, task_id, tenant_id)"
+  ],
+  [
+   "nexoro.approvals",
+   "approvals_task_fk",
+   "FOREIGN KEY (task_id, tenant_id) REFERENCES nexoro.tasks(id, tenant_id)"
+  ],
+  [
+   "nexoro.approvals",
+   "approvals_tool_check",
+   "CHECK ((tool_id ~ '^[a-z][a-z0-9_.-]{0,63}$'::text))"
+  ],
+  [
+   "nexoro.approvals",
+   "approvals_tool_version_check",
+   "CHECK ((tool_version >= 1))"
+  ],
+  [
+   "nexoro.audit_logs",
+   "audit_logs_nonce_key",
+   "UNIQUE (nonce)"
+  ],
+  [
+   "nexoro.audit_logs",
+   "audit_logs_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.call_sessions",
+   "call_sessions_call_check",
+   "CHECK (((char_length(call_id) >= 1) AND (char_length(call_id) <= 300)))"
+  ],
+  [
+   "nexoro.call_sessions",
+   "call_sessions_caller_check",
+   "CHECK ((char_length(caller) <= 16))"
+  ],
+  [
+   "nexoro.call_sessions",
+   "call_sessions_channel_fk",
+   "FOREIGN KEY (channel_id, tenant_id) REFERENCES nexoro.channels(id, tenant_id)"
+  ],
+  [
+   "nexoro.call_sessions",
+   "call_sessions_duration_check",
+   "CHECK ((duration_seconds >= 0))"
+  ],
+  [
+   "nexoro.call_sessions",
+   "call_sessions_hangup_check",
+   "CHECK ((char_length(hangup_reason) <= 32))"
+  ],
+  [
+   "nexoro.call_sessions",
+   "call_sessions_once",
+   "UNIQUE (tenant_id, channel_id, call_id)"
+  ],
+  [
+   "nexoro.call_sessions",
+   "call_sessions_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.call_sessions",
+   "call_sessions_status_check",
+   "CHECK ((status = ANY (ARRAY['unknown'::text, 'in_progress'::text, 'ended'::text, 'failed'::text, 'missed'::text, 'voicemail'::text])))"
+  ],
+  [
+   "nexoro.channel_agents",
+   "channel_agents_agent_fk",
+   "FOREIGN KEY (agent_id, tenant_id) REFERENCES nexoro.agents(id, tenant_id)"
+  ],
+  [
+   "nexoro.channel_agents",
+   "channel_agents_channel_fk",
+   "FOREIGN KEY (channel_id, tenant_id) REFERENCES nexoro.channels(id, tenant_id)"
+  ],
+  [
+   "nexoro.channel_agents",
+   "channel_agents_pkey",
+   "PRIMARY KEY (channel_id, agent_id)"
+  ],
+  [
+   "nexoro.channel_drafts",
+   "channel_drafts_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.channel_drafts",
+   "draft_agent_fk",
+   "FOREIGN KEY (agent_id, tenant_id) REFERENCES nexoro.agents(id, tenant_id)"
+  ],
+  [
+   "nexoro.channel_drafts",
+   "draft_channel_fk",
+   "FOREIGN KEY (channel_id, tenant_id) REFERENCES nexoro.channels(id, tenant_id)"
+  ],
+  [
+   "nexoro.channel_drafts",
+   "draft_created_rule",
+   "CHECK (((state = 'created'::text) = (provider_draft_id IS NOT NULL)))"
+  ],
+  [
+   "nexoro.channel_drafts",
+   "draft_error_check",
+   "CHECK (((error_code IS NULL) OR (error_code ~ '^[a-z][a-z0-9_.-]{0,63}$'::text)))"
+  ],
+  [
+   "nexoro.channel_drafts",
+   "draft_event_fk",
+   "FOREIGN KEY (event_id, channel_id, tenant_id) REFERENCES nexoro.channel_events(id, channel_id, tenant_id)"
+  ],
+  [
+   "nexoro.channel_drafts",
+   "draft_event_once",
+   "UNIQUE (tenant_id, event_id)"
+  ],
+  [
+   "nexoro.channel_drafts",
+   "draft_id_tenant_key",
+   "UNIQUE (id, tenant_id)"
+  ],
+  [
+   "nexoro.channel_drafts",
+   "draft_provider_id_check",
+   "CHECK (((provider_draft_id IS NULL) OR ((char_length(provider_draft_id) >= 1) AND (char_length(provider_draft_id) <= 300))))"
+  ],
+  [
+   "nexoro.channel_drafts",
+   "draft_provider_once",
+   "UNIQUE (tenant_id, provider_draft_id)"
+  ],
+  [
+   "nexoro.channel_drafts",
+   "draft_reconciled_rule",
+   "CHECK (((reconciled_by IS NULL) = (reconciled_at IS NULL)))"
+  ],
+  [
+   "nexoro.channel_drafts",
+   "draft_source_check",
+   "CHECK ((source = ANY (ARRAY['created'::text, 'reconciled'::text])))"
+  ],
+  [
+   "nexoro.channel_drafts",
+   "draft_state_check",
+   "CHECK ((state = ANY (ARRAY['creating'::text, 'created'::text, 'failed'::text, 'uncertain'::text])))"
+  ],
+  [
+   "nexoro.channel_drafts",
+   "draft_task_fk",
+   "FOREIGN KEY (task_id, tenant_id) REFERENCES nexoro.tasks(id, tenant_id)"
+  ],
+  [
+   "nexoro.channel_drafts",
+   "draft_thread_check",
+   "CHECK (((thread_id IS NULL) OR (char_length(thread_id) <= 300)))"
+  ],
+  [
+   "nexoro.channel_events",
+   "channel_events_attempts_check",
+   "CHECK ((attempts >= 0))"
+  ],
+  [
+   "nexoro.channel_events",
+   "channel_events_channel_fk",
+   "FOREIGN KEY (channel_id, tenant_id) REFERENCES nexoro.channels(id, tenant_id)"
+  ],
+  [
+   "nexoro.channel_events",
+   "channel_events_claim_rule",
+   "CHECK (((claimed_by IS NULL) = (claim_expires_at IS NULL)))"
+  ],
+  [
+   "nexoro.channel_events",
+   "channel_events_claimer_check",
+   "CHECK (((claimed_by IS NULL) OR ((char_length(claimed_by) >= 1) AND (char_length(claimed_by) <= 100))))"
+  ],
+  [
+   "nexoro.channel_events",
+   "channel_events_error_check",
+   "CHECK (((error_code IS NULL) OR (error_code ~ '^[a-z][a-z0-9_.-]{0,63}$'::text)))"
+  ],
+  [
+   "nexoro.channel_events",
+   "channel_events_event_check",
+   "CHECK (((char_length(event_id) >= 1) AND (char_length(event_id) <= 200)))"
+  ],
+  [
+   "nexoro.channel_events",
+   "channel_events_id_channel_tenant_key",
+   "UNIQUE (id, channel_id, tenant_id)"
+  ],
+  [
+   "nexoro.channel_events",
+   "channel_events_id_tenant_key",
+   "UNIQUE (id, tenant_id)"
+  ],
+  [
+   "nexoro.channel_events",
+   "channel_events_message_check",
+   "CHECK (((char_length(message_id) >= 1) AND (char_length(message_id) <= 300)))"
+  ],
+  [
+   "nexoro.channel_events",
+   "channel_events_once",
+   "UNIQUE (tenant_id, channel_id, event_id)"
+  ],
+  [
+   "nexoro.channel_events",
+   "channel_events_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.channel_events",
+   "channel_events_routed_rule",
+   "CHECK (((status = 'routed'::text) = (task_id IS NOT NULL)))"
+  ],
+  [
+   "nexoro.channel_events",
+   "channel_events_sender_check",
+   "CHECK ((char_length(sender) <= 500))"
+  ],
+  [
+   "nexoro.channel_events",
+   "channel_events_status_check",
+   "CHECK ((status = ANY (ARRAY['received'::text, 'routed'::text, 'skipped'::text, 'failed'::text, 'dead'::text])))"
+  ],
+  [
+   "nexoro.channel_events",
+   "channel_events_subject_check",
+   "CHECK ((char_length(subject) <= 500))"
+  ],
+  [
+   "nexoro.channel_events",
+   "channel_events_task_fk",
+   "FOREIGN KEY (task_id, tenant_id) REFERENCES nexoro.tasks(id, tenant_id)"
+  ],
+  [
+   "nexoro.channel_events",
+   "channel_events_task_once",
+   "UNIQUE (tenant_id, task_id)"
+  ],
+  [
+   "nexoro.channel_events",
+   "channel_events_text_check",
+   "CHECK ((char_length(text) <= 20000))"
+  ],
+  [
+   "nexoro.channel_events",
+   "channel_events_thread_check",
+   "CHECK ((char_length(thread_id) <= 300))"
+  ],
+  [
+   "nexoro.channels",
+   "channels_address_check",
+   "CHECK (((char_length(address) >= 3) AND (char_length(address) <= 320)))"
+  ],
+  [
+   "nexoro.channels",
+   "channels_connection_fk",
+   "FOREIGN KEY (connection_id, tenant_id) REFERENCES nexoro.connections(id, tenant_id)"
+  ],
+  [
+   "nexoro.channels",
+   "channels_external_check",
+   "CHECK (((char_length(external_id) >= 1) AND (char_length(external_id) <= 320)))"
+  ],
+  [
+   "nexoro.channels",
+   "channels_id_tenant_key",
+   "UNIQUE (id, tenant_id)"
+  ],
+  [
+   "nexoro.channels",
+   "channels_kind_check",
+   "CHECK ((kind = ANY (ARRAY['email'::text, 'chat'::text, 'phone'::text, 'voice'::text])))"
+  ],
+  [
+   "nexoro.channels",
+   "channels_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.channels",
+   "channels_provider_check",
+   "CHECK ((provider ~ '^[a-z][a-z0-9_-]{0,31}$'::text))"
+  ],
+  [
+   "nexoro.channels",
+   "channels_status_check",
+   "CHECK ((status = ANY (ARRAY['active'::text, 'deactivated'::text])))"
+  ],
+  [
+   "nexoro.connection_agent_grants",
+   "connection_agent_grants_pkey",
+   "PRIMARY KEY (connection_id, agent_id)"
+  ],
+  [
+   "nexoro.connection_agent_grants",
+   "grants_agent_fk",
+   "FOREIGN KEY (agent_id, tenant_id) REFERENCES nexoro.agents(id, tenant_id)"
+  ],
+  [
+   "nexoro.connection_agent_grants",
+   "grants_connection_fk",
+   "FOREIGN KEY (connection_id, tenant_id) REFERENCES nexoro.connections(id, tenant_id)"
+  ],
+  [
+   "nexoro.connection_credentials",
+   "connection_credentials_ciphertext_check",
+   "CHECK (((octet_length(ciphertext) >= 17) AND (octet_length(ciphertext) <= 8192)))"
+  ],
+  [
+   "nexoro.connection_credentials",
+   "connection_credentials_key_id_check",
+   "CHECK ((key_id ~ '^[A-Za-z0-9._-]{1,64}$'::text))"
+  ],
+  [
+   "nexoro.connection_credentials",
+   "connection_credentials_nonce_check",
+   "CHECK ((octet_length(nonce) = 12))"
+  ],
+  [
+   "nexoro.connection_credentials",
+   "connection_credentials_pkey",
+   "PRIMARY KEY (connection_id)"
+  ],
+  [
+   "nexoro.connection_credentials",
+   "credentials_connection_fk",
+   "FOREIGN KEY (connection_id, tenant_id) REFERENCES nexoro.connections(id, tenant_id)"
+  ],
+  [
+   "nexoro.connection_events",
+   "connection_events_agent_fk",
+   "FOREIGN KEY (agent_id, tenant_id) REFERENCES nexoro.agents(id, tenant_id)"
+  ],
+  [
+   "nexoro.connection_events",
+   "connection_events_connection_fk",
+   "FOREIGN KEY (connection_id, tenant_id) REFERENCES nexoro.connections(id, tenant_id)"
+  ],
+  [
+   "nexoro.connection_events",
+   "connection_events_detail_check",
+   "CHECK (((jsonb_typeof(detail) = 'object'::text) AND (pg_column_size(detail) <= 4000)))"
+  ],
+  [
+   "nexoro.connection_events",
+   "connection_events_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.connection_events",
+   "connection_events_type_check",
+   "CHECK ((event_type = ANY (ARRAY['created'::text, 'updated'::text, 'scopes_changed'::text, 'granted'::text, 'ungranted'::text, 'rotated'::text, 'revoked'::text, 'expired'::text, 'reconnected'::text, 'number_provisioned'::text, 'incoming_action_set'::text, 'number_moved'::text, 'release_requested'::text, 'number_released'::text, 'channel_moved'::text, 'channel_grant_removed'::text])))"
+  ],
+  [
+   "nexoro.connection_refresh_refusals",
+   "connection_refresh_refusals_connection_fk",
+   "FOREIGN KEY (connection_id, tenant_id) REFERENCES nexoro.connections(id, tenant_id)"
+  ],
+  [
+   "nexoro.connection_refresh_refusals",
+   "connection_refresh_refusals_pkey",
+   "PRIMARY KEY (tenant_id, connection_id)"
+  ],
+  [
+   "nexoro.connection_refresh_refusals",
+   "connection_refresh_refusals_version_check",
+   "CHECK ((credential_version >= 1))"
+  ],
+  [
+   "nexoro.connections",
+   "connections_auth_check",
+   "CHECK ((auth_type = ANY (ARRAY['oauth2'::text, 'api_key'::text])))"
+  ],
+  [
+   "nexoro.connections",
+   "connections_connector_check",
+   "CHECK ((connector_id ~ '^[a-z][a-z0-9_-]{0,31}$'::text))"
+  ],
+  [
+   "nexoro.connections",
+   "connections_id_tenant_key",
+   "UNIQUE (id, tenant_id)"
+  ],
+  [
+   "nexoro.connections",
+   "connections_label_check",
+   "CHECK (((char_length(label) >= 1) AND (char_length(label) <= 100)))"
+  ],
+  [
+   "nexoro.connections",
+   "connections_metadata_check",
+   "CHECK (((jsonb_typeof(metadata) = 'object'::text) AND (pg_column_size(metadata) <= 2000)))"
+  ],
+  [
+   "nexoro.connections",
+   "connections_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.connections",
+   "connections_revoked_rule",
+   "CHECK (((status = 'revoked'::text) = (revoked_at IS NOT NULL)))"
+  ],
+  [
+   "nexoro.connections",
+   "connections_scopes_check",
+   "CHECK (((cardinality(scopes) >= 1) AND (cardinality(scopes) <= 20)))"
+  ],
+  [
+   "nexoro.connections",
+   "connections_status_check",
+   "CHECK ((status = ANY (ARRAY['active'::text, 'revoked'::text, 'expired'::text])))"
+  ],
+  [
+   "nexoro.connections",
+   "connections_tenant_id_fkey",
+   "FOREIGN KEY (tenant_id) REFERENCES nexoro.tenants(id)"
+  ],
+  [
+   "nexoro.connections",
+   "connections_version_check",
+   "CHECK ((credential_version >= 1))"
+  ],
+  [
+   "nexoro.conversation_events",
+   "conv_events_conversation_fk",
+   "FOREIGN KEY (conversation_id, tenant_id) REFERENCES nexoro.conversations(id, tenant_id) ON DELETE CASCADE"
+  ],
+  [
+   "nexoro.conversation_events",
+   "conv_events_data_check",
+   "CHECK (((jsonb_typeof(data) = 'object'::text) AND (octet_length((data)::text) <= 1000)))"
+  ],
+  [
+   "nexoro.conversation_events",
+   "conv_events_dedupe_check",
+   "CHECK (((dedupe_key IS NULL) OR (dedupe_key ~ '^[A-Za-z0-9._:-]{1,200}$'::text)))"
+  ],
+  [
+   "nexoro.conversation_events",
+   "conv_events_task_fk",
+   "FOREIGN KEY (task_id, tenant_id) REFERENCES nexoro.tasks(id, tenant_id)"
+  ],
+  [
+   "nexoro.conversation_events",
+   "conv_events_type_check",
+   "CHECK ((type = ANY (ARRAY['conversation.created'::text, 'message.added'::text, 'turn.requested'::text, 'turn.replied'::text, 'turn.failed'::text])))"
+  ],
+  [
+   "nexoro.conversation_events",
+   "conversation_events_pkey",
+   "PRIMARY KEY (seq)"
+  ],
+  [
+   "nexoro.conversation_summaries",
+   "conversation_summaries_pkey",
+   "PRIMARY KEY (conversation_id)"
+  ],
+  [
+   "nexoro.conversation_summaries",
+   "summaries_content_check",
+   "CHECK (((char_length(content) >= 1) AND (char_length(content) <= 4000)))"
+  ],
+  [
+   "nexoro.conversation_summaries",
+   "summaries_conversation_fk",
+   "FOREIGN KEY (conversation_id, tenant_id) REFERENCES nexoro.conversations(id, tenant_id) ON DELETE CASCADE"
+  ],
+  [
+   "nexoro.conversation_summaries",
+   "summaries_revision_check",
+   "CHECK ((revision >= 1))"
+  ],
+  [
+   "nexoro.conversation_summaries",
+   "summaries_sources_check",
+   "CHECK (((cardinality(source_message_ids) >= 1) AND (cardinality(source_message_ids) <= 200)))"
+  ],
+  [
+   "nexoro.conversations",
+   "conversations_agent_fk",
+   "FOREIGN KEY (agent_id, tenant_id) REFERENCES nexoro.agents(id, tenant_id)"
+  ],
+  [
+   "nexoro.conversations",
+   "conversations_count_check",
+   "CHECK ((message_count >= 0))"
+  ],
+  [
+   "nexoro.conversations",
+   "conversations_id_tenant_key",
+   "UNIQUE (id, tenant_id)"
+  ],
+  [
+   "nexoro.conversations",
+   "conversations_metadata_check",
+   "CHECK (((jsonb_typeof(metadata) = 'object'::text) AND (octet_length((metadata)::text) <= 4000)))"
+  ],
+  [
+   "nexoro.conversations",
+   "conversations_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.conversations",
+   "conversations_subject_check",
+   "CHECK (((subject_ref IS NULL) OR (subject_ref ~ '^[A-Za-z0-9._:@-]{1,128}$'::text)))"
+  ],
+  [
+   "nexoro.conversations",
+   "conversations_tenant_id_fkey",
+   "FOREIGN KEY (tenant_id) REFERENCES nexoro.tenants(id)"
+  ],
+  [
+   "nexoro.conversations",
+   "conversations_title_check",
+   "CHECK (((title IS NULL) OR ((char_length(title) >= 1) AND (char_length(title) <= 200))))"
+  ],
+  [
+   "nexoro.file_extractions",
+   "file_extractions_chars_check",
+   "CHECK ((char_count >= 0))"
+  ],
+  [
+   "nexoro.file_extractions",
+   "file_extractions_error_check",
+   "CHECK (((error_code IS NULL) OR (error_code ~ '^[a-z0-9_]{1,64}$'::text)))"
+  ],
+  [
+   "nexoro.file_extractions",
+   "file_extractions_extractor_check",
+   "CHECK (((length(extractor) >= 1) AND (length(extractor) <= 64)))"
+  ],
+  [
+   "nexoro.file_extractions",
+   "file_extractions_file_fk",
+   "FOREIGN KEY (file_id, tenant_id) REFERENCES nexoro.files(id, tenant_id) ON DELETE CASCADE"
+  ],
+  [
+   "nexoro.file_extractions",
+   "file_extractions_meta_check",
+   "CHECK ((jsonb_typeof(metadata) = 'object'::text))"
+  ],
+  [
+   "nexoro.file_extractions",
+   "file_extractions_pages_check",
+   "CHECK ((page_count >= 0))"
+  ],
+  [
+   "nexoro.file_extractions",
+   "file_extractions_pages_type_check",
+   "CHECK ((jsonb_typeof(pages) = 'array'::text))"
+  ],
+  [
+   "nexoro.file_extractions",
+   "file_extractions_pkey",
+   "PRIMARY KEY (file_id)"
+  ],
+  [
+   "nexoro.file_extractions",
+   "file_extractions_status_check",
+   "CHECK ((status = ANY (ARRAY['ready'::text, 'partial'::text, 'failed'::text, 'unsupported'::text])))"
+  ],
+  [
+   "nexoro.files",
+   "files_conversation_fk",
+   "FOREIGN KEY (conversation_id, tenant_id) REFERENCES nexoro.conversations(id, tenant_id) ON DELETE CASCADE"
+  ],
+  [
+   "nexoro.files",
+   "files_direction_check",
+   "CHECK ((direction = ANY (ARRAY['inbound'::text, 'generated'::text])))"
+  ],
+  [
+   "nexoro.files",
+   "files_error_check",
+   "CHECK (((error_code IS NULL) OR (error_code ~ '^[a-z0-9_]{1,64}$'::text)))"
+  ],
+  [
+   "nexoro.files",
+   "files_generated_task_rule",
+   "CHECK (((direction = 'inbound'::text) OR (task_id IS NOT NULL)))"
+  ],
+  [
+   "nexoro.files",
+   "files_id_tenant_key",
+   "UNIQUE (id, tenant_id)"
+  ],
+  [
+   "nexoro.files",
+   "files_key_check",
+   "CHECK ((storage_key ~ '^[0-9a-f]{32}$'::text))"
+  ],
+  [
+   "nexoro.files",
+   "files_message_fk",
+   "FOREIGN KEY (message_id) REFERENCES nexoro.messages(id)"
+  ],
+  [
+   "nexoro.files",
+   "files_mime_check",
+   "CHECK (((length(mime_type) >= 1) AND (length(mime_type) <= 100)))"
+  ],
+  [
+   "nexoro.files",
+   "files_name_check",
+   "CHECK (((length(original_filename) >= 1) AND (length(original_filename) <= 200)))"
+  ],
+  [
+   "nexoro.files",
+   "files_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.files",
+   "files_request_key_check",
+   "CHECK (((request_key IS NULL) OR (request_key ~ '^[A-Za-z0-9._:-]{1,128}$'::text)))"
+  ],
+  [
+   "nexoro.files",
+   "files_sha_check",
+   "CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))"
+  ],
+  [
+   "nexoro.files",
+   "files_size_check",
+   "CHECK ((size_bytes >= 0))"
+  ],
+  [
+   "nexoro.files",
+   "files_status_check",
+   "CHECK ((status = ANY (ARRAY['uploaded'::text, 'validating'::text, 'processing'::text, 'ready'::text, 'partial'::text, 'failed'::text, 'unsupported'::text, 'removed'::text])))"
+  ],
+  [
+   "nexoro.files",
+   "files_storage_key_key",
+   "UNIQUE (storage_key)"
+  ],
+  [
+   "nexoro.files",
+   "files_task_fk",
+   "FOREIGN KEY (task_id, tenant_id) REFERENCES nexoro.tasks(id, tenant_id)"
+  ],
+  [
+   "nexoro.knowledge_blobs",
+   "kblobs_content_check",
+   "CHECK (((octet_length(content) >= 1) AND (octet_length(content) <= 5000000)))"
+  ],
+  [
+   "nexoro.knowledge_blobs",
+   "kblobs_source_fk",
+   "FOREIGN KEY (source_id, tenant_id) REFERENCES nexoro.knowledge_sources(id, tenant_id)"
+  ],
+  [
+   "nexoro.knowledge_blobs",
+   "knowledge_blobs_pkey",
+   "PRIMARY KEY (source_id)"
+  ],
+  [
+   "nexoro.knowledge_proposals",
+   "knowledge_proposals_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.knowledge_proposals",
+   "kprops_category_check",
+   "CHECK ((category = ANY (ARRAY['business'::text, 'customer'::text, 'task'::text])))"
+  ],
+  [
+   "nexoro.knowledge_proposals",
+   "kprops_confidence_check",
+   "CHECK (((confidence >= 0) AND (confidence <= 100)))"
+  ],
+  [
+   "nexoro.knowledge_proposals",
+   "kprops_conflicts_check",
+   "CHECK (((jsonb_typeof(conflicts) = 'array'::text) AND (jsonb_array_length(conflicts) <= 20) AND (octet_length((conflicts)::text) <= 10000)))"
+  ],
+  [
+   "nexoro.knowledge_proposals",
+   "kprops_content_check",
+   "CHECK (((char_length(content) >= 1) AND (char_length(content) <= 1000)))"
+  ],
+  [
+   "nexoro.knowledge_proposals",
+   "kprops_decided_rule",
+   "CHECK (((status = ANY (ARRAY['approved'::text, 'rejected'::text])) = (decided_by IS NOT NULL)))"
+  ],
+  [
+   "nexoro.knowledge_proposals",
+   "kprops_evidence_check",
+   "CHECK (((jsonb_typeof(evidence) = 'object'::text) AND (octet_length((evidence)::text) <= 2000)))"
+  ],
+  [
+   "nexoro.knowledge_proposals",
+   "kprops_extractor_check",
+   "CHECK ((extractor ~ '^[A-Za-z0-9._:-]{1,64}$'::text))"
+  ],
+  [
+   "nexoro.knowledge_proposals",
+   "kprops_key_check",
+   "CHECK ((fact_key ~ '^[a-z][a-z0-9_.-]{0,99}$'::text))"
+  ],
+  [
+   "nexoro.knowledge_proposals",
+   "kprops_memory_fk",
+   "FOREIGN KEY (memory_id, tenant_id) REFERENCES nexoro.memories(id, tenant_id)"
+  ],
+  [
+   "nexoro.knowledge_proposals",
+   "kprops_memory_rule",
+   "CHECK (((status = 'approved'::text) = (memory_id IS NOT NULL)))"
+  ],
+  [
+   "nexoro.knowledge_proposals",
+   "kprops_source_fk",
+   "FOREIGN KEY (source_id, tenant_id) REFERENCES nexoro.knowledge_sources(id, tenant_id)"
+  ],
+  [
+   "nexoro.knowledge_proposals",
+   "kprops_status_check",
+   "CHECK ((status = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text, 'superseded'::text])))"
+  ],
+  [
+   "nexoro.knowledge_proposals",
+   "kprops_subject_check",
+   "CHECK (((subject_ref IS NULL) OR (subject_ref ~ '^[A-Za-z0-9._:@-]{1,128}$'::text)))"
+  ],
+  [
+   "nexoro.knowledge_proposals",
+   "kprops_subject_rule",
+   "CHECK (((category = 'business'::text) = (subject_ref IS NULL)))"
+  ],
+  [
+   "nexoro.knowledge_proposals",
+   "kprops_version_check",
+   "CHECK ((source_version >= 1))"
+  ],
+  [
+   "nexoro.knowledge_sections",
+   "knowledge_sections_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.knowledge_sections",
+   "ksections_count_check",
+   "CHECK (((char_count >= 1) AND (char_count <= 2000)))"
+  ],
+  [
+   "nexoro.knowledge_sections",
+   "ksections_heading_check",
+   "CHECK (((heading IS NULL) OR (char_length(heading) <= 200)))"
+  ],
+  [
+   "nexoro.knowledge_sections",
+   "ksections_order_key",
+   "UNIQUE (source_id, seq)"
+  ],
+  [
+   "nexoro.knowledge_sections",
+   "ksections_seq_check",
+   "CHECK (((seq >= 1) AND (seq <= 500)))"
+  ],
+  [
+   "nexoro.knowledge_sections",
+   "ksections_source_fk",
+   "FOREIGN KEY (source_id, tenant_id) REFERENCES nexoro.knowledge_sources(id, tenant_id)"
+  ],
+  [
+   "nexoro.knowledge_sections",
+   "ksections_text_check",
+   "CHECK (((char_length(text) >= 1) AND (char_length(text) <= 2000)))"
+  ],
+  [
+   "nexoro.knowledge_sections",
+   "ksections_version_check",
+   "CHECK ((version >= 1))"
+  ],
+  [
+   "nexoro.knowledge_sources",
+   "knowledge_sources_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.knowledge_sources",
+   "knowledge_sources_tenant_id_fkey",
+   "FOREIGN KEY (tenant_id) REFERENCES nexoro.tenants(id)"
+  ],
+  [
+   "nexoro.knowledge_sources",
+   "ksources_error_check",
+   "CHECK (((error_code IS NULL) OR (error_code ~ '^[a-z][a-z0-9_]{0,63}$'::text)))"
+  ],
+  [
+   "nexoro.knowledge_sources",
+   "ksources_extraction_check",
+   "CHECK ((extraction_status = ANY (ARRAY['none'::text, 'done'::text, 'failed'::text])))"
+  ],
+  [
+   "nexoro.knowledge_sources",
+   "ksources_extraction_code_check",
+   "CHECK (((extraction_code IS NULL) OR (extraction_code ~ '^[a-z][a-z0-9_]{0,63}$'::text)))"
+  ],
+  [
+   "nexoro.knowledge_sources",
+   "ksources_failed_rule",
+   "CHECK (((status = 'failed'::text) = (error_code IS NOT NULL)))"
+  ],
+  [
+   "nexoro.knowledge_sources",
+   "ksources_filename_check",
+   "CHECK (((char_length(filename) >= 1) AND (char_length(filename) <= 200)))"
+  ],
+  [
+   "nexoro.knowledge_sources",
+   "ksources_hash_check",
+   "CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))"
+  ],
+  [
+   "nexoro.knowledge_sources",
+   "ksources_id_tenant_key",
+   "UNIQUE (id, tenant_id)"
+  ],
+  [
+   "nexoro.knowledge_sources",
+   "ksources_media_check",
+   "CHECK (((char_length(media_type) >= 1) AND (char_length(media_type) <= 120)))"
+  ],
+  [
+   "nexoro.knowledge_sources",
+   "ksources_removed_rule",
+   "CHECK (((status = 'removed'::text) = (removed_at IS NOT NULL)))"
+  ],
+  [
+   "nexoro.knowledge_sources",
+   "ksources_sections_check",
+   "CHECK (((section_count >= 0) AND (section_count <= 500)))"
+  ],
+  [
+   "nexoro.knowledge_sources",
+   "ksources_size_check",
+   "CHECK (((size_bytes >= 0) AND (size_bytes <= 5000000)))"
+  ],
+  [
+   "nexoro.knowledge_sources",
+   "ksources_status_check",
+   "CHECK ((status = ANY (ARRAY['ready'::text, 'failed'::text, 'removed'::text])))"
+  ],
+  [
+   "nexoro.knowledge_sources",
+   "ksources_title_check",
+   "CHECK (((char_length(title) >= 1) AND (char_length(title) <= 200)))"
+  ],
+  [
+   "nexoro.knowledge_sources",
+   "ksources_version_check",
+   "CHECK ((version >= 1))"
+  ],
+  [
+   "nexoro.memberships",
+   "memberships_pkey",
+   "PRIMARY KEY (user_id, tenant_id)"
+  ],
+  [
+   "nexoro.memberships",
+   "memberships_role_check",
+   "CHECK ((role = ANY (ARRAY['owner'::text, 'member'::text, 'viewer'::text])))"
+  ],
+  [
+   "nexoro.memberships",
+   "memberships_status_check",
+   "CHECK ((status = ANY (ARRAY['active'::text, 'pending'::text, 'suspended'::text, 'revoked'::text])))"
+  ],
+  [
+   "nexoro.memberships",
+   "memberships_tenant_id_fkey",
+   "FOREIGN KEY (tenant_id) REFERENCES nexoro.tenants(id)"
+  ],
+  [
+   "nexoro.memberships",
+   "memberships_user_id_fkey",
+   "FOREIGN KEY (user_id) REFERENCES nexoro.users(id)"
+  ],
+  [
+   "nexoro.memories",
+   "memories_archive_rule",
+   "CHECK (((status = 'archived'::text) = (archived_at IS NOT NULL)))"
+  ],
+  [
+   "nexoro.memories",
+   "memories_category_check",
+   "CHECK ((category = ANY (ARRAY['business'::text, 'customer'::text, 'task'::text])))"
+  ],
+  [
+   "nexoro.memories",
+   "memories_confidence_check",
+   "CHECK (((confidence >= 0) AND (confidence <= 100)))"
+  ],
+  [
+   "nexoro.memories",
+   "memories_conflict_fk",
+   "FOREIGN KEY (conflicts_with, tenant_id) REFERENCES nexoro.memories(id, tenant_id) ON DELETE SET NULL (conflicts_with)"
+  ],
+  [
+   "nexoro.memories",
+   "memories_content_check",
+   "CHECK (((char_length(content) >= 1) AND (char_length(content) <= 4000)))"
+  ],
+  [
+   "nexoro.memories",
+   "memories_id_tenant_key",
+   "UNIQUE (id, tenant_id)"
+  ],
+  [
+   "nexoro.memories",
+   "memories_inferred_rule",
+   "CHECK (((source_kind <> 'agent_inferred'::text) OR (verification = 'unverified'::text)))"
+  ],
+  [
+   "nexoro.memories",
+   "memories_key_check",
+   "CHECK (((fact_key IS NULL) OR (fact_key ~ '^[a-z][a-z0-9_.-]{0,99}$'::text)))"
+  ],
+  [
+   "nexoro.memories",
+   "memories_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.memories",
+   "memories_reason_check",
+   "CHECK (((archived_reason IS NULL) OR (char_length(archived_reason) <= 200)))"
+  ],
+  [
+   "nexoro.memories",
+   "memories_source_check",
+   "CHECK ((source_kind = ANY (ARRAY['user_stated'::text, 'imported'::text, 'conversation'::text, 'agent_inferred'::text])))"
+  ],
+  [
+   "nexoro.memories",
+   "memories_source_ref_check",
+   "CHECK (((source_ref IS NULL) OR ((char_length(source_ref) >= 1) AND (char_length(source_ref) <= 200))))"
+  ],
+  [
+   "nexoro.memories",
+   "memories_status_check",
+   "CHECK ((status = ANY (ARRAY['active'::text, 'archived'::text])))"
+  ],
+  [
+   "nexoro.memories",
+   "memories_subject_check",
+   "CHECK (((subject_ref IS NULL) OR (subject_ref ~ '^[A-Za-z0-9._:@-]{1,128}$'::text)))"
+  ],
+  [
+   "nexoro.memories",
+   "memories_subject_rule",
+   "CHECK (((category = 'business'::text) = (subject_ref IS NULL)))"
+  ],
+  [
+   "nexoro.memories",
+   "memories_supersedes_fk",
+   "FOREIGN KEY (supersedes, tenant_id) REFERENCES nexoro.memories(id, tenant_id) ON DELETE SET NULL (supersedes)"
+  ],
+  [
+   "nexoro.memories",
+   "memories_tenant_id_fkey",
+   "FOREIGN KEY (tenant_id) REFERENCES nexoro.tenants(id)"
+  ],
+  [
+   "nexoro.memories",
+   "memories_verification_check",
+   "CHECK ((verification = ANY (ARRAY['verified'::text, 'unverified'::text])))"
+  ],
+  [
+   "nexoro.messages",
+   "messages_agent_fk",
+   "FOREIGN KEY (agent_id, tenant_id) REFERENCES nexoro.agents(id, tenant_id)"
+  ],
+  [
+   "nexoro.messages",
+   "messages_agent_role_check",
+   "CHECK (((agent_id IS NULL) OR (role = 'agent'::text)))"
+  ],
+  [
+   "nexoro.messages",
+   "messages_content_check",
+   "CHECK (((char_length(content) >= 1) AND (char_length(content) <= 16000)))"
+  ],
+  [
+   "nexoro.messages",
+   "messages_conversation_fk",
+   "FOREIGN KEY (conversation_id, tenant_id) REFERENCES nexoro.conversations(id, tenant_id) ON DELETE CASCADE"
+  ],
+  [
+   "nexoro.messages",
+   "messages_idem_check",
+   "CHECK (((idempotency_key IS NULL) OR (idempotency_key ~ '^[A-Za-z0-9._:-]{1,128}$'::text)))"
+  ],
+  [
+   "nexoro.messages",
+   "messages_order_key",
+   "UNIQUE (conversation_id, seq)"
+  ],
+  [
+   "nexoro.messages",
+   "messages_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.messages",
+   "messages_role_check",
+   "CHECK ((role = ANY (ARRAY['customer'::text, 'staff'::text, 'agent'::text, 'system'::text])))"
+  ],
+  [
+   "nexoro.messages",
+   "messages_seq_check",
+   "CHECK ((seq >= 1))"
+  ],
+  [
+   "nexoro.messages",
+   "messages_source_check",
+   "CHECK (((task_id IS NULL) = (step_id IS NULL)))"
+  ],
+  [
+   "nexoro.messages",
+   "messages_task_fk",
+   "FOREIGN KEY (task_id, tenant_id) REFERENCES nexoro.tasks(id, tenant_id)"
+  ],
+  [
+   "nexoro.oauth_states",
+   "oauth_states_ciphertext_check",
+   "CHECK (((octet_length(ciphertext) >= 17) AND (octet_length(ciphertext) <= 8192)))"
+  ],
+  [
+   "nexoro.oauth_states",
+   "oauth_states_key_id_check",
+   "CHECK ((key_id ~ '^[A-Za-z0-9._-]{1,64}$'::text))"
+  ],
+  [
+   "nexoro.oauth_states",
+   "oauth_states_nonce_check",
+   "CHECK ((octet_length(nonce) = 12))"
+  ],
+  [
+   "nexoro.oauth_states",
+   "oauth_states_pkey",
+   "PRIMARY KEY (state_hash)"
+  ],
+  [
+   "nexoro.oauth_states",
+   "oauth_states_tenant_id_fkey",
+   "FOREIGN KEY (tenant_id) REFERENCES nexoro.tenants(id)"
+  ],
+  [
+   "nexoro.oauth_states",
+   "states_connector_check",
+   "CHECK ((connector_id ~ '^[a-z][a-z0-9_-]{0,31}$'::text))"
+  ],
+  [
+   "nexoro.oauth_states",
+   "states_hash_check",
+   "CHECK ((state_hash ~ '^[0-9a-f]{64}$'::text))"
+  ],
+  [
+   "nexoro.oauth_states",
+   "states_label_check",
+   "CHECK (((char_length(label) >= 1) AND (char_length(label) <= 100)))"
+  ],
+  [
+   "nexoro.oauth_states",
+   "states_scopes_check",
+   "CHECK (((cardinality(scopes) >= 1) AND (cardinality(scopes) <= 20)))"
+  ],
+  [
+   "nexoro.phone_numbers",
+   "phone_numbers_agent_fk",
+   "FOREIGN KEY (agent_id, tenant_id) REFERENCES nexoro.agents(id, tenant_id)"
+  ],
+  [
+   "nexoro.phone_numbers",
+   "phone_numbers_connection_fk",
+   "FOREIGN KEY (org_connection_id, tenant_id) REFERENCES nexoro.connections(id, tenant_id)"
+  ],
+  [
+   "nexoro.phone_numbers",
+   "phone_numbers_identity_check",
+   "CHECK (((char_length(identity_id) >= 1) AND (char_length(identity_id) <= 200)))"
+  ],
+  [
+   "nexoro.phone_numbers",
+   "phone_numbers_number_check",
+   "CHECK (((char_length(number) >= 8) AND (char_length(number) <= 16)))"
+  ],
+  [
+   "nexoro.phone_numbers",
+   "phone_numbers_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.phone_numbers",
+   "phone_numbers_ref_check",
+   "CHECK (((char_length(provider_number_id) >= 1) AND (char_length(provider_number_id) <= 200)))"
+  ],
+  [
+   "nexoro.phone_numbers",
+   "phone_numbers_state_check",
+   "CHECK ((state = ANY (ARRAY['provisioning'::text, 'active'::text, 'unsafe'::text, 'uncertain'::text, 'failed'::text, 'released'::text])))"
+  ],
+  [
+   "nexoro.platform_controls",
+   "platform_controls_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.platform_controls",
+   "platform_controls_single",
+   "CHECK (id)"
+  ],
+  [
+   "nexoro.platform_counters",
+   "platform_counters_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.platform_counters",
+   "platform_counters_reserved_check",
+   "CHECK ((reserved_tokens >= 0))"
+  ],
+  [
+   "nexoro.platform_counters",
+   "platform_counters_single",
+   "CHECK (id)"
+  ],
+  [
+   "nexoro.platform_counters",
+   "platform_counters_used_check",
+   "CHECK ((used_tokens >= 0))"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_agent_fk",
+   "FOREIGN KEY (agent_id, tenant_id) REFERENCES nexoro.agents(id, tenant_id)"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_blocked_check",
+   "CHECK (((blocked_reason IS NULL) OR (blocked_reason ~ '^[a-z][a-z0-9_.-]{0,63}$'::text)))"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_blocked_rule",
+   "CHECK (((blocked_reason IS NULL) OR (send_task_id IS NULL)))"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_body_check",
+   "CHECK (((char_length(body) >= 1) AND (char_length(body) <= 20000)))"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_channel_fk",
+   "FOREIGN KEY (channel_id, tenant_id) REFERENCES nexoro.channels(id, tenant_id)"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_digest_check",
+   "CHECK (((payload_digest IS NULL) OR (payload_digest ~ '^[0-9a-f]{64}$'::text)))"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_error_check",
+   "CHECK (((error_code IS NULL) OR (error_code ~ '^[a-z][a-z0-9_.-]{0,63}$'::text)))"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_event_fk",
+   "FOREIGN KEY (event_id, tenant_id) REFERENCES nexoro.channel_events(id, tenant_id)"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_id_tenant_key",
+   "UNIQUE (id, tenant_id)"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_inbox_check",
+   "CHECK (((char_length(inbox_address) >= 3) AND (char_length(inbox_address) <= 320)))"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_inbox_external_check",
+   "CHECK (((char_length(inbox_external_id) >= 1) AND (char_length(inbox_external_id) <= 320)))"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_message_check",
+   "CHECK (((message_id IS NULL) OR (char_length(message_id) <= 300)))"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_origin_fk",
+   "FOREIGN KEY (origin_task_id, tenant_id) REFERENCES nexoro.tasks(id, tenant_id)"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_origin_once",
+   "UNIQUE (tenant_id, origin_task_id)"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_proposals_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_reason_check",
+   "CHECK (((decision_reason IS NULL) OR (char_length(decision_reason) <= 500)))"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_recipient_check",
+   "CHECK (((char_length(recipient) >= 3) AND (char_length(recipient) <= 254)))"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_review_rule",
+   "CHECK (((status <> ALL (ARRAY['approved'::text, 'rejected'::text])) OR ((reviewer_id IS NOT NULL) AND (decided_at IS NOT NULL))))"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_send_fk",
+   "FOREIGN KEY (send_task_id, tenant_id) REFERENCES nexoro.tasks(id, tenant_id)"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_send_once",
+   "UNIQUE (tenant_id, send_task_id)"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_sendable_rule",
+   "CHECK ((((send_task_id IS NULL) = (payload_digest IS NULL)) AND ((send_task_id IS NULL) = (approval_id IS NULL))))"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_sent_rule",
+   "CHECK (((status = 'sent'::text) = (sent_at IS NOT NULL)))"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_status_check",
+   "CHECK ((status = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text, 'sent'::text, 'failed'::text])))"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_subject_check",
+   "CHECK (((char_length(subject) >= 1) AND (char_length(subject) <= 300)))"
+  ],
+  [
+   "nexoro.sandbox_executions",
+   "sandbox_attempt_check",
+   "CHECK ((attempt >= 1))"
+  ],
+  [
+   "nexoro.sandbox_executions",
+   "sandbox_attempt_once",
+   "UNIQUE (tenant_id, task_id, attempt)"
+  ],
+  [
+   "nexoro.sandbox_executions",
+   "sandbox_backend_check",
+   "CHECK ((backend ~ '^[a-z][a-z0-9_.:-]{0,99}$'::text))"
+  ],
+  [
+   "nexoro.sandbox_executions",
+   "sandbox_bytes_check",
+   "CHECK ((output_bytes >= 0))"
+  ],
+  [
+   "nexoro.sandbox_executions",
+   "sandbox_calls_check",
+   "CHECK ((tool_calls >= 0))"
+  ],
+  [
+   "nexoro.sandbox_executions",
+   "sandbox_cleanup_check",
+   "CHECK ((cleanup = ANY (ARRAY['pending'::text, 'done'::text, 'failed'::text])))"
+  ],
+  [
+   "nexoro.sandbox_executions",
+   "sandbox_closed_rule",
+   "CHECK (((status = 'running'::text) = (closed_at IS NULL)))"
+  ],
+  [
+   "nexoro.sandbox_executions",
+   "sandbox_denied_check",
+   "CHECK ((denied_calls >= 0))"
+  ],
+  [
+   "nexoro.sandbox_executions",
+   "sandbox_executions_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.sandbox_executions",
+   "sandbox_isolation_check",
+   "CHECK ((isolation ~ '^[a-z][a-z0-9_.:-]{0,99}$'::text))"
+  ],
+  [
+   "nexoro.sandbox_executions",
+   "sandbox_limits_check",
+   "CHECK (((jsonb_typeof(limits) = 'object'::text) AND (octet_length((limits)::text) <= 2000)))"
+  ],
+  [
+   "nexoro.sandbox_executions",
+   "sandbox_outcome_check",
+   "CHECK (((outcome_code IS NULL) OR (outcome_code ~ '^[a-z][a-z0-9_.:-]{0,99}$'::text)))"
+  ],
+  [
+   "nexoro.sandbox_executions",
+   "sandbox_status_check",
+   "CHECK ((status = ANY (ARRAY['running'::text, 'completed'::text, 'failed'::text, 'timed_out'::text, 'paused'::text, 'lost_claim'::text, 'abandoned'::text])))"
+  ],
+  [
+   "nexoro.sandbox_executions",
+   "sandbox_steps_check",
+   "CHECK ((steps_run >= 0))"
+  ],
+  [
+   "nexoro.sandbox_executions",
+   "sandbox_task_fk",
+   "FOREIGN KEY (task_id, tenant_id) REFERENCES nexoro.tasks(id, tenant_id)"
+  ],
+  [
+   "nexoro.sandbox_executions",
+   "sandbox_version_check",
+   "CHECK ((agent_version >= 1))"
+  ],
+  [
+   "nexoro.sandbox_executions",
+   "sandbox_version_fk",
+   "FOREIGN KEY (agent_id, agent_version, tenant_id) REFERENCES nexoro.agent_versions(agent_id, version, tenant_id)"
+  ],
+  [
+   "nexoro.sandbox_executions",
+   "sandbox_wall_check",
+   "CHECK ((wall_ms >= 0))"
+  ],
+  [
+   "nexoro.sandbox_executions",
+   "sandbox_worker_check",
+   "CHECK (((char_length(worker) >= 1) AND (char_length(worker) <= 200)))"
+  ],
+  [
+   "nexoro.skill_versions",
+   "skill_versions_input_check",
+   "CHECK (((jsonb_typeof(input_schema) = 'object'::text) AND (octet_length((input_schema)::text) <= 20000)))"
+  ],
+  [
+   "nexoro.skill_versions",
+   "skill_versions_instructions_check",
+   "CHECK (((char_length(instructions) >= 1) AND (char_length(instructions) <= 8000)))"
+  ],
+  [
+   "nexoro.skill_versions",
+   "skill_versions_output_check",
+   "CHECK (((jsonb_typeof(output_schema) = 'object'::text) AND (octet_length((output_schema)::text) <= 20000)))"
+  ],
+  [
+   "nexoro.skill_versions",
+   "skill_versions_pkey",
+   "PRIMARY KEY (skill_id, version)"
+  ],
+  [
+   "nexoro.skill_versions",
+   "skill_versions_skill_fk",
+   "FOREIGN KEY (skill_id, tenant_id) REFERENCES nexoro.skills(id, tenant_id)"
+  ],
+  [
+   "nexoro.skill_versions",
+   "skill_versions_tenant_key",
+   "UNIQUE (skill_id, version, tenant_id)"
+  ],
+  [
+   "nexoro.skill_versions",
+   "skill_versions_tools_check",
+   "CHECK (((jsonb_typeof(required_tools) = 'array'::text) AND (jsonb_array_length(required_tools) <= 20)))"
+  ],
+  [
+   "nexoro.skill_versions",
+   "skill_versions_version_check",
+   "CHECK ((version >= 1))"
+  ],
+  [
+   "nexoro.skills",
+   "skills_description_check",
+   "CHECK ((char_length(description) <= 1000))"
+  ],
+  [
+   "nexoro.skills",
+   "skills_id_tenant_key",
+   "UNIQUE (id, tenant_id)"
+  ],
+  [
+   "nexoro.skills",
+   "skills_latest_version_check",
+   "CHECK ((latest_version >= 1))"
+  ],
+  [
+   "nexoro.skills",
+   "skills_name_check",
+   "CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))"
+  ],
+  [
+   "nexoro.skills",
+   "skills_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.skills",
+   "skills_tenant_id_fkey",
+   "FOREIGN KEY (tenant_id) REFERENCES nexoro.tenants(id)"
+  ],
+  [
+   "nexoro.task_evaluations",
+   "evaluations_agent_fk",
+   "FOREIGN KEY (agent_id, tenant_id) REFERENCES nexoro.agents(id, tenant_id)"
+  ],
+  [
+   "nexoro.task_evaluations",
+   "evaluations_config_check",
+   "CHECK (((jsonb_typeof(config) = 'object'::text) AND (octet_length((config)::text) <= 4000)))"
+  ],
+  [
+   "nexoro.task_evaluations",
+   "evaluations_criteria_check",
+   "CHECK (((jsonb_typeof(criteria) = 'array'::text) AND (jsonb_array_length(criteria) <= 20) AND (octet_length((criteria)::text) <= 20000)))"
+  ],
+  [
+   "nexoro.task_evaluations",
+   "evaluations_digest_check",
+   "CHECK ((config_digest ~ '^[0-9a-f]{64}$'::text))"
+  ],
+  [
+   "nexoro.task_evaluations",
+   "evaluations_metrics_check",
+   "CHECK (((jsonb_typeof(metrics) = 'object'::text) AND (octet_length((metrics)::text) <= 4000)))"
+  ],
+  [
+   "nexoro.task_evaluations",
+   "evaluations_once",
+   "UNIQUE (tenant_id, task_id, profile, config_digest)"
+  ],
+  [
+   "nexoro.task_evaluations",
+   "evaluations_profile_check",
+   "CHECK ((profile = ANY (ARRAY['default'::text, 'strict'::text, 'custom'::text])))"
+  ],
+  [
+   "nexoro.task_evaluations",
+   "evaluations_score_check",
+   "CHECK (((score >= 0) AND (score <= 100)))"
+  ],
+  [
+   "nexoro.task_evaluations",
+   "evaluations_task_fk",
+   "FOREIGN KEY (task_id, tenant_id) REFERENCES nexoro.tasks(id, tenant_id)"
+  ],
+  [
+   "nexoro.task_evaluations",
+   "evaluations_threshold_check",
+   "CHECK (((threshold >= 0) AND (threshold <= 100)))"
+  ],
+  [
+   "nexoro.task_evaluations",
+   "evaluations_verdict_check",
+   "CHECK ((verdict = ANY (ARRAY['pass'::text, 'fail'::text])))"
+  ],
+  [
+   "nexoro.task_evaluations",
+   "task_evaluations_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.task_events",
+   "task_events_agent_fk",
+   "FOREIGN KEY (agent_id, tenant_id) REFERENCES nexoro.agents(id, tenant_id)"
+  ],
+  [
+   "nexoro.task_events",
+   "task_events_data_check",
+   "CHECK (((jsonb_typeof(data) = 'object'::text) AND (octet_length((data)::text) <= 4000)))"
+  ],
+  [
+   "nexoro.task_events",
+   "task_events_pkey",
+   "PRIMARY KEY (seq)"
+  ],
+  [
+   "nexoro.task_events",
+   "task_events_task_fk",
+   "FOREIGN KEY (task_id, tenant_id) REFERENCES nexoro.tasks(id, tenant_id)"
+  ],
+  [
+   "nexoro.task_events",
+   "task_events_type_check",
+   "CHECK ((type = ANY (ARRAY['task.created'::text, 'task.assigned'::text, 'task.queued'::text, 'task.started'::text, 'task.completed'::text, 'task.failed'::text, 'task.retrying'::text, 'task.cancelled'::text, 'task.delegated'::text, 'step.started'::text, 'step.completed'::text, 'step.failed'::text, 'task.awaiting_approval'::text, 'approval.requested'::text, 'approval.approved'::text, 'approval.rejected'::text, 'approval.consumed'::text, 'approval.expired'::text, 'approval.revoked'::text])))"
+  ],
+  [
+   "nexoro.task_handovers",
+   "task_handovers_attempt_check",
+   "CHECK ((attempt >= 0))"
+  ],
+  [
+   "nexoro.task_handovers",
+   "task_handovers_pin_rule",
+   "CHECK (((agent_version IS NULL) OR (agent_id IS NOT NULL)))"
+  ],
+  [
+   "nexoro.task_handovers",
+   "task_handovers_pkey",
+   "PRIMARY KEY (seq)"
+  ],
+  [
+   "nexoro.task_handovers",
+   "task_handovers_source_check",
+   "CHECK ((source = ANY (ARRAY['derived'::text, 'recorded'::text])))"
+  ],
+  [
+   "nexoro.task_handovers",
+   "task_handovers_state_check",
+   "CHECK (((jsonb_typeof(state) = 'object'::text) AND (octet_length((state)::text) <= 20000)))"
+  ],
+  [
+   "nexoro.task_handovers",
+   "task_handovers_task_fk",
+   "FOREIGN KEY (task_id, tenant_id) REFERENCES nexoro.tasks(id, tenant_id)"
+  ],
+  [
+   "nexoro.task_handovers",
+   "task_handovers_version_fk",
+   "FOREIGN KEY (agent_id, agent_version, tenant_id) REFERENCES nexoro.agent_versions(agent_id, version, tenant_id)"
+  ],
+  [
+   "nexoro.task_steps",
+   "task_steps_agent_fk",
+   "FOREIGN KEY (agent_id, tenant_id) REFERENCES nexoro.agents(id, tenant_id)"
+  ],
+  [
+   "nexoro.task_steps",
+   "task_steps_error_code_check",
+   "CHECK (((error_code IS NULL) OR (error_code ~ '^[a-z][a-z0-9_.-]{0,63}$'::text)))"
+  ],
+  [
+   "nexoro.task_steps",
+   "task_steps_error_message_check",
+   "CHECK (((error_message IS NULL) OR (char_length(error_message) <= 1000)))"
+  ],
+  [
+   "nexoro.task_steps",
+   "task_steps_id_task_tenant_key",
+   "UNIQUE (id, task_id, tenant_id)"
+  ],
+  [
+   "nexoro.task_steps",
+   "task_steps_input_check",
+   "CHECK (((jsonb_typeof(input) = 'object'::text) AND (octet_length((input)::text) <= 20000)))"
+  ],
+  [
+   "nexoro.task_steps",
+   "task_steps_order_check",
+   "CHECK (((step_order >= 1) AND (step_order <= 20)))"
+  ],
+  [
+   "nexoro.task_steps",
+   "task_steps_order_key",
+   "UNIQUE (task_id, step_order)"
+  ],
+  [
+   "nexoro.task_steps",
+   "task_steps_output_check",
+   "CHECK (((output IS NULL) OR ((jsonb_typeof(output) = 'object'::text) AND (octet_length((output)::text) <= 20000))))"
+  ],
+  [
+   "nexoro.task_steps",
+   "task_steps_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.task_steps",
+   "task_steps_status_check",
+   "CHECK ((status = ANY (ARRAY['pending'::text, 'running'::text, 'completed'::text, 'failed'::text, 'cancelled'::text])))"
+  ],
+  [
+   "nexoro.task_steps",
+   "task_steps_task_fk",
+   "FOREIGN KEY (task_id, tenant_id) REFERENCES nexoro.tasks(id, tenant_id)"
+  ],
+  [
+   "nexoro.task_steps",
+   "task_steps_terminal_rule",
+   "CHECK (((status = ANY (ARRAY['completed'::text, 'failed'::text, 'cancelled'::text])) = (completed_at IS NOT NULL)))"
+  ],
+  [
+   "nexoro.task_steps",
+   "task_steps_title_check",
+   "CHECK (((char_length(title) >= 1) AND (char_length(title) <= 200)))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_agent_fk",
+   "FOREIGN KEY (agent_id, tenant_id) REFERENCES nexoro.agents(id, tenant_id)"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_agent_rule",
+   "CHECK (((status <> ALL (ARRAY['queued'::text, 'running'::text, 'retrying'::text, 'awaiting_approval'::text])) OR (agent_id IS NOT NULL)))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_agent_version_check",
+   "CHECK ((agent_version >= 1))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_agent_version_fk",
+   "FOREIGN KEY (agent_id, agent_version, tenant_id) REFERENCES nexoro.agent_versions(agent_id, version, tenant_id)"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_agent_version_needs_agent",
+   "CHECK (((agent_version IS NULL) OR (agent_id IS NOT NULL)))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_attempts_check",
+   "CHECK ((attempts >= 0))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_attempts_limit",
+   "CHECK ((attempts <= max_attempts))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_claim_rule",
+   "CHECK (((status <> 'running'::text) OR ((claimed_by IS NOT NULL) AND (claim_expires_at IS NOT NULL))))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_claimed_by_check",
+   "CHECK (((claimed_by IS NULL) OR ((char_length(claimed_by) >= 1) AND (char_length(claimed_by) <= 128))))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_conversation_fk",
+   "FOREIGN KEY (conversation_id, tenant_id) REFERENCES nexoro.conversations(id, tenant_id) ON DELETE SET NULL (conversation_id)"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_delegation_rule",
+   "CHECK ((((parent_task_id IS NULL) = (depth = 0)) AND ((parent_task_id IS NULL) = (delegated_by_agent_id IS NULL)) AND ((origin = 'delegation'::text) = (parent_task_id IS NOT NULL))))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_delegator_fk",
+   "FOREIGN KEY (delegated_by_agent_id, tenant_id) REFERENCES nexoro.agents(id, tenant_id)"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_depth_check",
+   "CHECK (((depth >= 0) AND (depth <= 3)))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_description_check",
+   "CHECK ((char_length(description) <= 2000))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_error_code_check",
+   "CHECK (((error_code IS NULL) OR (error_code ~ '^[a-z][a-z0-9_.-]{0,63}$'::text)))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_error_message_check",
+   "CHECK (((error_message IS NULL) OR (char_length(error_message) <= 1000)))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_hash_check",
+   "CHECK (((request_hash IS NULL) OR (request_hash ~ '^[0-9a-f]{64}$'::text)))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_id_tenant_key",
+   "UNIQUE (id, tenant_id)"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_input_check",
+   "CHECK (((jsonb_typeof(input) = 'object'::text) AND (octet_length((input)::text) <= 20000)))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_key_check",
+   "CHECK (((idempotency_key IS NULL) OR (idempotency_key ~ '^[A-Za-z0-9._:-]{1,128}$'::text)))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_max_attempts_check",
+   "CHECK (((max_attempts >= 1) AND (max_attempts <= 10)))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_origin_check",
+   "CHECK ((origin = ANY (ARRAY['api'::text, 'delegation'::text, 'connector'::text])))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_output_check",
+   "CHECK (((output IS NULL) OR ((jsonb_typeof(output) = 'object'::text) AND (octet_length((output)::text) <= 20000))))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_parent_fk",
+   "FOREIGN KEY (parent_task_id, tenant_id) REFERENCES nexoro.tasks(id, tenant_id)"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_priority_check",
+   "CHECK (((priority >= 0) AND (priority <= 100)))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_skill_fk",
+   "FOREIGN KEY (skill_id, skill_version, tenant_id) REFERENCES nexoro.skill_versions(skill_id, version, tenant_id)"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_skill_pin_rule",
+   "CHECK (((skill_id IS NULL) = (skill_version IS NULL)))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_status_check",
+   "CHECK ((status = ANY (ARRAY['pending'::text, 'queued'::text, 'running'::text, 'retrying'::text, 'awaiting_approval'::text, 'completed'::text, 'failed'::text, 'cancelled'::text])))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_subject_check",
+   "CHECK (((subject_ref IS NULL) OR (subject_ref ~ '^[A-Za-z0-9._:@-]{1,128}$'::text)))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_tenant_id_fkey",
+   "FOREIGN KEY (tenant_id) REFERENCES nexoro.tenants(id)"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_terminal_rule",
+   "CHECK (((status = ANY (ARRAY['completed'::text, 'failed'::text, 'cancelled'::text])) = (completed_at IS NOT NULL)))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_title_check",
+   "CHECK (((char_length(title) >= 1) AND (char_length(title) <= 200)))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_tool_scope_chars_check",
+   "CHECK ((array_to_string(tool_scope, ','::text) ~ '^[a-z0-9_.,-]*$'::text))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_tool_scope_size_check",
+   "CHECK ((cardinality(tool_scope) <= 20))"
+  ],
+  [
+   "nexoro.tenant_entitlements",
+   "tenant_entitlements_max_agents",
+   "CHECK (((max_agents >= 0) AND (max_agents <= 1000000)))"
+  ],
+  [
+   "nexoro.tenant_entitlements",
+   "tenant_entitlements_pkey",
+   "PRIMARY KEY (tenant_id)"
+  ],
+  [
+   "nexoro.tenant_entitlements",
+   "tenant_entitlements_tenant_id_fkey",
+   "FOREIGN KEY (tenant_id) REFERENCES nexoro.tenants(id)"
+  ],
+  [
+   "nexoro.tenants",
+   "tenants_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.tenants",
+   "tenants_status_check",
+   "CHECK ((status = ANY (ARRAY['active'::text, 'suspended'::text])))"
+  ],
+  [
+   "nexoro.token_budgets",
+   "token_budgets_agent_fk",
+   "FOREIGN KEY (agent_id, tenant_id) REFERENCES nexoro.agents(id, tenant_id)"
+  ],
+  [
+   "nexoro.token_budgets",
+   "token_budgets_agent_rule",
+   "CHECK (((scope = 'agent'::text) = (agent_id IS NOT NULL)))"
+  ],
+  [
+   "nexoro.token_budgets",
+   "token_budgets_limit_check",
+   "CHECK (((token_limit > 0) AND (token_limit <= '1000000000000'::bigint)))"
+  ],
+  [
+   "nexoro.token_budgets",
+   "token_budgets_pkey",
+   "PRIMARY KEY (seq)"
+  ],
+  [
+   "nexoro.token_budgets",
+   "token_budgets_scope_check",
+   "CHECK ((scope = ANY (ARRAY['tenant'::text, 'agent'::text])))"
+  ],
+  [
+   "nexoro.token_reservations",
+   "token_reservations_actual_check",
+   "CHECK ((actual_tokens >= 0))"
+  ],
+  [
+   "nexoro.token_reservations",
+   "token_reservations_actual_rule",
+   "CHECK (((status = 'committed'::text) = (actual_tokens IS NOT NULL)))"
+  ],
+  [
+   "nexoro.token_reservations",
+   "token_reservations_agent_fk",
+   "FOREIGN KEY (agent_id, tenant_id) REFERENCES nexoro.agents(id, tenant_id)"
+  ],
+  [
+   "nexoro.token_reservations",
+   "token_reservations_attempt_check",
+   "CHECK ((attempt >= 1))"
+  ],
+  [
+   "nexoro.token_reservations",
+   "token_reservations_key_check",
+   "CHECK ((idempotency_key ~ '^[A-Za-z0-9._:-]{1,200}$'::text))"
+  ],
+  [
+   "nexoro.token_reservations",
+   "token_reservations_key_once",
+   "UNIQUE (tenant_id, idempotency_key)"
+  ],
+  [
+   "nexoro.token_reservations",
+   "token_reservations_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.token_reservations",
+   "token_reservations_reason_check",
+   "CHECK (((char_length(release_reason) >= 1) AND (char_length(release_reason) <= 100)))"
+  ],
+  [
+   "nexoro.token_reservations",
+   "token_reservations_settled_rule",
+   "CHECK (((status = 'reserved'::text) = (settled_at IS NULL)))"
+  ],
+  [
+   "nexoro.token_reservations",
+   "token_reservations_status_check",
+   "CHECK ((status = ANY (ARRAY['reserved'::text, 'committed'::text, 'released'::text])))"
+  ],
+  [
+   "nexoro.token_reservations",
+   "token_reservations_task_fk",
+   "FOREIGN KEY (task_id, tenant_id) REFERENCES nexoro.tasks(id, tenant_id)"
+  ],
+  [
+   "nexoro.token_reservations",
+   "token_reservations_tokens_check",
+   "CHECK ((tokens > 0))"
+  ],
+  [
+   "nexoro.token_reservations",
+   "token_reservations_turn_check",
+   "CHECK ((turn >= 0))"
+  ],
+  [
+   "nexoro.tool_executions",
+   "executions_agent_fk",
+   "FOREIGN KEY (agent_id, tenant_id) REFERENCES nexoro.agents(id, tenant_id)"
+  ],
+  [
+   "nexoro.tool_executions",
+   "executions_connection_fk",
+   "FOREIGN KEY (connection_id, tenant_id) REFERENCES nexoro.connections(id, tenant_id)"
+  ],
+  [
+   "nexoro.tool_executions",
+   "executions_digest_check",
+   "CHECK ((input_digest ~ '^[0-9a-f]{64}$'::text))"
+  ],
+  [
+   "nexoro.tool_executions",
+   "executions_duration_check",
+   "CHECK ((duration_ms >= 0))"
+  ],
+  [
+   "nexoro.tool_executions",
+   "executions_error_check",
+   "CHECK (((error_code IS NULL) OR (error_code ~ '^[a-z][a-z0-9_.-]{0,63}$'::text)))"
+  ],
+  [
+   "nexoro.tool_executions",
+   "executions_outcome_rule",
+   "CHECK (((status = 'succeeded'::text) = (error_code IS NULL)))"
+  ],
+  [
+   "nexoro.tool_executions",
+   "executions_output_check",
+   "CHECK (((output_bytes IS NULL) OR (output_bytes >= 0)))"
+  ],
+  [
+   "nexoro.tool_executions",
+   "executions_skill_fk",
+   "FOREIGN KEY (skill_id, skill_version, tenant_id) REFERENCES nexoro.skill_versions(skill_id, version, tenant_id)"
+  ],
+  [
+   "nexoro.tool_executions",
+   "executions_skill_pin_rule",
+   "CHECK (((skill_id IS NULL) = (skill_version IS NULL)))"
+  ],
+  [
+   "nexoro.tool_executions",
+   "executions_status_check",
+   "CHECK ((status = ANY (ARRAY['succeeded'::text, 'failed'::text, 'denied'::text])))"
+  ],
+  [
+   "nexoro.tool_executions",
+   "executions_task_fk",
+   "FOREIGN KEY (task_id, tenant_id) REFERENCES nexoro.tasks(id, tenant_id)"
+  ],
+  [
+   "nexoro.tool_executions",
+   "executions_tool_check",
+   "CHECK ((tool_id ~ '^[a-z][a-z0-9_.-]{0,63}$'::text))"
+  ],
+  [
+   "nexoro.tool_executions",
+   "executions_tool_version_check",
+   "CHECK ((tool_version >= 1))"
+  ],
+  [
+   "nexoro.tool_executions",
+   "tool_executions_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.usage_estimates",
+   "estimates_amount_check",
+   "CHECK ((amount >= (0)::numeric))"
+  ],
+  [
+   "nexoro.usage_estimates",
+   "estimates_currency_check",
+   "CHECK ((currency ~ '^[A-Z]{3}$'::text))"
+  ],
+  [
+   "nexoro.usage_estimates",
+   "estimates_once",
+   "UNIQUE (tenant_id, usage_id, pricing_version)"
+  ],
+  [
+   "nexoro.usage_estimates",
+   "estimates_price_check",
+   "CHECK ((unit_price >= (0)::numeric))"
+  ],
+  [
+   "nexoro.usage_estimates",
+   "estimates_source_check",
+   "CHECK (((char_length(pricing_source) >= 1) AND (char_length(pricing_source) <= 200)))"
+  ],
+  [
+   "nexoro.usage_estimates",
+   "estimates_usage_fk",
+   "FOREIGN KEY (usage_id, tenant_id) REFERENCES nexoro.usage_records(id, tenant_id)"
+  ],
+  [
+   "nexoro.usage_estimates",
+   "estimates_version_check",
+   "CHECK ((pricing_version ~ '^[a-z][a-z0-9_.:-]{0,99}$'::text))"
+  ],
+  [
+   "nexoro.usage_estimates",
+   "usage_estimates_pkey",
+   "PRIMARY KEY (seq)"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_agent_fk",
+   "FOREIGN KEY (agent_id, tenant_id) REFERENCES nexoro.agents(id, tenant_id)"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_agent_rule",
+   "CHECK (((agent_version IS NULL) OR (agent_id IS NOT NULL)))"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_basis_check",
+   "CHECK ((cost_basis = 'actual'::text))"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_category_check",
+   "CHECK ((category = ANY (ARRAY['task_execution'::text, 'tool_execution'::text, 'external_api'::text, 'model_input_tokens'::text, 'model_output_tokens'::text])))"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_corrects_fk",
+   "FOREIGN KEY (corrects_usage_id, tenant_id) REFERENCES nexoro.usage_records(id, tenant_id)"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_cost_check",
+   "CHECK ((cost_amount >= (0)::numeric))"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_cost_rule",
+   "CHECK ((((cost_amount IS NULL) = (currency IS NULL)) AND ((cost_amount IS NULL) = (cost_basis IS NULL))))"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_currency_check",
+   "CHECK ((currency ~ '^[A-Z]{3}$'::text))"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_id_tenant_key",
+   "UNIQUE (id, tenant_id)"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_key_check",
+   "CHECK (((char_length(idempotency_key) >= 1) AND (char_length(idempotency_key) <= 200)))"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_key_once",
+   "UNIQUE (tenant_id, idempotency_key)"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_measurement_check",
+   "CHECK ((measurement = ANY (ARRAY['actual'::text, 'estimated'::text])))"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_provenance_check",
+   "CHECK (((jsonb_typeof(provenance) = 'object'::text) AND (octet_length((provenance)::text) <= 2000)))"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_provider_check",
+   "CHECK (((provider IS NULL) OR (provider ~ '^[a-z][a-z0-9_.:-]{0,99}$'::text)))"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_quantity_rule",
+   "CHECK (((quantity >= (0)::numeric) OR (corrects_usage_id IS NOT NULL)))"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_records_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_resource_check",
+   "CHECK (((resource_id IS NULL) OR ((char_length(resource_id) >= 1) AND (char_length(resource_id) <= 200))))"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_source_check",
+   "CHECK ((source ~ '^[a-z][a-z0-9_.:-]{0,99}$'::text))"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_task_fk",
+   "FOREIGN KEY (task_id, tenant_id) REFERENCES nexoro.tasks(id, tenant_id)"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_unit_check",
+   "CHECK ((unit ~ '^[a-z][a-z0-9_.:-]{0,99}$'::text))"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_version_check",
+   "CHECK ((agent_version >= 1))"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_version_fk",
+   "FOREIGN KEY (agent_id, agent_version, tenant_id) REFERENCES nexoro.agent_versions(agent_id, version, tenant_id)"
+  ],
+  [
+   "nexoro.users",
+   "users_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro_migrations.alembic_version",
+   "alembic_version_pkc",
+   "PRIMARY KEY (version_num)"
+  ],
+  [
+   "nexoro_sec.context_keys",
+   "context_keys_kid_check",
+   "CHECK ((kid ~ '^[A-Za-z0-9._-]{1,64}$'::text))"
+  ],
+  [
+   "nexoro_sec.context_keys",
+   "context_keys_pkey",
+   "PRIMARY KEY (kid)"
+  ],
+  [
+   "nexoro_sec.context_keys",
+   "context_keys_secret_check",
+   "CHECK ((octet_length(secret) >= 32))"
+  ],
+  [
+   "nexoro_sec.context_keys",
+   "context_keys_status_check",
+   "CHECK ((status = ANY (ARRAY['active'::text, 'retiring'::text, 'revoked'::text])))"
   ]
  ],
  "functions": [
+  [
+   "nexoro.connection_events_channel_move()",
+   "nexoro_owner",
+   false,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   ""
+  ],
+  [
+   "nexoro.connections_keep_revoked()",
+   "nexoro_owner",
+   false,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   ""
+  ],
   [
    "nexoro.platform_late_commit_impl(p_tenant uuid, p_key text, p_actual bigint)",
    "nexoro_owner",
@@ -1069,7 +4143,154 @@
    "nexoro_sec_owner"
   ],
   [
+   "nexoro_admin.add_specialist(p_tenant uuid, p_agent uuid, p_name text, p_description text, p_instructions text, p_tier text, p_role text)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.assign_skill(p_tenant uuid, p_agent uuid, p_skill uuid, p_version integer)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.configure_agent(p_tenant uuid, p_agent uuid, p_instructions text, p_tier text, p_limit_mode text, p_token_limit bigint)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.create_channel(p_tenant uuid, p_channel uuid, p_connection uuid, p_provider text, p_external text, p_address text, p_agent uuid, p_can_send boolean)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.create_connection(p_tenant uuid, p_connection uuid, p_connector text, p_label text, p_scopes text[], p_key_id text, p_nonce bytea, p_ciphertext bytea)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.create_tenant(p_tenant uuid, p_owner uuid, p_status text, p_token_limit bigint)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.execution_stopped()",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.grant_connection(p_tenant uuid, p_target uuid, p_agent uuid)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.lease_stopped(p_expires timestamp with time zone)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.monitor_task(p_tenant uuid, p_task uuid)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.monitor_tenant(p_tenant uuid, p_window integer)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.read_credential(p_tenant uuid, p_connection uuid)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.remove_channel_access(p_tenant uuid, p_target uuid, p_agent uuid)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.set_agent_stop(p_tenant uuid, p_agent uuid, p_stopped boolean, p_reason text)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.set_channel_access(p_tenant uuid, p_target uuid, p_agent uuid, p_can_send boolean)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.set_entitlements(p_tenant uuid, p_mailboxes boolean, p_max_agents integer)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.set_execution_stop(p_stopped boolean, p_reason text)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.set_tenant_status(p_tenant uuid, p_status text, p_reason text)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.unassign_skill(p_tenant uuid, p_agent uuid, p_skill uuid)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.ungrant_connection(p_tenant uuid, p_target uuid, p_agent uuid)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
    "nexoro_auth.confirm_tenant_member(p_user_id uuid, p_tenant_id uuid)",
+   "nexoro_auth_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_sec_owner"
+  ],
+  [
+   "nexoro_auth.confirm_tenant_role(p_user_id uuid, p_tenant_id uuid)",
    "nexoro_auth_definer",
    true,
    "{\"search_path=pg_catalog, pg_temp\"}",
@@ -1090,6 +4311,13 @@
    "nexoro_app"
   ],
   [
+   "nexoro_auth.relink_mailbox(p_channel uuid, p_old uuid, p_new uuid)",
+   "nexoro_auth_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
    "nexoro_auth.resolve_membership(p_user_id uuid, p_tenant_id uuid)",
    "nexoro_auth_definer",
    true,
@@ -1097,7 +4325,21 @@
    "nexoro_app"
   ],
   [
+   "nexoro_auth.tenant_suspended()",
+   "nexoro_auth_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
    "nexoro_sec.current_tenant_id()",
+   "nexoro_sec_owner",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_sec.current_tenant_role()",
    "nexoro_sec_owner",
    true,
    "{\"search_path=pg_catalog, pg_temp\"}",
@@ -1150,10 +4392,735 @@
    "nexoro_sec_owner",
    true,
    "{\"search_path=pg_catalog, pg_temp\"}",
-   "nexoro_auth_definer"
+   "nexoro_admin_definer,nexoro_auth_definer"
+  ]
+ ],
+ "indexes": [
+  [
+   "nexoro.agent_publications",
+   "agent_publications_current_idx",
+   "CREATE INDEX agent_publications_current_idx ON nexoro.agent_publications USING btree (tenant_id, agent_id, seq DESC)"
+  ],
+  [
+   "nexoro.agent_publications",
+   "agent_publications_pkey",
+   "CREATE UNIQUE INDEX agent_publications_pkey ON nexoro.agent_publications USING btree (seq)"
+  ],
+  [
+   "nexoro.agent_skills",
+   "agent_skills_pkey",
+   "CREATE UNIQUE INDEX agent_skills_pkey ON nexoro.agent_skills USING btree (agent_id, skill_id)"
+  ],
+  [
+   "nexoro.agent_skills",
+   "agent_skills_tenant_skill_idx",
+   "CREATE INDEX agent_skills_tenant_skill_idx ON nexoro.agent_skills USING btree (tenant_id, skill_id)"
+  ],
+  [
+   "nexoro.agent_versions",
+   "agent_versions_pkey",
+   "CREATE UNIQUE INDEX agent_versions_pkey ON nexoro.agent_versions USING btree (agent_id, version)"
+  ],
+  [
+   "nexoro.agent_versions",
+   "agent_versions_tenant_key",
+   "CREATE UNIQUE INDEX agent_versions_tenant_key ON nexoro.agent_versions USING btree (agent_id, version, tenant_id)"
+  ],
+  [
+   "nexoro.agents",
+   "agents_id_tenant_key",
+   "CREATE UNIQUE INDEX agents_id_tenant_key ON nexoro.agents USING btree (id, tenant_id)"
+  ],
+  [
+   "nexoro.agents",
+   "agents_pkey",
+   "CREATE UNIQUE INDEX agents_pkey ON nexoro.agents USING btree (id)"
+  ],
+  [
+   "nexoro.agents",
+   "agents_tenant_idx",
+   "CREATE INDEX agents_tenant_idx ON nexoro.agents USING btree (tenant_id)"
+  ],
+  [
+   "nexoro.approvals",
+   "approvals_expiry_idx",
+   "CREATE INDEX approvals_expiry_idx ON nexoro.approvals USING btree (tenant_id, expires_at) WHERE (status = ANY (ARRAY['pending'::text, 'approved'::text]))"
+  ],
+  [
+   "nexoro.approvals",
+   "approvals_open_payload",
+   "CREATE UNIQUE INDEX approvals_open_payload ON nexoro.approvals USING btree (tenant_id, task_id, payload_digest) WHERE (status = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text]))"
+  ],
+  [
+   "nexoro.approvals",
+   "approvals_pkey",
+   "CREATE UNIQUE INDEX approvals_pkey ON nexoro.approvals USING btree (id)"
+  ],
+  [
+   "nexoro.approvals",
+   "approvals_task_idx",
+   "CREATE INDEX approvals_task_idx ON nexoro.approvals USING btree (tenant_id, task_id)"
+  ],
+  [
+   "nexoro.audit_logs",
+   "audit_logs_nonce_key",
+   "CREATE UNIQUE INDEX audit_logs_nonce_key ON nexoro.audit_logs USING btree (nonce)"
+  ],
+  [
+   "nexoro.audit_logs",
+   "audit_logs_pkey",
+   "CREATE UNIQUE INDEX audit_logs_pkey ON nexoro.audit_logs USING btree (id)"
+  ],
+  [
+   "nexoro.call_sessions",
+   "call_sessions_once",
+   "CREATE UNIQUE INDEX call_sessions_once ON nexoro.call_sessions USING btree (tenant_id, channel_id, call_id)"
+  ],
+  [
+   "nexoro.call_sessions",
+   "call_sessions_pkey",
+   "CREATE UNIQUE INDEX call_sessions_pkey ON nexoro.call_sessions USING btree (id)"
+  ],
+  [
+   "nexoro.channel_agents",
+   "channel_agents_agent_idx",
+   "CREATE INDEX channel_agents_agent_idx ON nexoro.channel_agents USING btree (tenant_id, agent_id)"
+  ],
+  [
+   "nexoro.channel_agents",
+   "channel_agents_pkey",
+   "CREATE UNIQUE INDEX channel_agents_pkey ON nexoro.channel_agents USING btree (channel_id, agent_id)"
+  ],
+  [
+   "nexoro.channel_drafts",
+   "channel_drafts_pkey",
+   "CREATE UNIQUE INDEX channel_drafts_pkey ON nexoro.channel_drafts USING btree (id)"
+  ],
+  [
+   "nexoro.channel_drafts",
+   "channel_drafts_state_idx",
+   "CREATE INDEX channel_drafts_state_idx ON nexoro.channel_drafts USING btree (tenant_id, state, created_at)"
+  ],
+  [
+   "nexoro.channel_drafts",
+   "draft_event_once",
+   "CREATE UNIQUE INDEX draft_event_once ON nexoro.channel_drafts USING btree (tenant_id, event_id)"
+  ],
+  [
+   "nexoro.channel_drafts",
+   "draft_id_tenant_key",
+   "CREATE UNIQUE INDEX draft_id_tenant_key ON nexoro.channel_drafts USING btree (id, tenant_id)"
+  ],
+  [
+   "nexoro.channel_drafts",
+   "draft_provider_once",
+   "CREATE UNIQUE INDEX draft_provider_once ON nexoro.channel_drafts USING btree (tenant_id, provider_draft_id)"
+  ],
+  [
+   "nexoro.channel_events",
+   "channel_events_channel_idx",
+   "CREATE INDEX channel_events_channel_idx ON nexoro.channel_events USING btree (tenant_id, channel_id, received_at DESC)"
+  ],
+  [
+   "nexoro.channel_events",
+   "channel_events_id_channel_tenant_key",
+   "CREATE UNIQUE INDEX channel_events_id_channel_tenant_key ON nexoro.channel_events USING btree (id, channel_id, tenant_id)"
+  ],
+  [
+   "nexoro.channel_events",
+   "channel_events_id_tenant_key",
+   "CREATE UNIQUE INDEX channel_events_id_tenant_key ON nexoro.channel_events USING btree (id, tenant_id)"
+  ],
+  [
+   "nexoro.channel_events",
+   "channel_events_once",
+   "CREATE UNIQUE INDEX channel_events_once ON nexoro.channel_events USING btree (tenant_id, channel_id, event_id)"
+  ],
+  [
+   "nexoro.channel_events",
+   "channel_events_pending_idx",
+   "CREATE INDEX channel_events_pending_idx ON nexoro.channel_events USING btree (tenant_id, created_at) WHERE (status = ANY (ARRAY['received'::text, 'failed'::text]))"
+  ],
+  [
+   "nexoro.channel_events",
+   "channel_events_pkey",
+   "CREATE UNIQUE INDEX channel_events_pkey ON nexoro.channel_events USING btree (id)"
+  ],
+  [
+   "nexoro.channel_events",
+   "channel_events_task_once",
+   "CREATE UNIQUE INDEX channel_events_task_once ON nexoro.channel_events USING btree (tenant_id, task_id)"
+  ],
+  [
+   "nexoro.channels",
+   "channels_id_tenant_key",
+   "CREATE UNIQUE INDEX channels_id_tenant_key ON nexoro.channels USING btree (id, tenant_id)"
+  ],
+  [
+   "nexoro.channels",
+   "channels_inbox_key",
+   "CREATE UNIQUE INDEX channels_inbox_key ON nexoro.channels USING btree (tenant_id, provider, external_id) WHERE ((kind <> 'voice'::text) OR (status = 'active'::text))"
+  ],
+  [
+   "nexoro.channels",
+   "channels_pkey",
+   "CREATE UNIQUE INDEX channels_pkey ON nexoro.channels USING btree (id)"
+  ],
+  [
+   "nexoro.connection_agent_grants",
+   "connection_agent_grants_pkey",
+   "CREATE UNIQUE INDEX connection_agent_grants_pkey ON nexoro.connection_agent_grants USING btree (connection_id, agent_id)"
+  ],
+  [
+   "nexoro.connection_agent_grants",
+   "grants_agent_idx",
+   "CREATE INDEX grants_agent_idx ON nexoro.connection_agent_grants USING btree (tenant_id, agent_id)"
+  ],
+  [
+   "nexoro.connection_credentials",
+   "connection_credentials_pkey",
+   "CREATE UNIQUE INDEX connection_credentials_pkey ON nexoro.connection_credentials USING btree (connection_id)"
+  ],
+  [
+   "nexoro.connection_events",
+   "connection_events_connection_idx",
+   "CREATE INDEX connection_events_connection_idx ON nexoro.connection_events USING btree (tenant_id, connection_id, created_at DESC)"
+  ],
+  [
+   "nexoro.connection_events",
+   "connection_events_move_nonce_key",
+   "CREATE UNIQUE INDEX connection_events_move_nonce_key ON nexoro.connection_events USING btree (tenant_id, ((detail ->> 'nonce'::text))) WHERE (event_type = 'channel_moved'::text)"
+  ],
+  [
+   "nexoro.connection_events",
+   "connection_events_pkey",
+   "CREATE UNIQUE INDEX connection_events_pkey ON nexoro.connection_events USING btree (id)"
+  ],
+  [
+   "nexoro.connection_refresh_refusals",
+   "connection_refresh_refusals_pkey",
+   "CREATE UNIQUE INDEX connection_refresh_refusals_pkey ON nexoro.connection_refresh_refusals USING btree (tenant_id, connection_id)"
+  ],
+  [
+   "nexoro.connections",
+   "connections_id_tenant_key",
+   "CREATE UNIQUE INDEX connections_id_tenant_key ON nexoro.connections USING btree (id, tenant_id)"
+  ],
+  [
+   "nexoro.connections",
+   "connections_pkey",
+   "CREATE UNIQUE INDEX connections_pkey ON nexoro.connections USING btree (id)"
+  ],
+  [
+   "nexoro.connections",
+   "connections_tenant_idx",
+   "CREATE INDEX connections_tenant_idx ON nexoro.connections USING btree (tenant_id, connector_id, created_at)"
+  ],
+  [
+   "nexoro.conversation_events",
+   "conv_events_conversation_idx",
+   "CREATE INDEX conv_events_conversation_idx ON nexoro.conversation_events USING btree (tenant_id, conversation_id, seq)"
+  ],
+  [
+   "nexoro.conversation_events",
+   "conv_events_dedupe_key",
+   "CREATE UNIQUE INDEX conv_events_dedupe_key ON nexoro.conversation_events USING btree (conversation_id, dedupe_key) WHERE (dedupe_key IS NOT NULL)"
+  ],
+  [
+   "nexoro.conversation_events",
+   "conv_events_tenant_idx",
+   "CREATE INDEX conv_events_tenant_idx ON nexoro.conversation_events USING btree (tenant_id, seq)"
+  ],
+  [
+   "nexoro.conversation_events",
+   "conversation_events_pkey",
+   "CREATE UNIQUE INDEX conversation_events_pkey ON nexoro.conversation_events USING btree (seq)"
+  ],
+  [
+   "nexoro.conversation_summaries",
+   "conversation_summaries_pkey",
+   "CREATE UNIQUE INDEX conversation_summaries_pkey ON nexoro.conversation_summaries USING btree (conversation_id)"
+  ],
+  [
+   "nexoro.conversations",
+   "conversations_id_tenant_key",
+   "CREATE UNIQUE INDEX conversations_id_tenant_key ON nexoro.conversations USING btree (id, tenant_id)"
+  ],
+  [
+   "nexoro.conversations",
+   "conversations_pkey",
+   "CREATE UNIQUE INDEX conversations_pkey ON nexoro.conversations USING btree (id)"
+  ],
+  [
+   "nexoro.conversations",
+   "conversations_subject_idx",
+   "CREATE INDEX conversations_subject_idx ON nexoro.conversations USING btree (tenant_id, subject_ref, created_at)"
+  ],
+  [
+   "nexoro.file_extractions",
+   "file_extractions_pkey",
+   "CREATE UNIQUE INDEX file_extractions_pkey ON nexoro.file_extractions USING btree (file_id)"
+  ],
+  [
+   "nexoro.files",
+   "files_conversation_idx",
+   "CREATE INDEX files_conversation_idx ON nexoro.files USING btree (tenant_id, conversation_id, created_at)"
+  ],
+  [
+   "nexoro.files",
+   "files_id_tenant_key",
+   "CREATE UNIQUE INDEX files_id_tenant_key ON nexoro.files USING btree (id, tenant_id)"
+  ],
+  [
+   "nexoro.files",
+   "files_pending_idx",
+   "CREATE INDEX files_pending_idx ON nexoro.files USING btree (status, updated_at) WHERE (status = ANY (ARRAY['uploaded'::text, 'validating'::text, 'processing'::text]))"
+  ],
+  [
+   "nexoro.files",
+   "files_pkey",
+   "CREATE UNIQUE INDEX files_pkey ON nexoro.files USING btree (id)"
+  ],
+  [
+   "nexoro.files",
+   "files_request_key_idx",
+   "CREATE INDEX files_request_key_idx ON nexoro.files USING btree (tenant_id, conversation_id, request_key) WHERE (request_key IS NOT NULL)"
+  ],
+  [
+   "nexoro.files",
+   "files_storage_key_key",
+   "CREATE UNIQUE INDEX files_storage_key_key ON nexoro.files USING btree (storage_key)"
+  ],
+  [
+   "nexoro.knowledge_blobs",
+   "knowledge_blobs_pkey",
+   "CREATE UNIQUE INDEX knowledge_blobs_pkey ON nexoro.knowledge_blobs USING btree (source_id)"
+  ],
+  [
+   "nexoro.knowledge_proposals",
+   "knowledge_proposals_pkey",
+   "CREATE UNIQUE INDEX knowledge_proposals_pkey ON nexoro.knowledge_proposals USING btree (id)"
+  ],
+  [
+   "nexoro.knowledge_proposals",
+   "kprops_source_idx",
+   "CREATE INDEX kprops_source_idx ON nexoro.knowledge_proposals USING btree (tenant_id, source_id, status)"
+  ],
+  [
+   "nexoro.knowledge_sections",
+   "knowledge_sections_pkey",
+   "CREATE UNIQUE INDEX knowledge_sections_pkey ON nexoro.knowledge_sections USING btree (id)"
+  ],
+  [
+   "nexoro.knowledge_sections",
+   "ksections_order_key",
+   "CREATE UNIQUE INDEX ksections_order_key ON nexoro.knowledge_sections USING btree (source_id, seq)"
+  ],
+  [
+   "nexoro.knowledge_sections",
+   "ksections_tenant_idx",
+   "CREATE INDEX ksections_tenant_idx ON nexoro.knowledge_sections USING btree (tenant_id, source_id, seq)"
+  ],
+  [
+   "nexoro.knowledge_sections",
+   "ksections_tsv_idx",
+   "CREATE INDEX ksections_tsv_idx ON nexoro.knowledge_sections USING gin (text_tsv)"
+  ],
+  [
+   "nexoro.knowledge_sources",
+   "knowledge_sources_pkey",
+   "CREATE UNIQUE INDEX knowledge_sources_pkey ON nexoro.knowledge_sources USING btree (id)"
+  ],
+  [
+   "nexoro.knowledge_sources",
+   "ksources_content_once",
+   "CREATE UNIQUE INDEX ksources_content_once ON nexoro.knowledge_sources USING btree (tenant_id, sha256) WHERE (status = 'ready'::text)"
+  ],
+  [
+   "nexoro.knowledge_sources",
+   "ksources_id_tenant_key",
+   "CREATE UNIQUE INDEX ksources_id_tenant_key ON nexoro.knowledge_sources USING btree (id, tenant_id)"
+  ],
+  [
+   "nexoro.knowledge_sources",
+   "ksources_tenant_idx",
+   "CREATE INDEX ksources_tenant_idx ON nexoro.knowledge_sources USING btree (tenant_id, created_at DESC)"
+  ],
+  [
+   "nexoro.memberships",
+   "memberships_pkey",
+   "CREATE UNIQUE INDEX memberships_pkey ON nexoro.memberships USING btree (user_id, tenant_id)"
+  ],
+  [
+   "nexoro.memories",
+   "memories_id_tenant_key",
+   "CREATE UNIQUE INDEX memories_id_tenant_key ON nexoro.memories USING btree (id, tenant_id)"
+  ],
+  [
+   "nexoro.memories",
+   "memories_one_verified_key",
+   "CREATE UNIQUE INDEX memories_one_verified_key ON nexoro.memories USING btree (tenant_id, category, COALESCE(subject_ref, ''::text), fact_key) WHERE ((status = 'active'::text) AND (verification = 'verified'::text) AND (fact_key IS NOT NULL))"
+  ],
+  [
+   "nexoro.memories",
+   "memories_pkey",
+   "CREATE UNIQUE INDEX memories_pkey ON nexoro.memories USING btree (id)"
+  ],
+  [
+   "nexoro.memories",
+   "memories_scope_idx",
+   "CREATE INDEX memories_scope_idx ON nexoro.memories USING btree (tenant_id, category, subject_ref) WHERE (status = 'active'::text)"
+  ],
+  [
+   "nexoro.memories",
+   "memories_tsv_idx",
+   "CREATE INDEX memories_tsv_idx ON nexoro.memories USING gin (content_tsv)"
+  ],
+  [
+   "nexoro.messages",
+   "messages_idem_key",
+   "CREATE UNIQUE INDEX messages_idem_key ON nexoro.messages USING btree (conversation_id, idempotency_key) WHERE (idempotency_key IS NOT NULL)"
+  ],
+  [
+   "nexoro.messages",
+   "messages_order_key",
+   "CREATE UNIQUE INDEX messages_order_key ON nexoro.messages USING btree (conversation_id, seq)"
+  ],
+  [
+   "nexoro.messages",
+   "messages_pkey",
+   "CREATE UNIQUE INDEX messages_pkey ON nexoro.messages USING btree (id)"
+  ],
+  [
+   "nexoro.messages",
+   "messages_tenant_idx",
+   "CREATE INDEX messages_tenant_idx ON nexoro.messages USING btree (tenant_id, conversation_id)"
+  ],
+  [
+   "nexoro.messages",
+   "messages_tsv_idx",
+   "CREATE INDEX messages_tsv_idx ON nexoro.messages USING gin (content_tsv)"
+  ],
+  [
+   "nexoro.oauth_states",
+   "oauth_states_pkey",
+   "CREATE UNIQUE INDEX oauth_states_pkey ON nexoro.oauth_states USING btree (state_hash)"
+  ],
+  [
+   "nexoro.oauth_states",
+   "states_expiry_idx",
+   "CREATE INDEX states_expiry_idx ON nexoro.oauth_states USING btree (expires_at)"
+  ],
+  [
+   "nexoro.phone_numbers",
+   "phone_numbers_one_per_agent",
+   "CREATE UNIQUE INDEX phone_numbers_one_per_agent ON nexoro.phone_numbers USING btree (tenant_id, agent_id) WHERE (state <> ALL (ARRAY['failed'::text, 'released'::text]))"
+  ],
+  [
+   "nexoro.phone_numbers",
+   "phone_numbers_pkey",
+   "CREATE UNIQUE INDEX phone_numbers_pkey ON nexoro.phone_numbers USING btree (id)"
+  ],
+  [
+   "nexoro.platform_controls",
+   "platform_controls_pkey",
+   "CREATE UNIQUE INDEX platform_controls_pkey ON nexoro.platform_controls USING btree (id)"
+  ],
+  [
+   "nexoro.platform_counters",
+   "platform_counters_pkey",
+   "CREATE UNIQUE INDEX platform_counters_pkey ON nexoro.platform_counters USING btree (id)"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_id_tenant_key",
+   "CREATE UNIQUE INDEX reply_id_tenant_key ON nexoro.reply_proposals USING btree (id, tenant_id)"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_origin_once",
+   "CREATE UNIQUE INDEX reply_origin_once ON nexoro.reply_proposals USING btree (tenant_id, origin_task_id)"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_proposals_pkey",
+   "CREATE UNIQUE INDEX reply_proposals_pkey ON nexoro.reply_proposals USING btree (id)"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_proposals_status_idx",
+   "CREATE INDEX reply_proposals_status_idx ON nexoro.reply_proposals USING btree (tenant_id, status, created_at)"
+  ],
+  [
+   "nexoro.reply_proposals",
+   "reply_send_once",
+   "CREATE UNIQUE INDEX reply_send_once ON nexoro.reply_proposals USING btree (tenant_id, send_task_id)"
+  ],
+  [
+   "nexoro.sandbox_executions",
+   "sandbox_attempt_once",
+   "CREATE UNIQUE INDEX sandbox_attempt_once ON nexoro.sandbox_executions USING btree (tenant_id, task_id, attempt)"
+  ],
+  [
+   "nexoro.sandbox_executions",
+   "sandbox_executions_pkey",
+   "CREATE UNIQUE INDEX sandbox_executions_pkey ON nexoro.sandbox_executions USING btree (id)"
+  ],
+  [
+   "nexoro.sandbox_executions",
+   "sandbox_task_idx",
+   "CREATE INDEX sandbox_task_idx ON nexoro.sandbox_executions USING btree (tenant_id, task_id, opened_at DESC)"
+  ],
+  [
+   "nexoro.skill_versions",
+   "skill_versions_pkey",
+   "CREATE UNIQUE INDEX skill_versions_pkey ON nexoro.skill_versions USING btree (skill_id, version)"
+  ],
+  [
+   "nexoro.skill_versions",
+   "skill_versions_tenant_key",
+   "CREATE UNIQUE INDEX skill_versions_tenant_key ON nexoro.skill_versions USING btree (skill_id, version, tenant_id)"
+  ],
+  [
+   "nexoro.skills",
+   "skills_id_tenant_key",
+   "CREATE UNIQUE INDEX skills_id_tenant_key ON nexoro.skills USING btree (id, tenant_id)"
+  ],
+  [
+   "nexoro.skills",
+   "skills_pkey",
+   "CREATE UNIQUE INDEX skills_pkey ON nexoro.skills USING btree (id)"
+  ],
+  [
+   "nexoro.skills",
+   "skills_tenant_idx",
+   "CREATE INDEX skills_tenant_idx ON nexoro.skills USING btree (tenant_id)"
+  ],
+  [
+   "nexoro.task_evaluations",
+   "evaluations_agent_idx",
+   "CREATE INDEX evaluations_agent_idx ON nexoro.task_evaluations USING btree (tenant_id, agent_id, created_at DESC)"
+  ],
+  [
+   "nexoro.task_evaluations",
+   "evaluations_once",
+   "CREATE UNIQUE INDEX evaluations_once ON nexoro.task_evaluations USING btree (tenant_id, task_id, profile, config_digest)"
+  ],
+  [
+   "nexoro.task_evaluations",
+   "task_evaluations_pkey",
+   "CREATE UNIQUE INDEX task_evaluations_pkey ON nexoro.task_evaluations USING btree (id)"
+  ],
+  [
+   "nexoro.task_events",
+   "task_events_history_idx",
+   "CREATE INDEX task_events_history_idx ON nexoro.task_events USING btree (tenant_id, task_id, seq)"
+  ],
+  [
+   "nexoro.task_events",
+   "task_events_pkey",
+   "CREATE UNIQUE INDEX task_events_pkey ON nexoro.task_events USING btree (seq)"
+  ],
+  [
+   "nexoro.task_handovers",
+   "task_handovers_pkey",
+   "CREATE UNIQUE INDEX task_handovers_pkey ON nexoro.task_handovers USING btree (seq)"
+  ],
+  [
+   "nexoro.task_handovers",
+   "task_handovers_task_idx",
+   "CREATE INDEX task_handovers_task_idx ON nexoro.task_handovers USING btree (tenant_id, task_id, seq DESC)"
+  ],
+  [
+   "nexoro.task_steps",
+   "task_steps_id_task_tenant_key",
+   "CREATE UNIQUE INDEX task_steps_id_task_tenant_key ON nexoro.task_steps USING btree (id, task_id, tenant_id)"
+  ],
+  [
+   "nexoro.task_steps",
+   "task_steps_order_key",
+   "CREATE UNIQUE INDEX task_steps_order_key ON nexoro.task_steps USING btree (task_id, step_order)"
+  ],
+  [
+   "nexoro.task_steps",
+   "task_steps_pkey",
+   "CREATE UNIQUE INDEX task_steps_pkey ON nexoro.task_steps USING btree (id)"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_claim_idx",
+   "CREATE INDEX tasks_claim_idx ON nexoro.tasks USING btree (tenant_id, priority DESC, created_at, id) WHERE (status = ANY (ARRAY['queued'::text, 'retrying'::text]))"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_id_tenant_key",
+   "CREATE UNIQUE INDEX tasks_id_tenant_key ON nexoro.tasks USING btree (id, tenant_id)"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_idempotency_key",
+   "CREATE UNIQUE INDEX tasks_idempotency_key ON nexoro.tasks USING btree (tenant_id, idempotency_key) WHERE (idempotency_key IS NOT NULL)"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_lease_idx",
+   "CREATE INDEX tasks_lease_idx ON nexoro.tasks USING btree (tenant_id, claim_expires_at) WHERE (status = 'running'::text)"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_parent_idx",
+   "CREATE INDEX tasks_parent_idx ON nexoro.tasks USING btree (tenant_id, parent_task_id) WHERE (parent_task_id IS NOT NULL)"
+  ],
+  [
+   "nexoro.tasks",
+   "tasks_pkey",
+   "CREATE UNIQUE INDEX tasks_pkey ON nexoro.tasks USING btree (id)"
+  ],
+  [
+   "nexoro.tenant_entitlements",
+   "tenant_entitlements_pkey",
+   "CREATE UNIQUE INDEX tenant_entitlements_pkey ON nexoro.tenant_entitlements USING btree (tenant_id)"
+  ],
+  [
+   "nexoro.tenants",
+   "tenants_pkey",
+   "CREATE UNIQUE INDEX tenants_pkey ON nexoro.tenants USING btree (id)"
+  ],
+  [
+   "nexoro.token_budgets",
+   "token_budgets_agent_key",
+   "CREATE UNIQUE INDEX token_budgets_agent_key ON nexoro.token_budgets USING btree (tenant_id, agent_id) WHERE (scope = 'agent'::text)"
+  ],
+  [
+   "nexoro.token_budgets",
+   "token_budgets_pkey",
+   "CREATE UNIQUE INDEX token_budgets_pkey ON nexoro.token_budgets USING btree (seq)"
+  ],
+  [
+   "nexoro.token_budgets",
+   "token_budgets_tenant_key",
+   "CREATE UNIQUE INDEX token_budgets_tenant_key ON nexoro.token_budgets USING btree (tenant_id) WHERE (scope = 'tenant'::text)"
+  ],
+  [
+   "nexoro.token_reservations",
+   "token_reservations_agent_idx",
+   "CREATE INDEX token_reservations_agent_idx ON nexoro.token_reservations USING btree (tenant_id, agent_id, status)"
+  ],
+  [
+   "nexoro.token_reservations",
+   "token_reservations_key_once",
+   "CREATE UNIQUE INDEX token_reservations_key_once ON nexoro.token_reservations USING btree (tenant_id, idempotency_key)"
+  ],
+  [
+   "nexoro.token_reservations",
+   "token_reservations_pkey",
+   "CREATE UNIQUE INDEX token_reservations_pkey ON nexoro.token_reservations USING btree (id)"
+  ],
+  [
+   "nexoro.token_reservations",
+   "token_reservations_status_idx",
+   "CREATE INDEX token_reservations_status_idx ON nexoro.token_reservations USING btree (tenant_id, status, expires_at)"
+  ],
+  [
+   "nexoro.tool_executions",
+   "executions_task_idx",
+   "CREATE INDEX executions_task_idx ON nexoro.tool_executions USING btree (tenant_id, task_id) WHERE (task_id IS NOT NULL)"
+  ],
+  [
+   "nexoro.tool_executions",
+   "executions_tenant_idx",
+   "CREATE INDEX executions_tenant_idx ON nexoro.tool_executions USING btree (tenant_id, created_at DESC)"
+  ],
+  [
+   "nexoro.tool_executions",
+   "tool_executions_pkey",
+   "CREATE UNIQUE INDEX tool_executions_pkey ON nexoro.tool_executions USING btree (id)"
+  ],
+  [
+   "nexoro.usage_estimates",
+   "estimates_once",
+   "CREATE UNIQUE INDEX estimates_once ON nexoro.usage_estimates USING btree (tenant_id, usage_id, pricing_version)"
+  ],
+  [
+   "nexoro.usage_estimates",
+   "usage_estimates_latest_idx",
+   "CREATE INDEX usage_estimates_latest_idx ON nexoro.usage_estimates USING btree (tenant_id, usage_id, seq DESC)"
+  ],
+  [
+   "nexoro.usage_estimates",
+   "usage_estimates_pkey",
+   "CREATE UNIQUE INDEX usage_estimates_pkey ON nexoro.usage_estimates USING btree (seq)"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_agent_idx",
+   "CREATE INDEX usage_agent_idx ON nexoro.usage_records USING btree (tenant_id, agent_id, agent_version)"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_budget_idx",
+   "CREATE INDEX usage_budget_idx ON nexoro.usage_records USING btree (tenant_id, category, agent_id) INCLUDE (quantity)"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_id_tenant_key",
+   "CREATE UNIQUE INDEX usage_id_tenant_key ON nexoro.usage_records USING btree (id, tenant_id)"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_key_once",
+   "CREATE UNIQUE INDEX usage_key_once ON nexoro.usage_records USING btree (tenant_id, idempotency_key)"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_records_pkey",
+   "CREATE UNIQUE INDEX usage_records_pkey ON nexoro.usage_records USING btree (id)"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_task_idx",
+   "CREATE INDEX usage_task_idx ON nexoro.usage_records USING btree (tenant_id, task_id)"
+  ],
+  [
+   "nexoro.usage_records",
+   "usage_time_idx",
+   "CREATE INDEX usage_time_idx ON nexoro.usage_records USING btree (tenant_id, occurred_at DESC)"
+  ],
+  [
+   "nexoro.users",
+   "users_pkey",
+   "CREATE UNIQUE INDEX users_pkey ON nexoro.users USING btree (id)"
+  ],
+  [
+   "nexoro_migrations.alembic_version",
+   "alembic_version_pkc",
+   "CREATE UNIQUE INDEX alembic_version_pkc ON nexoro_migrations.alembic_version USING btree (version_num)"
+  ],
+  [
+   "nexoro_sec.context_keys",
+   "context_keys_pkey",
+   "CREATE UNIQUE INDEX context_keys_pkey ON nexoro_sec.context_keys USING btree (kid)"
   ]
  ],
  "policies": [
+  [
+   "nexoro.agent_publications",
+   "ad5_agent_publications_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "((tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))) AND (version = 1))"
+  ],
+  [
+   "nexoro.agent_publications",
+   "ad7_agent_publications_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "((tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))) AND (version > 1))"
+  ],
   [
    "nexoro.agent_publications",
    "av1_publications_insert",
@@ -1170,6 +5137,33 @@
    "{nexoro_app}",
    "SELECT",
    "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))",
+   null
+  ],
+  [
+   "nexoro.agent_skills",
+   "ad8_agent_skills_delete",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "DELETE",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   null
+  ],
+  [
+   "nexoro.agent_skills",
+   "ad8_agent_skills_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))"
+  ],
+  [
+   "nexoro.agent_skills",
+   "ad8_agent_skills_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
    null
   ],
   [
@@ -1201,6 +5195,33 @@
   ],
   [
    "nexoro.agent_versions",
+   "ad5_agent_versions_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "((tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))) AND (version = 1))"
+  ],
+  [
+   "nexoro.agent_versions",
+   "ad7_agent_versions_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "((tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))) AND (version > 1))"
+  ],
+  [
+   "nexoro.agent_versions",
+   "ad7_agent_versions_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   null
+  ],
+  [
+   "nexoro.agent_versions",
    "av1_versions_insert",
    "PERMISSIVE",
    "{nexoro_app}",
@@ -1216,6 +5237,42 @@
    "SELECT",
    "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))",
    null
+  ],
+  [
+   "nexoro.agents",
+   "ad3_agents_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   null
+  ],
+  [
+   "nexoro.agents",
+   "ad3_agents_update",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "UPDATE",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))"
+  ],
+  [
+   "nexoro.agents",
+   "ad5_agents_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "((tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))) AND coordinator)"
+  ],
+  [
+   "nexoro.agents",
+   "ad6_agents_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "((tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))) AND (NOT coordinator) AND (parent_agent_id IS NOT NULL))"
   ],
   [
    "nexoro.agents",
@@ -1245,6 +5302,33 @@
    "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))"
   ],
   [
+   "nexoro.agents",
+   "rw1_agents_delete",
+   "RESTRICTIVE",
+   "{nexoro_app}",
+   "DELETE",
+   "(nexoro_sec.current_tenant_role() = ANY (ARRAY['owner'::text, 'member'::text]))",
+   null
+  ],
+  [
+   "nexoro.agents",
+   "rw1_agents_insert",
+   "RESTRICTIVE",
+   "{nexoro_app}",
+   "INSERT",
+   null,
+   "(nexoro_sec.current_tenant_role() = ANY (ARRAY['owner'::text, 'member'::text]))"
+  ],
+  [
+   "nexoro.agents",
+   "rw1_agents_update",
+   "RESTRICTIVE",
+   "{nexoro_app}",
+   "UPDATE",
+   "(nexoro_sec.current_tenant_role() = ANY (ARRAY['owner'::text, 'member'::text]))",
+   null
+  ],
+  [
    "nexoro.approvals",
    "ap1_approvals_insert",
    "PERMISSIVE",
@@ -1270,6 +5354,78 @@
    "UPDATE",
    "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))",
    "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))"
+  ],
+  [
+   "nexoro.audit_logs",
+   "ad1_audit_logs_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "(admin_user_id = ( SELECT c.user_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))"
+  ],
+  [
+   "nexoro.call_sessions",
+   "ph1_calls_insert",
+   "PERMISSIVE",
+   "{nexoro_app}",
+   "INSERT",
+   null,
+   "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))"
+  ],
+  [
+   "nexoro.call_sessions",
+   "ph1_calls_select",
+   "PERMISSIVE",
+   "{nexoro_app}",
+   "SELECT",
+   "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))",
+   null
+  ],
+  [
+   "nexoro.call_sessions",
+   "ph1_calls_update",
+   "PERMISSIVE",
+   "{nexoro_app}",
+   "UPDATE",
+   "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))",
+   "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))"
+  ],
+  [
+   "nexoro.channel_agents",
+   "ad10_channel_agents_delete",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "DELETE",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   null
+  ],
+  [
+   "nexoro.channel_agents",
+   "ad10_channel_agents_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   null
+  ],
+  [
+   "nexoro.channel_agents",
+   "ad10_channel_agents_update",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "UPDATE",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))"
+  ],
+  [
+   "nexoro.channel_agents",
+   "ad9_channel_agents_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))"
   ],
   [
    "nexoro.channel_agents",
@@ -1306,6 +5462,51 @@
    "UPDATE",
    "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))",
    "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))"
+  ],
+  [
+   "nexoro.channel_agents",
+   "rl1_channel_agents_delete",
+   "PERMISSIVE",
+   "{nexoro_auth_definer}",
+   "DELETE",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   null
+  ],
+  [
+   "nexoro.channel_agents",
+   "rl1_channel_agents_select",
+   "PERMISSIVE",
+   "{nexoro_auth_definer}",
+   "SELECT",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   null
+  ],
+  [
+   "nexoro.channel_agents",
+   "rw1_channel_agents_delete",
+   "RESTRICTIVE",
+   "{nexoro_app}",
+   "DELETE",
+   "(nexoro_sec.current_tenant_role() = ANY (ARRAY['owner'::text, 'member'::text]))",
+   null
+  ],
+  [
+   "nexoro.channel_agents",
+   "rw1_channel_agents_insert",
+   "RESTRICTIVE",
+   "{nexoro_app}",
+   "INSERT",
+   null,
+   "(nexoro_sec.current_tenant_role() = ANY (ARRAY['owner'::text, 'member'::text]))"
+  ],
+  [
+   "nexoro.channel_agents",
+   "rw1_channel_agents_update",
+   "RESTRICTIVE",
+   "{nexoro_app}",
+   "UPDATE",
+   "(nexoro_sec.current_tenant_role() = ANY (ARRAY['owner'::text, 'member'::text]))",
+   null
   ],
   [
    "nexoro.channel_drafts",
@@ -1363,6 +5564,24 @@
   ],
   [
    "nexoro.channels",
+   "ad10_channels_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   null
+  ],
+  [
+   "nexoro.channels",
+   "ad9_channels_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))"
+  ],
+  [
+   "nexoro.channels",
    "ai1_channels_insert",
    "PERMISSIVE",
    "{nexoro_app}",
@@ -1389,6 +5608,78 @@
    "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))"
   ],
   [
+   "nexoro.channels",
+   "rl1_channels_select",
+   "PERMISSIVE",
+   "{nexoro_auth_definer}",
+   "SELECT",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   null
+  ],
+  [
+   "nexoro.channels",
+   "rl1_channels_update",
+   "PERMISSIVE",
+   "{nexoro_auth_definer}",
+   "UPDATE",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))"
+  ],
+  [
+   "nexoro.channels",
+   "rw1_channels_delete",
+   "RESTRICTIVE",
+   "{nexoro_app}",
+   "DELETE",
+   "(nexoro_sec.current_tenant_role() = ANY (ARRAY['owner'::text, 'member'::text]))",
+   null
+  ],
+  [
+   "nexoro.channels",
+   "rw1_channels_insert",
+   "RESTRICTIVE",
+   "{nexoro_app}",
+   "INSERT",
+   null,
+   "(nexoro_sec.current_tenant_role() = ANY (ARRAY['owner'::text, 'member'::text]))"
+  ],
+  [
+   "nexoro.channels",
+   "rw1_channels_update",
+   "RESTRICTIVE",
+   "{nexoro_app}",
+   "UPDATE",
+   "(nexoro_sec.current_tenant_role() = ANY (ARRAY['owner'::text, 'member'::text]))",
+   null
+  ],
+  [
+   "nexoro.connection_agent_grants",
+   "ad10_connection_agent_grants_delete",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "DELETE",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   null
+  ],
+  [
+   "nexoro.connection_agent_grants",
+   "ad10_connection_agent_grants_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))"
+  ],
+  [
+   "nexoro.connection_agent_grants",
+   "ad10_connection_agent_grants_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   null
+  ],
+  [
    "nexoro.connection_agent_grants",
    "cn2_grants_delete",
    "PERMISSIVE",
@@ -1413,6 +5704,24 @@
    "{nexoro_app}",
    "SELECT",
    "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))",
+   null
+  ],
+  [
+   "nexoro.connection_credentials",
+   "ad9_connection_credentials_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))"
+  ],
+  [
+   "nexoro.connection_credentials",
+   "ad9_connection_credentials_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
    null
   ],
   [
@@ -1452,6 +5761,42 @@
    "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))"
   ],
   [
+   "nexoro.connection_credentials",
+   "rw1_connection_credentials_delete",
+   "RESTRICTIVE",
+   "{nexoro_app}",
+   "DELETE",
+   "(nexoro_sec.current_tenant_role() = ANY (ARRAY['owner'::text, 'member'::text]))",
+   null
+  ],
+  [
+   "nexoro.connection_credentials",
+   "rw1_connection_credentials_insert",
+   "RESTRICTIVE",
+   "{nexoro_app}",
+   "INSERT",
+   null,
+   "(nexoro_sec.current_tenant_role() = ANY (ARRAY['owner'::text, 'member'::text]))"
+  ],
+  [
+   "nexoro.connection_credentials",
+   "rw1_connection_credentials_update",
+   "RESTRICTIVE",
+   "{nexoro_app}",
+   "UPDATE",
+   "(nexoro_sec.current_tenant_role() = ANY (ARRAY['owner'::text, 'member'::text]))",
+   null
+  ],
+  [
+   "nexoro.connection_events",
+   "ad9_connection_events_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))"
+  ],
+  [
    "nexoro.connection_events",
    "cm1_events_insert",
    "PERMISSIVE",
@@ -1467,6 +5812,69 @@
    "{nexoro_app}",
    "SELECT",
    "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))",
+   null
+  ],
+  [
+   "nexoro.connection_events",
+   "rl1_connection_events_insert",
+   "PERMISSIVE",
+   "{nexoro_auth_definer}",
+   "INSERT",
+   null,
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))"
+  ],
+  [
+   "nexoro.connection_events",
+   "rl1_connection_events_select",
+   "PERMISSIVE",
+   "{nexoro_auth_definer}",
+   "SELECT",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   null
+  ],
+  [
+   "nexoro.connection_refresh_refusals",
+   "rr1_refusals_insert",
+   "PERMISSIVE",
+   "{nexoro_app}",
+   "INSERT",
+   null,
+   "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))"
+  ],
+  [
+   "nexoro.connection_refresh_refusals",
+   "rr1_refusals_select",
+   "PERMISSIVE",
+   "{nexoro_app}",
+   "SELECT",
+   "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))",
+   null
+  ],
+  [
+   "nexoro.connection_refresh_refusals",
+   "rr1_refusals_update",
+   "PERMISSIVE",
+   "{nexoro_app}",
+   "UPDATE",
+   "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))",
+   "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))"
+  ],
+  [
+   "nexoro.connections",
+   "ad9_connections_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))"
+  ],
+  [
+   "nexoro.connections",
+   "ad9_connections_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
    null
   ],
   [
@@ -1495,6 +5903,51 @@
    "UPDATE",
    "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))",
    "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))"
+  ],
+  [
+   "nexoro.connections",
+   "rl1_connections_select",
+   "PERMISSIVE",
+   "{nexoro_auth_definer}",
+   "SELECT",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   null
+  ],
+  [
+   "nexoro.connections",
+   "rl1_connections_update",
+   "PERMISSIVE",
+   "{nexoro_auth_definer}",
+   "UPDATE",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   "false"
+  ],
+  [
+   "nexoro.connections",
+   "rw1_connections_delete",
+   "RESTRICTIVE",
+   "{nexoro_app}",
+   "DELETE",
+   "(nexoro_sec.current_tenant_role() = ANY (ARRAY['owner'::text, 'member'::text]))",
+   null
+  ],
+  [
+   "nexoro.connections",
+   "rw1_connections_insert",
+   "RESTRICTIVE",
+   "{nexoro_app}",
+   "INSERT",
+   null,
+   "(nexoro_sec.current_tenant_role() = ANY (ARRAY['owner'::text, 'member'::text]))"
+  ],
+  [
+   "nexoro.connections",
+   "rw1_connections_update",
+   "RESTRICTIVE",
+   "{nexoro_app}",
+   "UPDATE",
+   "(nexoro_sec.current_tenant_role() = ANY (ARRAY['owner'::text, 'member'::text]))",
+   null
   ],
   [
    "nexoro.conversation_events",
@@ -1750,12 +6203,30 @@
   ],
   [
    "nexoro.memberships",
+   "ad1_memberships_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "((tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))) AND (role = 'owner'::text) AND (status = 'active'::text))"
+  ],
+  [
+   "nexoro.memberships",
    "ds1_principal_reads_own_memberships",
    "PERMISSIVE",
    "{nexoro_auth_definer}",
    "SELECT",
    "(user_id = ( SELECT nexoro_sec.verified_principal() AS verified_principal))",
    null
+  ],
+  [
+   "nexoro.memberships",
+   "rl1_memberships_update",
+   "PERMISSIVE",
+   "{nexoro_auth_definer}",
+   "UPDATE",
+   "((user_id = ( SELECT c.user_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))) AND (tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))))",
+   "false"
   ],
   [
    "nexoro.memberships",
@@ -1848,6 +6319,51 @@
    "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))"
   ],
   [
+   "nexoro.phone_numbers",
+   "ph1_numbers_insert",
+   "PERMISSIVE",
+   "{nexoro_app}",
+   "INSERT",
+   null,
+   "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))"
+  ],
+  [
+   "nexoro.phone_numbers",
+   "ph1_numbers_select",
+   "PERMISSIVE",
+   "{nexoro_app}",
+   "SELECT",
+   "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))",
+   null
+  ],
+  [
+   "nexoro.phone_numbers",
+   "ph1_numbers_update",
+   "PERMISSIVE",
+   "{nexoro_app}",
+   "UPDATE",
+   "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))",
+   "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))"
+  ],
+  [
+   "nexoro.platform_controls",
+   "ad4_platform_controls_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "true",
+   null
+  ],
+  [
+   "nexoro.platform_controls",
+   "ad4_platform_controls_update",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "UPDATE",
+   "true",
+   "true"
+  ],
+  [
    "nexoro.reply_proposals",
    "rp1_replies_insert",
    "PERMISSIVE",
@@ -1903,6 +6419,15 @@
   ],
   [
    "nexoro.skill_versions",
+   "ad8_skill_versions_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   null
+  ],
+  [
+   "nexoro.skill_versions",
    "sk1_versions_insert",
    "PERMISSIVE",
    "{nexoro_app}",
@@ -1917,6 +6442,15 @@
    "{nexoro_app}",
    "SELECT",
    "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))",
+   null
+  ],
+  [
+   "nexoro.skills",
+   "ad8_skills_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
    null
   ],
   [
@@ -1966,6 +6500,24 @@
   ],
   [
    "nexoro.task_events",
+   "ad12_task_events_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   null
+  ],
+  [
+   "nexoro.task_events",
+   "ad2_task_events_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))"
+  ],
+  [
+   "nexoro.task_events",
    "tsk1_events_insert",
    "PERMISSIVE",
    "{nexoro_app}",
@@ -2002,6 +6554,24 @@
   ],
   [
    "nexoro.task_steps",
+   "ad2_task_steps_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   null
+  ],
+  [
+   "nexoro.task_steps",
+   "ad2_task_steps_update",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "UPDATE",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))"
+  ],
+  [
+   "nexoro.task_steps",
    "tsk1_steps_insert",
    "PERMISSIVE",
    "{nexoro_app}",
@@ -2026,6 +6596,51 @@
    "UPDATE",
    "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))",
    "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))"
+  ],
+  [
+   "nexoro.tasks",
+   "ad2_tasks_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   null
+  ],
+  [
+   "nexoro.tasks",
+   "ad2_tasks_update",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "UPDATE",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))"
+  ],
+  [
+   "nexoro.tasks",
+   "rw1_tasks_delete",
+   "RESTRICTIVE",
+   "{nexoro_app}",
+   "DELETE",
+   "(nexoro_sec.current_tenant_role() = ANY (ARRAY['owner'::text, 'member'::text]))",
+   null
+  ],
+  [
+   "nexoro.tasks",
+   "rw1_tasks_insert",
+   "RESTRICTIVE",
+   "{nexoro_app}",
+   "INSERT",
+   null,
+   "((nexoro_sec.current_tenant_role() = ANY (ARRAY['owner'::text, 'member'::text])) OR ((nexoro_sec.current_tenant_role() = 'viewer'::text) AND (origin = 'connector'::text) AND (NOT (EXISTS ( SELECT 1\n   FROM unnest(tasks.tool_scope) t(tool)\n  WHERE ((t.tool <> 'agentidentity.create_draft'::text) AND (t.tool !~ '^[a-z0-9_]+[.]send_message$'::text)))))))"
+  ],
+  [
+   "nexoro.tasks",
+   "rw1_tasks_update",
+   "RESTRICTIVE",
+   "{nexoro_app}",
+   "UPDATE",
+   "(nexoro_sec.current_tenant_role() = ANY (ARRAY['owner'::text, 'member'::text]))",
+   null
   ],
   [
    "nexoro.tasks",
@@ -2055,6 +6670,69 @@
    "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))"
   ],
   [
+   "nexoro.tenant_entitlements",
+   "ad11_tenant_entitlements_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))"
+  ],
+  [
+   "nexoro.tenant_entitlements",
+   "ad11_tenant_entitlements_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   null
+  ],
+  [
+   "nexoro.tenant_entitlements",
+   "ad11_tenant_entitlements_update",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "UPDATE",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))"
+  ],
+  [
+   "nexoro.tenant_entitlements",
+   "en1_tenant_entitlements_select",
+   "PERMISSIVE",
+   "{nexoro_app}",
+   "SELECT",
+   "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))",
+   null
+  ],
+  [
+   "nexoro.tenants",
+   "ad1_tenants_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "(id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))"
+  ],
+  [
+   "nexoro.tenants",
+   "ad2_tenants_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "(id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   null
+  ],
+  [
+   "nexoro.tenants",
+   "ad2_tenants_update",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "UPDATE",
+   "(id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   "(id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))"
+  ],
+  [
    "nexoro.tenants",
    "ds1_principal_reads_member_tenants",
    "PERMISSIVE",
@@ -2065,12 +6743,66 @@
   ],
   [
    "nexoro.tenants",
+   "rl1_tenants_update",
+   "PERMISSIVE",
+   "{nexoro_auth_definer}",
+   "UPDATE",
+   "(id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   "false"
+  ],
+  [
+   "nexoro.tenants",
    "tc1_tenant_reads_its_tenant",
    "PERMISSIVE",
    "{nexoro_auth_definer}",
    "SELECT",
    "(id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
    null
+  ],
+  [
+   "nexoro.token_budgets",
+   "ad1_token_budgets_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "((tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))) AND (scope = 'tenant'::text))"
+  ],
+  [
+   "nexoro.token_budgets",
+   "ad7_token_budgets_delete",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "DELETE",
+   "((tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))) AND (scope = 'agent'::text))",
+   null
+  ],
+  [
+   "nexoro.token_budgets",
+   "ad7_token_budgets_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "((tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))) AND (scope = 'agent'::text))"
+  ],
+  [
+   "nexoro.token_budgets",
+   "ad7_token_budgets_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "((tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))) AND (scope = 'agent'::text))",
+   null
+  ],
+  [
+   "nexoro.token_budgets",
+   "ad7_token_budgets_update",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "UPDATE",
+   "((tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))) AND (scope = 'agent'::text))",
+   "((tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))) AND (scope = 'agent'::text))"
   ],
   [
    "nexoro.token_budgets",
@@ -2200,6 +6932,15 @@
   ],
   [
    "nexoro.usage_records",
+   "ad12_usage_records_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   null
+  ],
+  [
+   "nexoro.usage_records",
    "us1_records_insert",
    "PERMISSIVE",
    "{nexoro_app}",
@@ -2218,12 +6959,39 @@
   ],
   [
    "nexoro.users",
+   "ad1_users_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "(( SELECT c.user_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)) IS NOT NULL)"
+  ],
+  [
+   "nexoro.users",
+   "ad1_users_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "(id = ( SELECT c.user_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   null
+  ],
+  [
+   "nexoro.users",
    "ds1_principal_reads_self",
    "PERMISSIVE",
    "{nexoro_auth_definer}",
    "SELECT",
    "(id = ( SELECT nexoro_sec.verified_principal() AS verified_principal))",
    null
+  ],
+  [
+   "nexoro.users",
+   "rl1_users_update",
+   "PERMISSIVE",
+   "{nexoro_auth_definer}",
+   "UPDATE",
+   "(id = ( SELECT c.user_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   "false"
   ],
   [
    "nexoro.users",
@@ -2279,6 +7047,20 @@
    true
   ],
   [
+   "nexoro.audit_logs",
+   "r",
+   "nexoro_owner",
+   true,
+   true
+  ],
+  [
+   "nexoro.call_sessions",
+   "r",
+   "nexoro_owner",
+   true,
+   true
+  ],
+  [
    "nexoro.channel_agents",
    "r",
    "nexoro_owner",
@@ -2322,6 +7104,13 @@
   ],
   [
    "nexoro.connection_events",
+   "r",
+   "nexoro_owner",
+   true,
+   true
+  ],
+  [
+   "nexoro.connection_refresh_refusals",
    "r",
    "nexoro_owner",
    true,
@@ -2433,6 +7222,20 @@
    true
   ],
   [
+   "nexoro.phone_numbers",
+   "r",
+   "nexoro_owner",
+   true,
+   true
+  ],
+  [
+   "nexoro.platform_controls",
+   "r",
+   "nexoro_owner",
+   true,
+   true
+  ],
+  [
    "nexoro.platform_counters",
    "r",
    "nexoro_owner",
@@ -2511,6 +7314,13 @@
   ],
   [
    "nexoro.tasks",
+   "r",
+   "nexoro_owner",
+   true,
+   true
+  ],
+  [
+   "nexoro.tenant_entitlements",
    "r",
    "nexoro_owner",
    true,
@@ -2598,6 +7408,12 @@
   [
    "nexoro",
    "nexoro_owner",
+   "nexoro_admin_definer",
+   "USAGE"
+  ],
+  [
+   "nexoro",
+   "nexoro_owner",
    "nexoro_app",
    "USAGE"
   ],
@@ -2634,6 +7450,12 @@
   [
    "nexoro_sec",
    "nexoro_sec_owner",
+   "nexoro_admin_definer",
+   "USAGE"
+  ],
+  [
+   "nexoro_sec",
+   "nexoro_sec_owner",
    "nexoro_app",
    "USAGE"
   ],
@@ -2649,6 +7471,12 @@
    "nexoro.agent_publications",
    "nexoro_app",
    "SELECT",
+   false
+  ],
+  [
+   "nexoro.agent_skills",
+   "nexoro_admin_definer",
+   "DELETE",
    false
   ],
   [
@@ -2682,6 +7510,18 @@
    false
   ],
   [
+   "nexoro.call_sessions",
+   "nexoro_app",
+   "SELECT",
+   false
+  ],
+  [
+   "nexoro.channel_agents",
+   "nexoro_admin_definer",
+   "DELETE",
+   false
+  ],
+  [
    "nexoro.channel_agents",
    "nexoro_app",
    "DELETE",
@@ -2691,6 +7531,12 @@
    "nexoro.channel_agents",
    "nexoro_app",
    "SELECT",
+   false
+  ],
+  [
+   "nexoro.channel_agents",
+   "nexoro_auth_definer",
+   "DELETE",
    false
   ],
   [
@@ -2709,6 +7555,12 @@
    "nexoro.channels",
    "nexoro_app",
    "SELECT",
+   false
+  ],
+  [
+   "nexoro.connection_agent_grants",
+   "nexoro_admin_definer",
+   "DELETE",
    false
   ],
   [
@@ -2737,6 +7589,12 @@
   ],
   [
    "nexoro.connection_events",
+   "nexoro_app",
+   "SELECT",
+   false
+  ],
+  [
+   "nexoro.connection_refresh_refusals",
    "nexoro_app",
    "SELECT",
    false
@@ -2844,6 +7702,18 @@
    false
   ],
   [
+   "nexoro.phone_numbers",
+   "nexoro_app",
+   "SELECT",
+   false
+  ],
+  [
+   "nexoro.platform_controls",
+   "nexoro_admin_definer",
+   "SELECT",
+   false
+  ],
+  [
    "nexoro.reply_proposals",
    "nexoro_app",
    "SELECT",
@@ -2898,6 +7768,18 @@
    false
   ],
   [
+   "nexoro.tenant_entitlements",
+   "nexoro_app",
+   "SELECT",
+   false
+  ],
+  [
+   "nexoro.token_budgets",
+   "nexoro_admin_definer",
+   "DELETE",
+   false
+  ],
+  [
    "nexoro.token_budgets",
    "nexoro_app",
    "DELETE",
@@ -2932,6 +7814,20 @@
    "nexoro_app",
    "SELECT",
    false
+  ]
+ ],
+ "triggers": [
+  [
+   "nexoro.connection_events",
+   "connection_events_channel_move",
+   "O",
+   "CREATE TRIGGER connection_events_channel_move BEFORE INSERT ON nexoro.connection_events FOR EACH ROW WHEN ((new.event_type = ANY (ARRAY['channel_moved'::text, 'channel_grant_removed'::text]))) EXECUTE FUNCTION nexoro.connection_events_channel_move()"
+  ],
+  [
+   "nexoro.connections",
+   "connections_keep_revoked",
+   "O",
+   "CREATE TRIGGER connections_keep_revoked BEFORE UPDATE ON nexoro.connections FOR EACH ROW WHEN ((old.status = 'revoked'::text)) EXECUTE FUNCTION nexoro.connections_keep_revoked()"
   ]
  ]
 }

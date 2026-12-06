@@ -38,6 +38,7 @@ class NewConnection:
     scopes: list[str]
     expires_at: datetime | None = None
     metadata: dict[str, str] = field(default_factory=dict)
+    account: str | None = None  # fingerprint of the provider account, kept in the ``created`` event
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,17 @@ class NewExecution:
 
 
 class ConnectorRepository(Protocol):
+    def log_event(
+        self,
+        principal: TenantPrincipal,
+        connection_id: UUID,
+        kind: ConnectionEventType,
+        agent_id: UUID | None = None,
+        **detail: Any,
+    ) -> None:
+        """Add one fact to a connection's append-only audit trail: ids and fixed words only."""
+        ...
+
     def insert_connection(
         self, principal: TenantPrincipal, new: NewConnection, sealed: SealedSecret
     ) -> Connection:
@@ -116,9 +128,10 @@ class ConnectorRepository(Protocol):
         ...
 
     def revoke_connection(
-        self, principal: TenantPrincipal, connection_id: UUID
+        self, principal: TenantPrincipal, connection_id: UUID, provider_revocation: str
     ) -> Connection | None:
-        """active -> revoked and the credential deleted, atomically; None if not active."""
+        """active -> revoked and the credential deleted, atomically; None if not active. The
+        ``revoked`` event records ``provider_revocation`` (``confirmed`` or ``unconfirmed``)."""
         ...
 
     def update_connection(
@@ -149,6 +162,22 @@ class ConnectorRepository(Protocol):
     def list_events(
         self, principal: TenantPrincipal, connection_id: UUID, limit: int
     ) -> list[ConnectionEvent]: ...
+
+    def record_refresh_refusal(
+        self, principal: TenantPrincipal, connection_id: UUID, credential_version: int
+    ) -> None:
+        """The provider refused to refresh THIS credential version. Idempotent; an older version
+        never replaces a newer one. Nothing else about the connection changes."""
+        ...
+
+    def refused_connections(self, principal: TenantPrincipal) -> set[UUID]:
+        """Active connections whose CURRENT credential version was refused a refresh."""
+        ...
+
+    def connected_account(self, principal: TenantPrincipal, connection_id: UUID) -> str | None:
+        """The account fingerprint recorded when it was first connected, if any. The trail is
+        append-only, so nobody can rewrite it, and it outlives the credential."""
+        ...
 
     def insert_oauth_state(self, principal: TenantPrincipal, new: NewOAuthState) -> datetime: ...
 
@@ -193,12 +222,23 @@ class InMemoryRepository:
         self._lock = threading.Lock()
         self._connections: dict[tuple[UUID, UUID], Connection] = {}
         self._credentials: dict[tuple[UUID, UUID], SealedSecret] = {}
+        self._refusals: dict[tuple[UUID, UUID], int] = {}  # refused credential version
         self._states: dict[tuple[UUID, str], tuple[OAuthState, bool]] = {}
         self._executions: list[Execution] = []
         self._grants: dict[tuple[UUID, UUID, UUID], Grant] = {}  # (tenant, connection, agent)
         self._events: list[ConnectionEvent] = []
 
     def _log(
+        self,
+        principal: TenantPrincipal,
+        connection_id: UUID,
+        kind: ConnectionEventType,
+        agent_id: UUID | None = None,
+        **detail: Any,
+    ) -> None:
+        self.log_event(principal, connection_id, kind, agent_id, **detail)
+
+    def log_event(
         self,
         principal: TenantPrincipal,
         connection_id: UUID,
@@ -251,6 +291,7 @@ class InMemoryRepository:
                 connector=new.connector_id,
                 scopes=list(new.scopes),
                 expires_at=new.expires_at.isoformat() if new.expires_at else None,
+                account=new.account,
             )
             return connection
 
@@ -314,7 +355,7 @@ class InMemoryRepository:
             return changed
 
     def revoke_connection(
-        self, principal: TenantPrincipal, connection_id: UUID
+        self, principal: TenantPrincipal, connection_id: UUID, provider_revocation: str
     ) -> Connection | None:
         key = (principal.tenant.tenant_id, connection_id)
         now = self._clock()
@@ -330,7 +371,12 @@ class InMemoryRepository:
             )
             self._connections[key] = changed
             self._credentials.pop(key, None)
-            self._log(principal, connection_id, ConnectionEventType.REVOKED)
+            self._log(
+                principal,
+                connection_id,
+                ConnectionEventType.REVOKED,
+                provider_revocation=provider_revocation,
+            )
             return changed
 
     def update_connection(
@@ -413,6 +459,36 @@ class InMemoryRepository:
             e for e in self._events if e.tenant_id == tenant and e.connection_id == connection_id
         ]
         return list(reversed(rows))[:limit]
+
+    def record_refresh_refusal(
+        self, principal: TenantPrincipal, connection_id: UUID, credential_version: int
+    ) -> None:
+        key = (principal.tenant.tenant_id, connection_id)
+        with self._lock:
+            if key in self._connections:
+                self._refusals[key] = max(credential_version, self._refusals.get(key, 0))
+
+    def refused_connections(self, principal: TenantPrincipal) -> set[UUID]:
+        tenant = principal.tenant.tenant_id
+        with self._lock:
+            return {
+                connection_id
+                for (owner, connection_id), version in self._refusals.items()
+                if owner == tenant
+                and (c := self._connections[(owner, connection_id)]).status
+                is ConnectionStatus.ACTIVE
+                and c.credential_version == version
+            }
+
+    def connected_account(self, principal: TenantPrincipal, connection_id: UUID) -> str | None:
+        for e in self._events:
+            if (
+                e.tenant_id == principal.tenant.tenant_id
+                and e.connection_id == connection_id
+                and e.event_type == ConnectionEventType.CREATED
+            ):
+                return e.detail.get("account")
+        return None
 
     def insert_oauth_state(self, principal: TenantPrincipal, new: NewOAuthState) -> datetime:
         tenant = principal.tenant.tenant_id

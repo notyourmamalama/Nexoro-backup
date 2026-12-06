@@ -134,6 +134,7 @@ CHANNEL_PATHS = {
         "/connections/{connection_id}/reconnect",
         "/channels",
         "/gmail/mailboxes",
+        "/channels/adopt",
         "/gmail/connections/{connection_id}/watch",
         "/gmail/connections/{connection_id}/sync",
         "/gmail/connections/{connection_id}/resume",
@@ -159,11 +160,25 @@ CHANNEL_PATHS = {
         "/inbound/events/{event_id}/requeue",
     )
 }
+PHONE_PATHS = {
+    f"/api/v1/client/tenants/{{tenant_id}}/phone{suffix}"
+    for suffix in (
+        "/numbers",
+        "/numbers/{number_id}",
+        "/numbers/{number_id}/verify",
+        "/numbers/{number_id}/move",
+        "/numbers/{number_id}/link",
+        "/numbers/{number_id}/release-request",
+        "/numbers/{number_id}/release",
+        "/calls",
+    )
+}
 # The ONLY unauthenticated route: a provider's webhook, authenticated by its SIGNATURE over the raw
 # body (``app.comms.webhook``) and answering a bare 401 to everything else. A new public route is a
 # decision: it must be listed here by exact path.
 PUBLIC_WEBHOOK = "/api/v1/webhooks/mail/{tenant_id}/{connection_id}"
 PUBLIC_GMAIL_PUSH = "/api/v1/webhooks/gmail/{tenant_id}/{connection_id}"
+PUBLIC_CHANNEL_WEBHOOK = "/api/v1/webhooks/channels/{tenant_id}/{connection_id}"
 ME_PATH = "/api/v1/me"
 ADMIN_PREFIX = "/api/v1/admin"
 CLIENT_PREFIX = "/api/v1/client"
@@ -204,7 +219,7 @@ def coverage_violations(app: FastAPI) -> list[str]:
         elif path == ME_PATH:
             if deps.current_user not in calls:
                 problems.append(f"{path}: route without current_user")
-        elif path in (PUBLIC_WEBHOOK, PUBLIC_GMAIL_PUSH):
+        elif path in (PUBLIC_WEBHOOK, PUBLIC_GMAIL_PUSH, PUBLIC_CHANNEL_WEBHOOK):
             continue  # signature-verified in the service (tested in test_channels_identity)
         else:
             problems.append(f"{path}: route under {API_PREFIX} outside admin, client and /me")
@@ -226,6 +241,22 @@ def test_the_real_app_has_the_expected_routes_and_the_walk_sees_them() -> None:
         ME_PATH,
         CLIENT_PATH,
         "/api/v1/admin/me",
+        "/api/v1/admin/tenants",
+        "/api/v1/admin/tenants/{tenant_id}/status",
+        "/api/v1/admin/execution",
+        "/api/v1/admin/execution/stop",
+        "/api/v1/admin/tenants/{tenant_id}/agents",
+        "/api/v1/admin/tenants/{tenant_id}/agents/{agent_id}/versions",
+        "/api/v1/admin/tenants/{tenant_id}/connections",
+        "/api/v1/admin/tenants/{tenant_id}/channels",
+        "/api/v1/admin/tenants/{tenant_id}/entitlements",
+        "/api/v1/admin/tenants/{tenant_id}/monitoring",
+        "/api/v1/admin/tenants/{tenant_id}/tasks/{task_id}",
+        "/api/v1/admin/tenants/{tenant_id}/channels/{channel_id}/agents/{agent_id}",
+        "/api/v1/admin/tenants/{tenant_id}/connections/{connection_id}/grants/{agent_id}",
+        "/api/v1/admin/tenants/{tenant_id}/agents/{agent_id}/skills",
+        "/api/v1/admin/tenants/{tenant_id}/agents/{agent_id}/skills/{skill_id}",
+        "/api/v1/admin/tenants/{tenant_id}/agents/{agent_id}/stop",
         agents,
         agents + "/{agent_id}",
         *AGENT_VERSION_PATHS,
@@ -238,8 +269,10 @@ def test_the_real_app_has_the_expected_routes_and_the_walk_sees_them() -> None:
         *TASK_PATHS,
         *CONNECTOR_PATHS,
         *CHANNEL_PATHS,
+        *PHONE_PATHS,
         PUBLIC_WEBHOOK,
         PUBLIC_GMAIL_PUSH,
+        PUBLIC_CHANNEL_WEBHOOK,
     }
     # Guard detection really finds the guards, so the green result above is meaningful.
     calls = {r.path: list(dependency_calls(r.dependant)) for r in routes if r.dependant}

@@ -132,6 +132,10 @@ class Environment:
     def __repr__(self) -> str:  # nothing to show: no handle, no key
         return "<Environment>"
 
+    def rebind(self, live: Callable[[], None]) -> None:
+        """The same environment, under the resumed attempt's context. Its identity is unchanged."""
+        self._live = live
+
     def act(self, action: dict[str, Any]) -> dict[str, Any]:
         self._live()  # the sandbox must still be active and inside its deadline
         key = environment_key(self._master, self._handle)

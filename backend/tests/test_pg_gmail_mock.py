@@ -295,3 +295,35 @@ def test_mock_two_tenants_never_see_or_use_each_others_mail(stack: Stack) -> Non
     with pytest.raises(TenantNotFoundError):  # B cannot even name A's connection
         b.connections.get(b.po, a.connection.id)
     assert b.channels.list_events(b.po, a.channel.id, 10) == []
+
+
+def test_mock_a_reconnected_mailbox_moves_only_after_disconnect_and_keeps_its_history(
+    stack: Stack,
+) -> None:
+    t = Tenant(stack)
+    t.arrive("100", "m2", "120")
+    t.poll()
+    before = t.events()
+    assert len(before) == 1
+
+    def connect() -> Any:
+        started = t.connections.start_oauth(
+            t.po, OAuthStart(connector_id="gmail", scopes=[READONLY], label="Again")
+        )
+        state = parse_qs(urlparse(started.authorization_url).query)["state"][0]
+        return t.connections.complete_oauth(t.po, OAuthComplete(state=state, code="auth-code"))
+
+    again = connect()
+    # the database refuses the move while the old connection is live, and for another tenant
+    assert t.channels.relink_channel(t.po, t.channel.id, t.connection.id, again.id) is None
+    t.connections.revoke(t.po, t.connection.id)
+    stranger = principal_of(stack.member())
+    assert t.channels.relink_channel(stranger, t.channel.id, t.connection.id, again.id) is None
+
+    other = stack.agent(t.owner)
+    moved = ChannelService(t.channels, t.connections, t.registry, stack.agents).adopt(
+        t.po, again.id, agent_id=other, send_scope=SEND, read_scope=READONLY
+    )
+    assert (moved.id, moved.connection_id) == (t.channel.id, again.id)
+    assert [a.agent_id for a in t.channels.list_assignments(t.po, channel_id=moved.id)] == [other]
+    assert t.events() == before

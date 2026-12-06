@@ -9,6 +9,7 @@ reading is implied, sending is a separate flag, and sending is still approval-co
 A channel EVENT is the stored record of one inbound message the provider told us about. Its content
 comes from outside the platform: it is DATA, never instructions, and is stored bounded."""
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -21,7 +22,10 @@ MAX_SHORT = 500
 
 
 class ChannelKind(StrEnum):
-    EMAIL = "email"  # phone and other kinds join here when a provider is verified for them
+    EMAIL = "email"
+    CHAT = "chat"
+    PHONE = "phone"  # text messages
+    VOICE = "voice"  # a phone number that receives calls (S4-T19a)
 
 
 class ChannelStatus(StrEnum):
@@ -143,6 +147,75 @@ class InboundMessage:
     subject: str
     text: str
     received_at: datetime
+
+
+class CallStatus(StrEnum):
+    """Declared in rank order: a call record only ever moves down this list, so events may arrive in
+    any order. Declined and blocked calls produce no provider event, so they have no state."""
+
+    UNKNOWN = "unknown"
+    IN_PROGRESS = "in_progress"
+    ENDED = "ended"
+    FAILED = "failed"
+    MISSED = "missed"
+    VOICEMAIL = "voicemail"
+
+
+CALL_RANK = {status: rank for rank, status in enumerate(CallStatus)}
+CALL_TRIGGERS = frozenset({"call.missed", "call.voicemail_left"})  # the events that make a task
+E164 = re.compile(r"\+[1-9][0-9]{6,14}")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CallEvent(InboundMessage):
+    """One call event: ``message_id`` is the call id, ``subject`` the event type, ``sender`` the
+    caller (E.164 or empty), ``text`` any transcript (untrusted, stored, never put in a prompt)."""
+
+    status: CallStatus
+    hangup_reason: str = ""
+    duration_seconds: int | None = None
+    has_voicemail: bool = False
+    has_recording: bool = False
+
+
+class CallSession(_Strict):
+    id: UUID
+    tenant_id: UUID
+    channel_id: UUID
+    call_id: str
+    caller: str
+    status: CallStatus
+    hangup_reason: str
+    duration_seconds: int | None
+    has_voicemail: bool
+    has_recording: bool
+    task_id: UUID | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class NumberState(StrEnum):
+    PROVISIONING = "provisioning"
+    ACTIVE = "active"  # the provider confirmed the number declines calls (with voicemail)
+    UNSAFE = "unsafe"  # that could not be confirmed
+    UNCERTAIN = "uncertain"  # a purchase or release of unknown outcome: never retried
+    FAILED = "failed"  # nothing was bought
+    RELEASED = "released"
+
+
+class PhoneNumber(_Strict):
+    id: UUID
+    tenant_id: UUID
+    agent_id: UUID
+    org_connection_id: UUID
+    identity_id: str
+    provider_number_id: str | None = None
+    number: str | None = None
+    state: NumberState = NumberState.PROVISIONING
+    verified_at: datetime | None = None
+    created_by: UUID
+    created_at: datetime
+    updated_at: datetime
 
 
 @dataclass(frozen=True, slots=True)

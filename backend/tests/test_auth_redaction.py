@@ -265,3 +265,26 @@ def test_uninstall_restores_the_original_factory() -> None:
 
 def test_default_loggers_include_the_root_and_uvicorn() -> None:
     assert {"", "uvicorn", "uvicorn.access", "uvicorn.error"} <= set(redaction._DEFAULT_LOGGERS)
+
+
+def test_oauth_callback_values_never_reach_a_captured_access_log() -> None:
+    out = io.StringIO()
+    handler = logging.StreamHandler(out)
+    logger = logging.getLogger("uvicorn.access")
+    logger.addHandler(handler)
+    level, logger.level = logger.level, logging.INFO
+    install_redaction()
+    try:
+        path = "/oauth/callback?state=ST-1.x&code=4%2F0A-secret&scope=gmail.readonly"
+        logger.info('%s - "%s %s HTTP/%s" %d', "127.0.0.1:1", "GET", path, "1.1", 200)
+    finally:
+        uninstall_redaction()
+        logger.removeHandler(handler)
+        logger.level = level
+    line = out.getvalue()
+    assert "ST-1" not in line and "0A-secret" not in line
+    assert '"GET /oauth/callback?state=[REDACTED]&code=[REDACTED]&scope=gmail.readonly' in line
+    assert line.rstrip().endswith("200")  # still a usable request line
+    assert redact_text("error_code=provider_error status=400") == (
+        "error_code=provider_error status=400"
+    )

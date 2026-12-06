@@ -30,7 +30,7 @@ from app.connectors.models import (
     OAuthComplete,
     OAuthStart,
 )
-from app.connectors.provider import ToolRegistry
+from app.connectors.provider import ProviderError, ToolRegistry
 from app.connectors.repository import InMemoryRepository
 from app.connectors.service import ConnectionService
 from app.core.security.contracts import (
@@ -40,7 +40,7 @@ from app.core.security.contracts import (
     TenantRole,
     TenantScope,
 )
-from app.core.security.infrastructure import InfrastructureUnavailableError
+from app.core.security.infrastructure import InfrastructureReason, InfrastructureUnavailableError
 from app.skills.errors import ConflictError, InvalidReferenceError, UpstreamError
 from app.skills.models import SkillCreate
 from app.skills.repository import InMemoryRepository as InMemorySkillRepository
@@ -123,6 +123,7 @@ class Env:
         self.w.memberships.add(MEMBER_A, TENANT_B, TenantRole.MEMBER)
         self.w.memberships.add(VIEWER_A, TENANT_B, TenantRole.OWNER)
         self.google.responses[gmail.REVOKE_URL] = Response(200)
+        self.account("owner@example.com")
 
     # ------------------------------------------------------------------ setup helpers
 
@@ -133,6 +134,12 @@ class Env:
         url = f"/api/v1/client/tenants/{tenant}{path}"
         response: Response = self.w.client.request(method, url, headers=headers, json=body)
         return response
+
+    def account(self, address: str) -> None:
+        """Who the fake Google says every token belongs to."""
+        self.google.responses[f"{gmail.API}/profile"] = Response(
+            200, json={"emailAddress": address}
+        )
 
     def tokens(
         self, scopes: list[str], access: str = ACCESS, refresh: str | None = REFRESH
@@ -224,7 +231,12 @@ class Env:
         )
 
     def gmail_calls(self) -> list[httpx.Request]:
-        return [r for r in self.google.requests if str(r.url).startswith(gmail.API)]
+        """Calls made to use the mailbox: the account lookup at sign-in is not one."""
+        return [
+            r
+            for r in self.google.requests
+            if str(r.url).startswith(gmail.API) and not r.url.path.endswith("/profile")
+        ]
 
 
 @pytest.fixture
@@ -903,3 +915,99 @@ def test_a_skill_naming_a_tool_executes_nothing_by_itself(env: Env) -> None:
     env.skill(agent, ["gmail.create_draft"])
     env.connect()
     assert env.gmail_calls() == [] and env.repo._executions == []  # declaring is not invoking
+
+
+# ---------------------------------------------------------------------------- refused refreshes
+
+
+def _refusing(env: Env, status: int = 400) -> None:
+    env.google.responses[gmail.TOKEN_URL] = Response(status, json={"error": "invalid_grant"})
+
+
+def _listed(env: Env, tenant: UUID = TENANT_A, user: str = "owner_a") -> dict[str, Any]:
+    return {
+        c["id"]: c["needs_reauthorisation"]
+        for c in env.send("GET", tenant, "/connections", user).json()
+    }
+
+
+@pytest.mark.parametrize("path", ["access_token", "rotate"])
+def test_a_refused_refresh_marks_the_connection_and_changes_nothing_else(
+    env: Env, path: str
+) -> None:
+    connection = env.connect()
+    other = env.connect()
+    credential = env.repo._credentials[(TENANT_A, connection.id)]
+    events = env.service.events(OWNER, connection.id)
+    env.clock.advance(seconds=3600)
+    _refusing(env)
+    for _ in range(2):  # repeating it changes nothing further
+        with pytest.raises((ProviderError, UpstreamError)):
+            if path == "rotate":
+                env.service.rotate(OWNER, connection.id)
+            else:
+                env.service.access_token(OWNER, connection)
+    assert env.service.refused_connections(OWNER) == {connection.id}
+    assert env.service.refused_connections(OWNER_B) == set()
+    assert _listed(env) == {str(connection.id): True, str(other.id): False}
+    assert env.service.get(OWNER, connection.id) == connection
+    assert env.repo._credentials[(TENANT_A, connection.id)] == credential
+    assert env.service.events(OWNER, connection.id) == events
+
+
+@pytest.mark.parametrize("status", [429, 500])
+def test_an_outage_or_rate_limit_is_not_a_refusal(env: Env, status: int) -> None:
+    connection = env.connect()
+    _refusing(env, status)
+    with pytest.raises(UpstreamError):
+        env.service.rotate(OWNER, connection.id)
+    assert env.service.refused_connections(OWNER) == set()
+
+
+def test_a_new_credential_supersedes_the_refusal_and_a_late_old_one_cannot_mark_it(
+    env: Env,
+) -> None:
+    connection = env.connect()
+    _refusing(env)
+    with pytest.raises(UpstreamError):
+        env.service.rotate(OWNER, connection.id)
+    env.tokens([READONLY, COMPOSE], access="ya29.NEW")
+    env.service.rotate(OWNER, connection.id)  # version 2
+    assert env.service.refused_connections(OWNER) == set()
+    env.repo.record_refresh_refusal(OWNER, connection.id, 1)  # a slow refusal of the old one
+    assert env.service.refused_connections(OWNER) == set()
+    env.repo.record_refresh_refusal(OWNER, connection.id, 2)
+    env.repo.record_refresh_refusal(OWNER, connection.id, 1)  # never replaces the newer
+    assert env.service.refused_connections(OWNER) == {connection.id}
+
+
+def test_a_refresh_that_loses_to_a_reconnect_marks_nothing(env: Env) -> None:
+    """The credential is replaced while the provider is still refusing the old one."""
+    connection = env.connect()
+    refresh = env.provider.refresh
+
+    def replaced_meanwhile(token: str) -> Any:
+        env.repo.replace_credential(
+            OWNER, connection.id, env.repo._credentials[(TENANT_A, connection.id)], 1
+        )
+        _refusing(env)
+        return refresh(token)
+
+    env.provider.refresh = replaced_meanwhile  # type: ignore[method-assign]
+    with pytest.raises(UpstreamError):
+        env.service.rotate(OWNER, connection.id)
+    assert env.service.refused_connections(OWNER) == set()
+
+
+def test_an_unreadable_record_is_unknown_and_never_hides_the_refusal_error(env: Env) -> None:
+    connection = env.connect()
+
+    def down(*_: Any) -> Any:
+        raise InfrastructureUnavailableError(InfrastructureReason.DATABASE)
+
+    env.repo.record_refresh_refusal = down  # type: ignore[method-assign]
+    env.repo.refused_connections = down  # type: ignore[method-assign]
+    _refusing(env)
+    with pytest.raises(UpstreamError):
+        env.service.rotate(OWNER, connection.id)
+    assert _listed(env) == {str(connection.id): None}

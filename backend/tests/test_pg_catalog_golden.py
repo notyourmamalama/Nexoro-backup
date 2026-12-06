@@ -24,6 +24,7 @@ from typing import Any
 
 import pytest
 
+from app.db.catalog_check import build_snapshot
 from tests.pg_support import Cluster, rows
 from tests.test_pg_integration import pg_cluster  # noqa: F401 - the shared fixture
 
@@ -41,57 +42,23 @@ NOBODY = {"PUBLIC", "anon", "authenticated", "service_role"}
 TENANT_PREDICATE = "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))"
 # Identity tables: read by nexoro_auth_definer through verified-claims policies, never by nexoro_app.
 IDENTITY = {"nexoro.users", "nexoro.memberships", "nexoro.tenants"}
+RELINK_POLICIES = {
+    (f"nexoro.{table}", f"rl1_{table}_{command.lower()}"): command
+    for table, commands in {
+        "tenants": ("UPDATE",),
+        "users": ("UPDATE",),
+        "memberships": ("UPDATE",),
+        "channels": ("SELECT", "UPDATE"),
+        "connections": ("SELECT", "UPDATE"),
+        "channel_agents": ("SELECT", "DELETE"),
+        "connection_events": ("SELECT", "INSERT"),
+    }.items()
+    for command in commands
+}
 
 
 def snapshot(c: Cluster) -> dict[str, Any]:
-    grantee = "CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END"
-    relations = rows(
-        c,
-        "SELECT n.nspname || '.' || c.relname, c.relkind::text, pg_get_userbyid(c.relowner), "
-        "c.relrowsecurity, c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
-        "WHERE n.nspname LIKE 'nexoro%%' AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f') ORDER BY 1",
-    )
-    table_grants = rows(
-        c,
-        f"SELECT n.nspname || '.' || c.relname, {grantee}, a.privilege_type, a.is_grantable "
-        "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace CROSS JOIN LATERAL aclexplode(c.relacl) a "
-        "WHERE n.nspname LIKE 'nexoro%%' AND a.grantee <> c.relowner ORDER BY 1, 2, 3",
-    )
-    column_grants = rows(
-        c,
-        f"SELECT n.nspname || '.' || c.relname, {grantee}, a.privilege_type, a.is_grantable, "
-        "array_agg(att.attname ORDER BY att.attname) FROM pg_attribute att JOIN pg_class c ON c.oid = att.attrelid "
-        "JOIN pg_namespace n ON n.oid = c.relnamespace CROSS JOIN LATERAL aclexplode(att.attacl) a "
-        "WHERE n.nspname LIKE 'nexoro%%' AND att.attnum > 0 AND NOT att.attisdropped AND a.grantee <> c.relowner "
-        "GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3",
-    )
-    policies = rows(
-        c,
-        "SELECT schemaname || '.' || tablename, policyname, permissive, roles::text, cmd, qual, with_check "
-        "FROM pg_policies WHERE schemaname LIKE 'nexoro%%' ORDER BY 1, 2",
-    )
-    functions = rows(
-        c,
-        "SELECT n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')', "
-        "pg_get_userbyid(p.proowner), p.prosecdef, coalesce(p.proconfig::text, ''), "
-        f"coalesce((SELECT string_agg({grantee}, ',' ORDER BY {grantee}) FROM aclexplode(p.proacl) a "
-        "WHERE a.grantee <> p.proowner), '') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
-        "WHERE n.nspname LIKE 'nexoro%%' ORDER BY 1",
-    )
-    schemas = rows(
-        c,
-        f"SELECT n.nspname, pg_get_userbyid(n.nspowner), {grantee}, a.privilege_type "
-        "FROM pg_namespace n CROSS JOIN LATERAL aclexplode(n.nspacl) a "
-        "WHERE n.nspname LIKE 'nexoro%%' AND a.grantee <> n.nspowner ORDER BY 1, 3, 4",
-    )
-    return {
-        "relations": [list(r) for r in relations],
-        "table_grants": [list(r) for r in table_grants],
-        "column_grants": [[*r[:4], list(r[4])] for r in column_grants],
-        "policies": [list(r) for r in policies],
-        "functions": [list(r) for r in functions],
-        "schema_grants": [list(r) for r in schemas],
-    }
+    return build_snapshot(lambda sql: rows(c, sql))
 
 
 def test_invariants_that_a_regenerated_golden_file_cannot_change(pg_cluster: Cluster) -> None:
@@ -136,13 +103,52 @@ def test_invariants_that_a_regenerated_golden_file_cannot_change(pg_cluster: Clu
         assert row[2] not in ("TRUNCATE", "REFERENCES", "TRIGGER") or row[1] in OWNERS, row
         assert row[3] is False, row
     # 6. policies: tenant tables carry the signed predicate and name nexoro_app only; identity tables
-    #    are read by nexoro_auth_definer only; the owner has policies on platform reservation rows only
+    #    are read by nexoro_auth_definer only; the owner has policies on platform reservation rows only;
+    #    and the mailbox move function (rl1) has exactly the policies listed in RELINK_POLICIES
+    relink = {(p[0], p[1]): (p[4], p[6]) for p in snap["policies"] if p[1].startswith("rl1_")}
+    assert {k: v[0] for k, v in relink.items()} == RELINK_POLICIES
+    for (table, name), (cmd, check) in relink.items():
+        if table in IDENTITY or (table == "nexoro.connections" and cmd == "UPDATE"):
+            assert check == "false", (table, name)  # these rows can be locked, never changed
     for table, name, permissive, roles, cmd, qual, check in snap["policies"]:
-        assert permissive == "PERMISSIVE", (table, name)
-        if table in IDENTITY:
+        assert permissive == ("RESTRICTIVE" if name.startswith("rw1_") else "PERMISSIVE"), (
+            table,
+            name,
+        )
+        if name.startswith("rl1_"):  # claim-scoped, and for the function's owner only
+            assert roles == "{nexoro_auth_definer}", (table, name)
+            assert all(
+                "verified_tenant_claims()" in x for x in (qual, check) if x not in (None, "false")
+            )
+        elif name.startswith(
+            (
+                "ad1_",
+                "ad2_",
+                "ad3_",
+                "ad4_",
+                "ad5_",
+                "ad6_",
+                "ad7_",
+                "ad8_",
+                "ad9_",
+                "ad10_",
+                "ad11_",
+                "ad12_",
+            )
+        ):  # the staff creation function (ad1): its own role, and never the app role
+            assert roles == "{nexoro_admin_definer}", (table, name)
+        elif table in IDENTITY:
             assert roles == "{nexoro_auth_definer}" and cmd == "SELECT", (table, name)
         elif roles == "{nexoro_owner}":
             assert table == "nexoro.token_reservations" and name.startswith("bg2_platform_"), (
+                table,
+                name,
+            )
+        elif name.startswith(
+            "rw1_"
+        ):  # the role rule: restrictive, narrows the tenant policies, app role only
+            assert roles == "{nexoro_app}" and cmd in ("INSERT", "UPDATE", "DELETE"), (table, name)
+            assert all("current_tenant_role()" in x for x in (qual, check) if x is not None), (
                 table,
                 name,
             )

@@ -47,7 +47,7 @@ Service = Annotated[AgentService, Depends(get_agent_service)]
 
 
 def _out(agent: Agent) -> AgentOut:
-    return AgentOut.model_validate(agent.model_dump(exclude={"tenant_id"}))
+    return AgentOut.model_validate(agent.model_dump(exclude={"tenant_id", "staff_stopped"}))
 
 
 @router.post("", response_model=AgentOut, status_code=status.HTTP_201_CREATED)

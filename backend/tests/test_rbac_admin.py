@@ -11,6 +11,8 @@ from tests.rbac_support import (
     forged_claims_token,
 )
 
+TENANTS = "/api/v1/admin/tenants"
+EXECUTION = "/api/v1/admin/execution"
 NON_ADMINS = ["owner_a", "member_a", "viewer_a", "outsider"]
 
 
@@ -23,7 +25,11 @@ def admin_paths(world: World) -> list[str]:
     paths = [
         route.path
         for route in effective_routes(world.app)
-        if route.is_http and route.path.startswith("/api/v1/admin")
+        if route.is_http
+        and route.path.startswith("/api/v1/admin")
+        and not route.path.startswith(
+            (TENANTS, EXECUTION)
+        )  # POST only: tests/test_admin_tenants_api.py
     ]
     assert paths, "no admin routes were found, so this test would prove nothing"
     return paths

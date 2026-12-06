@@ -53,7 +53,7 @@ class SandboxContext:
     __slots__ = (
         "execution_id", "tenant_id", "task_id", "agent_id", "agent_version", "worker", "attempt",
         "tools", "limits", "deadline", "calls", "denied", "output_bytes", "steps", "active", "_clock",
-        "environment", "egress", "egress_source",
+        "environment", "egress", "egress_source", "screen", "session_id",
     )  # fmt: skip
 
     def __init__(
@@ -77,7 +77,9 @@ class SandboxContext:
         self.egress = egress  # fixed when the sandbox opened; never taken from a call
         self.egress_source = egress_source  # the one connection the policy came from
         self.environment = environment  # an ``Environment`` when the backend can be acted upon
+        self.screen: tuple[int, int, str] | None = None  # width, height, hash last observed
         self.execution_id = execution_id
+        self.session_id = execution_id  # the environment's identity: kept across an approval pause
         self.tenant_id = tenant_id
         self.task_id = task_id
         self.agent_id = agent_id

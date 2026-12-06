@@ -150,10 +150,10 @@ def test_the_budget_tables_have_forced_rls_exact_grants_policies_and_indexes(
             "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid = %s::regclass",
             [f"nexoro.{table}"],
         ) == [(True, True)], table
-        # bg2_0001: the owner-run platform functions have their own policies, on platform rows only
+        # bg2_0001: the owner-run platform functions have their own policies, on platform rows only (the staff functions' `adN_` policies are pinned by the catalog golden)
         assert rows(
             c,
-            "SELECT policyname, qual, with_check FROM pg_policies WHERE schemaname = 'nexoro' AND tablename = %s AND NOT ('nexoro_app' = ANY(roles)) ORDER BY policyname",
+            "SELECT policyname, qual, with_check FROM pg_policies WHERE schemaname = 'nexoro' AND tablename = %s AND NOT ('nexoro_app' = ANY(roles)) AND policyname !~ '^ad[0-9]+_' ORDER BY policyname",
             [table],
         ) == (
             [

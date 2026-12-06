@@ -138,6 +138,9 @@ class Connection(_Strict):
 class ConnectionOut(_Strict):
     """Status and ownership only. There is no credential field to fill in by mistake."""
 
+    #: the provider refused to renew the current sign-in; None where it was not checked
+    needs_reauthorisation: bool | None = None
+
     id: UUID
     connector_id: str
     label: str
@@ -190,6 +193,11 @@ class ConnectionUpdate(_Strict):
 
 
 class ConnectionEventType(StrEnum):
+    NUMBER_PROVISIONED = "number_provisioned"  # the owner's phone operations (S4-T19a)
+    INCOMING_ACTION_SET = "incoming_action_set"
+    NUMBER_MOVED = "number_moved"
+    RELEASE_REQUESTED = "release_requested"
+    NUMBER_RELEASED = "number_released"
     CREATED = "created"
     UPDATED = "updated"
     SCOPES_CHANGED = "scopes_changed"
@@ -199,6 +207,8 @@ class ConnectionEventType(StrEnum):
     REVOKED = "revoked"
     EXPIRED = "expired"
     RECONNECTED = "reconnected"
+    CHANNEL_MOVED = "channel_moved"  # written by the database itself (rl1_0001)
+    CHANNEL_GRANT_REMOVED = "channel_grant_removed"
 
 
 class ConnectionEvent(_Strict):
@@ -219,6 +229,8 @@ class OAuthStart(_Strict):
     connector_id: ConnectorId
     scopes: Annotated[list[str], Field(min_length=1, max_length=MAX_SCOPES)]
     label: Label
+    #: reauthorise this EXPIRED connection instead of adding one (its own scopes are asked for)
+    connection_id: UUID | None = None
 
 
 class OAuthStartOut(_Strict):

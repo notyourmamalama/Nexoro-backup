@@ -322,6 +322,10 @@ parameterized queries, no dynamic SQL from input, and least-privilege grants.
 | AGT-C7 | Pause and terminate are cooperative and checked before every tool call | Designed (approved) |
 | AGT-C8 | Risk classification of every tool (`read` / `write` / `sensitive`), with sensitive tools requiring approval | Designed (approved); tool list not yet defined |
 
+**Decided exception (2026-12-05).** A workspace owner may edit an agent's email or chat reply and approve that edited
+version. The requester stays the platform identity; the editor and the approver are recorded separately. Computer
+actions cannot be approved by anyone until a screen review exists.
+
 **Tests**
 | ID | Test | Phase |
 |---|---|---|

@@ -17,7 +17,7 @@ from sqlalchemy.exc import OperationalError
 from app.core.env_files import env_file_path
 from app.db import smoke_principal as smoke
 from app.db.bootstrap import BootstrapError
-from app.db.errors import DatabaseConfigError
+from app.db.errors import DatabaseConfigError, StagingIsolationError
 from app.db.principal_context import (
     SETTING_NAME,
     KeyStatus,
@@ -171,7 +171,7 @@ def test_nothing_secret_is_printed(
     _env(backend_dir, **{KEY_ID_VARIABLE: "k-1", KEY_VARIABLE: SECRET_B64})
     monkeypatch.setattr(smoke, "BACKEND_DIR", backend_dir)
     results = _run(backend_dir, FakeEngine(FakeDatabase()))
-    monkeypatch.setattr(smoke, "run", lambda: results)
+    monkeypatch.setattr(smoke, "run", lambda **_: results)
     assert smoke.main(["--env", "test"]) == 0
     out = capsys.readouterr().out
     assert SECRET_B64 not in out and SECRET.hex() not in out and SETTING_NAME not in out
@@ -203,3 +203,25 @@ def test_a_connection_failure_is_reported_without_driver_text(backend_dir: Path)
     with pytest.raises(BootstrapError, match="28P01") as caught:
         _run(backend_dir, Broken(FakeDatabase()))
     assert "password" not in str(caught.value).lower().replace("28p01", "")
+
+
+def test_staging_uses_the_staging_guard_and_never_the_test_one(
+    backend_dir: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def staging_guard(_: Path) -> Any:
+        raise StagingIsolationError("Refusing: staging guard reached")
+
+    def test_guard(_: Path) -> Any:
+        raise AssertionError("the TEST guard was used for staging")
+
+    monkeypatch.setattr(smoke, "require_staging_database", staging_guard)
+    monkeypatch.setattr(smoke, "require_test_database", test_guard)
+    with pytest.raises(StagingIsolationError):
+        smoke.run(env="staging", backend_dir=backend_dir)
+    assert smoke.main(["--env", "staging"]) == 2
+    assert capsys.readouterr().out.startswith("ERROR: Refusing: staging guard")
+
+
+def test_dev_is_refused_before_any_guard_or_engine(backend_dir: Path) -> None:
+    with pytest.raises(DatabaseConfigError, match="test or staging only"):
+        smoke.run(env="dev", backend_dir=backend_dir)

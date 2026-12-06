@@ -69,10 +69,16 @@ def verify(
 WEBHOOK_PATH = "/api/v1/webhooks/mail/{tenant}/{connection}"
 
 
-def delivery_url(base: str, tenant_id: object, connection_id: object) -> str:
+CHANNEL_WEBHOOK_PATH = "/api/v1/webhooks/channels/{tenant}/{connection}"  # chat and phone
+
+
+def delivery_url(
+    base: str, tenant_id: object, connection_id: object, provider: object = None
+) -> str:
     """The URL a provider is told to deliver to: the deployment's own https origin plus the tenant
     and connection ids. The ids only ROUTE the request; they are never trusted (the signature is
     checked against the secret sealed in THAT connection, and the service identity is per tenant)."""
     if not base.startswith("https://"):
         raise ValueError("a delivery URL must be https")
-    return base.rstrip("/") + WEBHOOK_PATH.format(tenant=tenant_id, connection=connection_id)
+    path = CHANNEL_WEBHOOK_PATH if hasattr(provider, "channel_kind") else WEBHOOK_PATH
+    return base.rstrip("/") + path.format(tenant=tenant_id, connection=connection_id)

@@ -19,7 +19,7 @@ from sqlalchemy.engine import Connection, Engine
 from app.core.security.contracts import TenantPrincipal
 from app.core.security.infrastructure import InfrastructureReason, InfrastructureUnavailableError
 from app.db.principal_context import SETTING_NAME
-from app.db.tenant_context import TenantContextSigner
+from app.db.tenant_context import MailboxMove, TenantContextSigner
 
 logger = logging.getLogger("nexoro.db")
 
@@ -39,11 +39,12 @@ def run_in_tenant_transaction[T](
     principal: TenantPrincipal,
     work: Callable[[Connection], T],
     known: Mapping[str, Callable[[], Exception]] | None = None,
+    move: MailboxMove | None = None,
 ) -> T:
     try:
         with engine.begin() as connection:
             txid = connection.exec_driver_sql(_TXID).scalar_one()
-            token = signer.sign(principal.user_id, principal.tenant.tenant_id, int(txid))
+            token = signer.sign(principal.user_id, principal.tenant.tenant_id, int(txid), move)
             connection.exec_driver_sql(_SET_CONTEXT, (token,))
             return work(connection)
     except (psycopg.Error, sqlalchemy.exc.SQLAlchemyError) as error:

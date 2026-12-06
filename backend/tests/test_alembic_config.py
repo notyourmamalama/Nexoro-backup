@@ -9,6 +9,7 @@ patched to fail loudly if reached.
 
 import configparser
 import io
+import logging
 import os
 import subprocess
 import sys
@@ -21,8 +22,9 @@ from alembic.script import ScriptDirectory
 
 from alembic import command
 from app.core.env_files import BACKEND_DIR
+from tests.conftest import logging_restored
 
-pytestmark = pytest.mark.registry
+pytestmark = [pytest.mark.registry, pytest.mark.usefixtures("restore_logging")]
 
 INI = BACKEND_DIR / "alembic.ini"
 
@@ -49,8 +51,25 @@ def test_only_the_reviewed_revisions_exist() -> None:
     """Stage 1.1 had no revisions. DS-1 adds exactly one, reviewed in ``test_principal_sql.py``;
     online migrations stay disabled, so it can only be rendered (``--sql``), never applied."""
     script = ScriptDirectory.from_config(_config())
-    assert script.get_heads() == ["dl2_0001"]
+    assert script.get_heads() == ["rw1_0001"]
     assert [r.revision for r in script.walk_revisions()] == [
+        "rw1_0001",
+        "ad12_0001",
+        "ad11_0001",
+        "ad10_0001",
+        "ad9_0001",
+        "ad8_0001",
+        "ad7_0001",
+        "ad6_0001",
+        "ad5_0001",
+        "ad4_0001",
+        "ad3_0001",
+        "ad2_0001",
+        "ad1_0001",
+        "rl1_0001",
+        "rr1_0001",
+        "ph1_0001",
+        "ck1_0001",
         "dl2_0001",
         "dl1_0001",
         "fl1_0001",
@@ -84,6 +103,18 @@ def test_only_the_reviewed_revisions_exist() -> None:
     versions = BACKEND_DIR / "alembic" / "versions"
     assert sorted(p.name for p in versions.iterdir()) == [
         ".gitkeep",
+        "ad10_0001_permissions.py",
+        "ad11_0001_entitlements.py",
+        "ad12_0001_monitoring.py",
+        "ad1_0001_admin_tenant.py",
+        "ad2_0001_admin_status.py",
+        "ad3_0001_agent_stop.py",
+        "ad4_0001_global_stop.py",
+        "ad5_0001_lead_agent.py",
+        "ad6_0001_specialist.py",
+        "ad7_0001_configure.py",
+        "ad8_0001_skills.py",
+        "ad9_0001_integrations.py",
         "ag1_0001_agents.py",
         "ai1_0001_agent_identity_channels.py",
         "ap1_0001_approvals.py",
@@ -91,6 +122,7 @@ def test_only_the_reviewed_revisions_exist() -> None:
         "av2_0001_agent_version_backfill.py",
         "bg1_0001_token_budgets.py",
         "bg2_0001_platform_counters.py",
+        "ck1_0001_channel_kinds.py",
         "cm1_0001_connection_lifecycle.py",
         "cn1_0001_connectors.py",
         "cn2_0001_connection_grants.py",
@@ -104,7 +136,11 @@ def test_only_the_reviewed_revisions_exist() -> None:
         "ib1_0001_inbound_event_processing.py",
         "kn1_0001_knowledge.py",
         "mem1_0001_memory.py",
+        "ph1_0001_phone_inbound.py",
+        "rl1_0001_channel_relink.py",
         "rp1_0001_reply_proposals.py",
+        "rr1_0001_refresh_refusals.py",
+        "rw1_0001_role_writes.py",
         "sb1_0001_sandbox_executions.py",
         "sk1_0001_skills.py",
         "st1_0001_task_handovers.py",
@@ -201,3 +237,21 @@ def test_version_table_lives_in_the_migration_schema() -> None:
     assert source.count("version_table_schema=VERSION_TABLE_SCHEMA") == 2  # offline and online
     assert SCHEMA_MIGRATIONS == "nexoro_migrations"
     assert "ONLINE_MIGRATIONS_ENABLED = False" in source  # still disabled
+
+
+def test_logging_is_restored_after_an_in_process_alembic_command(
+    request: pytest.FixtureRequest,
+) -> None:
+    assert "restore_logging" in request.fixturenames  # every test in this module is covered
+    canary = logging.getLogger("nexoro.test.logging-canary")
+    root = logging.getLogger()
+
+    def state() -> tuple[object, ...]:  # pytest's capture handlers are pytest's business
+        ours = [h for h in root.handlers if not type(h).__module__.startswith("_pytest")]
+        return canary.disabled, root.level, ours
+
+    before = state()
+    with logging_restored():
+        command.upgrade(_config(io.StringIO()), "head", sql=True)
+        assert canary.disabled  # the damage is real, so this check cannot pass by doing nothing
+    assert state() == before

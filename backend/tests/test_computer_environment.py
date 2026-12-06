@@ -38,7 +38,7 @@ class Rig:
         registry = ToolRegistry([e.provider, ComputerProvider()])
         self.service = ConnectionService(e.repo, registry, e.cipher, e.clock.now, agents=e.agents)
         active = ActiveSandboxes()
-        executor = ToolExecutor(
+        self.executor = executor = ToolExecutor(
             e.repo, registry, self.service, e.agents, e.skills, e.task_repo, sandboxes=active
         )
         store = InMemorySandbox(e.clock.now, claim_check=claim_holds(e.task_repo, e.clock.now))
@@ -117,17 +117,17 @@ def test_a_logical_tool_still_runs_on_the_in_process_boundary() -> None:
 # ---------------------------------------------------------------------------- a real task end to end
 
 
-def test_a_task_drives_the_scripted_environment_through_the_real_controls() -> None:
+def test_a_scripted_task_observes_but_cannot_click_without_approval() -> None:
     rig = desktop()
-    task = rig.task([rig.step(SHOT), rig.step(CLICK, x=10, y=20), rig.step(TYPE, text="hello")])
+    task = rig.task([rig.step(SHOT), rig.step(CLICK, x=10, y=20)])
     report = rig.run()
-    assert (report.outcome, report.steps_run) == ("completed", 3)
+    assert (report.outcome, report.steps_run) == ("awaiting_approval", 1)
     outputs = [s.output["result"] for s in rig.tasks.steps(OWNER, task.id) if s.output]
-    assert outputs == [{"frame": 1}, {"clicked": [10, 20]}, {"typed": 5}]
-    assert [a["tool"] for a in rig.backend.executed] == [SHOT, CLICK, TYPE]
+    assert (outputs[0]["frame"], outputs[0]["width"], "image" in outputs[0]) == (1, 640, False)
+    assert len(outputs) == 1 and {a["tool"] for a in rig.backend.executed} == {SHOT}
     [row] = rig.sandbox.list_executions(OWNER, task.id)
-    assert (row.backend, row.isolation, row.cleanup) == ("scripted_fake", "microvm", "done")
-    assert row.tool_calls == 3 and rig.backend.live() == 0  # the environment was destroyed
+    assert (row.backend, row.isolation, row.cleanup) == ("scripted_fake", "microvm", "pending")
+    assert row.status.value == "running" and rig.backend.live() == 1  # kept for the approver
     text = repr([s.output for s in rig.tasks.steps(OWNER, task.id)])
     assert "jti" not in text and "exp" not in text  # no credential reached a stored result
 
@@ -195,7 +195,7 @@ def test_the_environment_refuses_a_credential_for_another_identity_action_or_use
     def mint(**o: Any) -> str:
         return issue(key, now=time.time(), action=o.pop("action", action), **{**good, **o})
 
-    assert backend.execute(handle, mint(), action) == {"frame": 1}
+    assert backend.execute(handle, mint(), action)["frame"] == 1
     replay = mint()
     backend.execute(handle, replay, action)
     for token, why in [

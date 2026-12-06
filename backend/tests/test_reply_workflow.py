@@ -564,3 +564,23 @@ def test_http_the_review_view_shows_the_exact_message_what_it_answers_and_a_plai
         and shown["thread_changed"] is False
         and shown["expires_at"]
     )
+
+
+def test_the_general_approval_route_cannot_approve_an_email_past_its_review_checks(m: Mail) -> None:
+    from tests.test_channels_identity import Http
+
+    f = Flow(m)
+    http = Http(m)
+    http.w.app.state.reply_repository = m.reply_repo
+    p = proposed(f)
+    path = f"/approvals/{p.approval_id}"
+    body = {"payload_digest": p.payload_digest}
+    assert http.send("POST", path + "/approve", "member_a", body).status_code == 403
+    assert http.send("POST", path + "/approve", "owner_a", body).status_code == 409
+    assert m.tasks.get_approval(OWNER, p.approval_id).status.value == "pending"
+    f.run_all()
+    assert f.sends() == []
+    approved = http.send("POST", f"/replies/{p.id}/approve", "owner_a", body)
+    assert approved.status_code == 200  # the email's own review still decides it
+    f.run_all()
+    assert len(f.sends()) == 1

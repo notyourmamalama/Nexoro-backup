@@ -1,4 +1,4 @@
-# ruff: noqa: E501, F401, F811
+# ruff: noqa: E501, F401, F811, S608
 """The connection lifecycle on a REAL PostgreSQL 17 (skipped unless NEXORO_IT_PG_BIN is set): the
 migration and its privileges, expiry by database time, revocation and reconnection under concurrency,
 the same-transaction audit trail, tenant isolation and that no secret reaches any column."""
@@ -12,9 +12,10 @@ import psycopg
 import pytest
 
 from app.connectors.agentmail import AgentMailProvider
-from app.connectors.crypto import CredentialCipher, CredentialError, CredentialKey
-from app.connectors.models import ConnectionEventType, ConnectionStatus, ConnectionUpdate
+from app.connectors.crypto import CredentialCipher, CredentialError, CredentialKey, SealedSecret
+from app.connectors.models import AuthType, ConnectionEventType, ConnectionStatus, ConnectionUpdate
 from app.connectors.provider import ToolRegistry
+from app.connectors.repository import NewConnection
 from app.connectors.service import ConnectionService
 from app.core.security.contracts import PermissionDeniedError, TenantNotFoundError
 from app.db.migrate import BASE, HEAD, rollback_statements
@@ -311,3 +312,162 @@ def test_no_secret_is_stored_in_any_plain_column_or_event(stack: Stack) -> None:
         and NEW_KEY.encode() not in bytes(sealed[0][0])
         and KEY.encode() not in bytes(sealed[0][0])
     )
+
+
+def test_the_account_recorded_at_connect_is_read_back_per_tenant(stack: Stack) -> None:
+    owner, outsider = stack.member(), stack.member()
+    p, other = principal_of(owner), principal_of(outsider)
+    made = stack.connectors.insert_connection(
+        p,
+        NewConnection(uuid4(), "gmail", "Inbox", AuthType.OAUTH2, ["s"], account="f" * 64),
+        SealedSecret("k-1", bytes(12), bytes(32)),
+    )
+    stack.connectors.expire_connection(p, made.id, force=True)  # the credential goes; this stays
+    assert stack.connectors.connected_account(p, made.id) == "f" * 64
+    assert stack.connectors.connected_account(other, made.id) is None
+    stack.connectors.revoke_connection(p, made.id, "shared")
+    assert stack.connectors.list_events(p, made.id, 1)[0].detail["provider_revocation"] == "shared"
+
+
+# ---------------------------------------------------------------- rr1_0001: refused refreshes
+
+REFUSALS = "nexoro.connection_refresh_refusals"
+
+
+def oauth_connection(stack: Stack, p: Any) -> Any:
+    return stack.connectors.insert_connection(
+        p,
+        NewConnection(uuid4(), "gmail", "Inbox", AuthType.OAUTH2, ["s"]),
+        SealedSecret("k-1", bytes(12), bytes(32)),
+    )
+
+
+def stored(stack: Stack, connection: UUID) -> list[Any]:
+    return rows(
+        stack.cluster,
+        f"SELECT credential_version FROM {REFUSALS} WHERE connection_id = %s",
+        [connection],
+    )
+
+
+def test_a_refusal_is_visible_and_writable_only_in_its_own_workspace(stack: Stack) -> None:
+    owner, outsider = stack.member(), stack.member()
+    p, other = principal_of(owner), principal_of(outsider)
+    repo = stack.connectors
+    made = oauth_connection(stack, p)
+    before = (
+        repo.get_connection(p, made.id),
+        repo.get_credential(p, made.id),
+        kinds(stack, owner, made.id),
+    )
+    repo.record_refresh_refusal(p, made.id, 1)
+    repo.record_refresh_refusal(p, made.id, 1)  # repeated: still one row
+    assert stored(stack, made.id) == [(1,)]
+    assert repo.refused_connections(p) == {made.id} and repo.refused_connections(other) == set()
+    after = (
+        repo.get_connection(p, made.id),
+        repo.get_credential(p, made.id),
+        kinds(stack, owner, made.id),
+    )
+    assert after == before  # connection, credential and events are untouched
+
+    def as_outsider(sql: str, *params: Any) -> int:
+        return int(repo._run(other, lambda c: c.exec_driver_sql(sql, params or None).rowcount))
+
+    assert as_outsider(f"SELECT * FROM {REFUSALS}") == 0
+    assert as_outsider(f"UPDATE {REFUSALS} SET credential_version = 9") == 0
+    for tenant in (outsider.tenant, owner.tenant):  # neither its own name nor the victim's
+        with pytest.raises(Exception):  # noqa: B017 - the foreign key or the row policy refuses
+            as_outsider(
+                f"INSERT INTO {REFUSALS} (tenant_id, connection_id, credential_version) VALUES (%s, %s, 9)",
+                tenant,
+                made.id,
+            )
+    with pytest.raises(Exception):  # noqa: B017 - nobody in the application may delete
+        repo._run(p, lambda c: c.exec_driver_sql(f"DELETE FROM {REFUSALS}"))
+    assert stored(stack, made.id) == [(1,)]
+
+
+def test_only_the_current_credential_version_counts(stack: Stack) -> None:
+    owner = stack.member()
+    p, repo = principal_of(owner), stack.connectors
+    sealed = SealedSecret("k-1", bytes(12), bytes(32))
+    made = oauth_connection(stack, p)
+    repo.record_refresh_refusal(p, made.id, 1)
+    assert repo.replace_credential(p, made.id, sealed, 1) is not None  # version 2
+    assert repo.refused_connections(p) == set()
+    repo.record_refresh_refusal(p, made.id, 1)  # a late answer about the old credential
+    assert repo.refused_connections(p) == set()
+    repo.record_refresh_refusal(p, made.id, 2)
+    repo.record_refresh_refusal(p, made.id, 1)  # never replaces the newer
+    assert stored(stack, made.id) == [(2,)] and repo.refused_connections(p) == {made.id}
+    repo.expire_connection(p, made.id, force=True)
+    assert repo.refused_connections(p) == set()  # expired is already shown as such
+    assert repo.reconnect_connection(p, made.id, sealed, None) is not None  # version 3
+    assert repo.refused_connections(p) == set()
+
+
+def test_concurrent_refusals_and_a_replacement_leave_the_new_credential_clean(
+    stack: Stack,
+) -> None:
+    owner = stack.member()
+    p, repo = principal_of(owner), stack.connectors
+    sealed = SealedSecret("k-1", bytes(12), bytes(32))
+    for _ in range(10):
+        made = oauth_connection(stack, p)
+        calls = (
+            lambda made=made: repo.record_refresh_refusal(p, made.id, 1),
+            lambda made=made: repo.record_refresh_refusal(p, made.id, 1),
+            lambda made=made: repo.replace_credential(p, made.id, sealed, 1),
+        )
+        done = threads(3, lambda i, calls=calls: calls[i]())
+        assert not [r for r in done if isinstance(r, BaseException)]
+        assert len(stored(stack, made.id)) == 1
+        assert made.id not in repo.refused_connections(p)
+
+
+def test_rr1_is_additive_keeps_data_and_will_not_drop_recorded_refusals(
+    fresh_cluster: Cluster,
+) -> None:
+    cluster = fresh_cluster
+    cluster.migrate(BASE, "ph1_0001")
+    member = add_member(cluster)
+    connection = uuid4()
+    with cluster.admin() as conn:  # a connection that exists before the table
+        conn.execute(
+            "INSERT INTO nexoro.connections (id, tenant_id, connector_id, label, auth_type, scopes, created_by) VALUES (%s, %s, 'gmail', 'l', 'oauth2', ARRAY['s'], %s)",
+            [connection, member.tenant, member.user],
+        )
+    cluster.migrate("ph1_0001", HEAD)
+    assert (
+        scalar(cluster, "SELECT count(*) FROM nexoro.connections WHERE id = %s", [connection]) == 1
+    )
+    assert rows(
+        cluster,
+        "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid = %s::regclass",
+        [REFUSALS],
+    ) == [(True, True)]
+    assert (
+        scalar(
+            cluster,
+            "SELECT count(*) FROM pg_policies WHERE tablename = 'connection_refresh_refusals'",
+        )
+        == 3
+    )
+    assert (
+        scalar(cluster, "SELECT has_table_privilege('nexoro_app', %s, 'DELETE')", [REFUSALS])
+        is False
+    )
+    with cluster.admin() as conn:
+        conn.execute(
+            f"INSERT INTO {REFUSALS} (tenant_id, connection_id, credential_version) VALUES (%s, %s, 1)",
+            [member.tenant, connection],
+        )
+    with pytest.raises(psycopg.Error) as refused:
+        cluster.run_statements(rollback_statements(HEAD, "ph1_0001"))
+    assert "rr1 downgrade refused" in str(refused.value)
+    with cluster.admin() as conn:
+        conn.execute(f"DELETE FROM {REFUSALS}")
+    cluster.run_statements(rollback_statements(HEAD, "ph1_0001"))
+    assert scalar(cluster, "SELECT to_regclass(%s) IS NULL", [REFUSALS]) is True
+    cluster.migrate("ph1_0001", HEAD)

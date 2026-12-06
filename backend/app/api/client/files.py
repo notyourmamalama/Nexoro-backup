@@ -122,6 +122,7 @@ def download_file(file_id: str, principal: Principal, service: Service) -> Respo
         headers={
             "Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}",
             "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",  # a returned Response skips the router's no_store
             "Content-Length": str(len(data)),
         },
     )

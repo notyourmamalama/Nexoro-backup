@@ -1,6 +1,6 @@
 """SEC-T8b canary: one rolled-back transaction that sends a THROWAWAY SCRAM verifier to TEST.
 
-    python -m app.db.canary --env test --confirm-ref <ref>
+    python -m app.db.canary --env test|staging --confirm-ref <ref>
 
 Purpose. Show, from the log channels afterwards, whether a verifier sent the way the bootstrap sends
 it ever appears in PostgreSQL logs, pgaudit, ``pg_stat_statements`` or platform logs (RR-2). The
@@ -29,7 +29,7 @@ import secrets
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import Final, cast
 
 from pydantic import SecretStr
 from sqlalchemy.engine import Connection
@@ -47,7 +47,7 @@ from app.db.bootstrap import (
 from app.db.bootstrap_sql import PRECHECK_EXISTING_ROLES, Statement
 from app.db.engine import create_admin_engine
 from app.db.errors import DatabaseConfigError, TestIsolationError
-from app.db.migrate import _authorized_settings
+from app.db.migrate import MigrationEnv, _authorized_settings
 from app.db.scram import scram_sha256_verifier, verifier_search_terms
 
 ROLE_PREFIX: Final = "nxcanary_"
@@ -144,17 +144,18 @@ def _precheck(role: str) -> Callable[[Connection], None]:
 def run(
     *,
     confirm_ref: str | None,
+    env: MigrationEnv = "test",
     backend_dir: Path | None = None,
     engine_factory: EngineFactory | None = None,
     resolve: Resolve | None = None,
 ) -> CanaryTerms:
-    """Authorize (TEST only), then run the canary through the gated transaction runner.
+    """Authorize (test or staging, each through its own guard), then run the gated canary.
 
     Exactly one login: one NullPool connection, no repeat attempt in this code, and it is pinned
     to ONE resolved IP address so libpq cannot fall back to a second address (and a second login).
     """
     bdir = backend_dir or BACKEND_DIR
-    settings = _authorized_settings(confirm_ref, bdir)  # refuses before any engine exists
+    settings = _authorized_settings(confirm_ref, bdir, env)  # refuses before any engine exists
     address = pinned_address(settings, resolve)
     role = ROLE_PREFIX + secrets.token_hex(8)
     control = "nxcanary-ctl-" + secrets.token_hex(8)
@@ -170,7 +171,7 @@ def run(
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m app.db.canary", description=__doc__)
-    parser.add_argument("--env", choices=("test",), required=True)  # TEST only, by construction
+    parser.add_argument("--env", choices=("test", "staging"), required=True)  # never dev or prod
     parser.add_argument("--confirm-ref", required=True)
     return parser
 
@@ -178,11 +179,11 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
-        terms = run(confirm_ref=args.confirm_ref)
+        terms = run(confirm_ref=args.confirm_ref, env=cast(MigrationEnv, args.env))
     except (BootstrapError, DatabaseConfigError, TestIsolationError, EnvFileMissingError) as exc:
         print(f"ERROR: {exc}")
         return 2
-    print("Canary ran in one transaction and was rolled back on nexoro-test.")
+    print(f"Canary ran in one transaction and was rolled back on the {args.env} project.")
     print("Search the log channels for (fragments of a throwaway verifier):")
     print(f"  control, DDL (must appear):        {terms.role}")
     print(f"  control, bound parameter:          {terms.control}")

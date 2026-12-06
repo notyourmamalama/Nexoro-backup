@@ -37,6 +37,11 @@ from app.tasks.models import (
 )
 
 LEASE_EXPIRED = "lease_expired"
+EXECUTION_STOPPED = "execution_stopped"  # all execution stopped by Nexoro staff (ad4_0001)
+AGENT_STOPPED = "agent_stopped"  # a deliberate stop of one agent by Nexoro staff (ad3_0001)
+TENANT_SUSPENDED = (
+    "tenant_suspended"  # a deliberate stop by Nexoro staff (ad2_0001), never a lapsed lease
+)
 OPEN_APPROVALS = (ApprovalStatus.PENDING, ApprovalStatus.APPROVED, ApprovalStatus.REJECTED)
 MAX_ATTEMPTS_CAP = 10  # the database CHECK on tasks.max_attempts
 
@@ -84,6 +89,7 @@ class NewApproval:
     payload: dict[str, Any]
     payload_digest: str
     ttl_seconds: int
+    edited_by: UUID | None = None  # the person who wrote this version, when one did
 
 
 def event_data(**fields: object) -> dict[str, Any]:
@@ -112,6 +118,10 @@ class TaskRepository(Protocol):
         agent_id: UUID | None,
         parent_task_id: UUID | None,
         limit: int,
+        statuses: Sequence[TaskStatus] = (),
+        customer_only: bool = False,
+        search: str = "",
+        before: UUID | None = None,
     ) -> list[Task]: ...
 
     def list_steps(self, principal: TenantPrincipal, task_id: UUID) -> list[Step]: ...
@@ -136,6 +146,19 @@ class TaskRepository(Protocol):
     ) -> Task | None:
         """Atomically take the best runnable task: queued, or retrying and due. Highest priority,
         then oldest. ``attempts`` goes up by one and is the claim's fence."""
+        ...
+
+    def tenant_suspended(self, principal: TenantPrincipal) -> bool:
+        """True when staff suspended this tenant: claims are refused and renewals fail meanwhile."""
+        ...
+
+    def execution_stopped(self, principal: TenantPrincipal) -> bool:
+        """True while staff have stopped ALL execution: claims and renewals are refused and a lapsed
+        lease settles as ``execution_stopped`` (final), never as a retry."""
+        ...
+
+    def agent_stopped(self, principal: TenantPrincipal, agent_id: UUID) -> bool:
+        """True when staff stopped this agent (S5-T11): its tasks are not claimed or renewed."""
         ...
 
     def renew_lease(
@@ -264,6 +287,15 @@ class InMemoryRepository:
         self._steps: dict[tuple[UUID, UUID], list[Step]] = {}  # (tenant, task) -> steps in order
         self._events: list[Event] = []
         self._approvals: dict[tuple[UUID, UUID], Approval] = {}
+        self.suspended: set[UUID] = (
+            set()
+        )  # tenants staff have stopped (the stand-in for tenants.status)
+        self._halted = False  # all execution stopped (the stand-in for platform_controls)
+        self.stopped_at: datetime | None = None
+        self.resumed_at: datetime | None = None
+        self.stopped_agents: set[UUID] = (
+            set()
+        )  # agents staff have stopped (stand-in for agents.staff_stopped)
 
     # ------------------------------------------------------------------ helpers
 
@@ -447,12 +479,15 @@ class InMemoryRepository:
         self, principal: TenantPrincipal, worker: str, lease_seconds: int
     ) -> Task | None:
         tenant, now = principal.tenant.tenant_id, self._clock()
+        if tenant in self.suspended or self.halted:
+            return None
         with self._lock:
             due = [
                 t
                 for (tn, _), t in self._tasks.items()
                 if tn == tenant
                 and t.agent_id is not None
+                and t.agent_id not in self.stopped_agents
                 and (
                     t.status is TaskStatus.QUEUED
                     or (
@@ -489,14 +524,77 @@ class InMemoryRepository:
         lease_seconds: int,
     ) -> bool:
         now = self._clock()
+        if principal.tenant.tenant_id in self.suspended or self.halted:
+            return False
         with self._lock:
             task = self._fenced(
                 self._tasks.get((principal.tenant.tenant_id, task_id)), attempt, worker
             )
             if task is None or task.claim_expires_at is None or task.claim_expires_at <= now:
                 return False
+            if task.agent_id in self.stopped_agents:
+                return False
             self._put(task, claim_expires_at=now + timedelta(seconds=lease_seconds))
             return True
+
+    def tenant_suspended(self, principal: TenantPrincipal) -> bool:
+        return principal.tenant.tenant_id in self.suspended
+
+    @property
+    def halted(self) -> bool:
+        return self._halted
+
+    @halted.setter
+    def halted(self, value: bool) -> None:
+        """Stop or resume everything, remembering when (``stopped_at`` / ``resumed_at``)."""
+        if value and not self._halted:
+            self.stopped_at = self._clock()
+        if self._halted and not value:
+            self.resumed_at = self._clock()
+        self._halted = value
+
+    def lease_stopped(self, expires: datetime) -> bool:
+        """The lease ran out DURING a stop: after it began, while it lasts or by the resume."""
+        return (
+            self.stopped_at is not None
+            and self.stopped_at <= expires
+            and (self._halted or (self.resumed_at is not None and expires <= self.resumed_at))
+        )
+
+    def execution_stopped(self, principal: TenantPrincipal) -> bool:
+        return self.halted
+
+    def agent_stopped(self, principal: TenantPrincipal, agent_id: UUID) -> bool:
+        return agent_id in self.stopped_agents
+
+    def stop_agent(self, tenant: UUID, agent: UUID) -> None:
+        """Stand-in for ``nexoro_admin.set_agent_stop``: the agent is stopped and ITS running tasks
+        end FAILED as ``agent_stopped``, steps closed (one transaction in PostgreSQL)."""
+        with self._lock:
+            self.stopped_agents.add(agent)
+            for (tn, _), task in list(self._tasks.items()):
+                if tn == tenant and task.agent_id == agent and task.status is TaskStatus.RUNNING:
+                    changed = self._put(
+                        task, status=TaskStatus.FAILED, error_code=AGENT_STOPPED,
+                        error_message="stopped: this agent was stopped by Nexoro staff",
+                        completed_at=self._clock(), claimed_by=None, claim_expires_at=None,
+                    )  # fmt: skip
+                    self._settle_steps(changed, TaskStatus.FAILED)
+
+    def suspend(self, tenant: UUID) -> None:
+        """Stand-in for ``nexoro_admin.set_tenant_status``: the tenant is stopped and its running
+        tasks end FAILED as ``tenant_suspended``, steps closed (one transaction in PostgreSQL)."""
+        with self._lock:
+            self.suspended.add(tenant)
+            for (tn, _), task in list(self._tasks.items()):
+                if tn == tenant and task.status is TaskStatus.RUNNING:
+                    now = self._clock()
+                    changed = self._put(
+                        task, status=TaskStatus.FAILED, error_code=TENANT_SUSPENDED,
+                        error_message="stopped: this workspace was suspended by Nexoro staff",
+                        completed_at=now, claimed_by=None, claim_expires_at=None,
+                    )  # fmt: skip
+                    self._settle_steps(changed, TaskStatus.FAILED)
 
     def expire_leases(self, principal: TenantPrincipal) -> list[Task]:
         tenant, now = principal.tenant.tenant_id, self._clock()
@@ -510,21 +608,25 @@ class InMemoryRepository:
                     or task.claim_expires_at >= now
                 ):
                     continue
-                retry = task.attempts < task.max_attempts
+                during_stop = self.lease_stopped(task.claim_expires_at)
+                retry = task.attempts < task.max_attempts and not during_stop
                 new = TaskStatus.RETRYING if retry else TaskStatus.FAILED
+                code = EXECUTION_STOPPED if during_stop else LEASE_EXPIRED
                 changed = self._put(
                     task,
                     status=new,
                     available_at=now if retry else None,
                     completed_at=None if retry else now,
-                    error_code=LEASE_EXPIRED,
-                    error_message="the worker stopped responding",
+                    error_code=code,
+                    error_message="all execution was stopped by Nexoro staff"
+                    if during_stop
+                    else "the worker stopped responding",
                     claimed_by=None,
                     claim_expires_at=None,
                 )
                 self._settle_steps(changed, new)
                 kind = EventType.RETRYING if retry else EventType.FAILED
-                self._event(principal, changed, kind, changed.agent_id, error_code=LEASE_EXPIRED)
+                self._event(principal, changed, kind, changed.agent_id, error_code=code)
                 out.append(changed)
         return out
 
@@ -661,7 +763,11 @@ class InMemoryRepository:
         return changed
 
     def _approval_event(
-        self, principal: TenantPrincipal, approval: Approval, kind: EventType
+        self,
+        principal: TenantPrincipal,
+        approval: Approval,
+        kind: EventType,
+        edited_by: UUID | None = None,
     ) -> None:
         task = self._tasks[(approval.tenant_id, approval.task_id)]
         self._event(
@@ -672,6 +778,7 @@ class InMemoryRepository:
             approval_id=approval.id,
             tool_id=approval.tool_id,
             payload_digest=approval.payload_digest,
+            edited_by=edited_by,
         )
 
     def _revoke_open(self, principal: TenantPrincipal, task: Task) -> None:
@@ -750,7 +857,7 @@ class InMemoryRepository:
                 created_at=now,
             )
             self._approvals[(tenant, approval.id)] = approval
-            self._approval_event(principal, approval, EventType.APPROVAL_REQUESTED)
+            self._approval_event(principal, approval, EventType.APPROVAL_REQUESTED, new.edited_by)
             return approval, True
 
     def consume_approval(
@@ -908,6 +1015,10 @@ class InMemoryRepository:
         agent_id: UUID | None,
         parent_task_id: UUID | None,
         limit: int,
+        statuses: Sequence[TaskStatus] = (),
+        customer_only: bool = False,
+        search: str = "",
+        before: UUID | None = None,
     ) -> list[Task]:
         tenant = principal.tenant.tenant_id
         rows = [
@@ -918,7 +1029,37 @@ class InMemoryRepository:
             and (agent_id is None or t.agent_id == agent_id)
             and (parent_task_id is None or t.parent_task_id == parent_task_id)
         ]
-        rows.sort(key=lambda t: (t.created_at, str(t.id)), reverse=True)
+
+        def order(t: Task) -> tuple[datetime, str]:
+            return t.created_at, str(t.id)
+
+        if statuses:
+            rows = [t for t in rows if t.status in statuses]
+        if customer_only:
+            internal = ("reply:", "synth:", "delegate:", "escalate:")
+            rows = [
+                t
+                for t in rows
+                if t.parent_task_id is None
+                and t.origin is not Origin.DELEGATION
+                and not (t.idempotency_key or "").startswith(internal)
+            ]
+        if search:
+
+            def said(t: Task) -> str:
+                # a chat request's words are the prompt of its first step (its title is shortened)
+                chat = (t.idempotency_key or "").startswith("turn:")
+                steps = self._steps.get((tenant, t.id), []) if chat else []
+                prompts = [str((s.input.get("model") or {}).get("prompt") or "") for s in steps]
+                return "\n".join([t.title, t.description, *prompts]).lower()
+
+            rows = [t for t in rows if search.lower() in said(t)]
+        if before is not None:
+            mark = self._tasks.get((tenant, before))
+            if mark is None:
+                return []
+            rows = [t for t in rows if order(t) < order(mark)]
+        rows.sort(key=order, reverse=True)
         return rows[:limit]
 
     def list_steps(self, principal: TenantPrincipal, task_id: UUID) -> list[Step]:

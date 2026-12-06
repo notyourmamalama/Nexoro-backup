@@ -19,6 +19,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 from app.agents.models import AgentLifecycle
@@ -62,6 +63,7 @@ from app.skills.repository import SkillRepository
 from app.tasks.models import TaskStatus
 from app.tasks.repository import TaskRepository
 from app.tasks.service import TaskService
+from app.usage.service import UsageService
 
 logger = logging.getLogger("nexoro.inbound")
 
@@ -72,6 +74,7 @@ router = APIRouter(
 )
 webhook_router = APIRouter(prefix="/api/v1/webhooks/mail", tags=["channel-webhooks"])
 gmail_webhook_router = APIRouter(prefix="/api/v1/webhooks/gmail", tags=["channel-webhooks"])
+channel_webhook_router = APIRouter(prefix="/api/v1/webhooks/channels", tags=["channel-webhooks"])
 
 Principal = Annotated[TenantPrincipal, Depends(require(Permission.TENANT_READ))]
 
@@ -114,6 +117,8 @@ class ApiKeyConnect(BaseModel):
     connector_id: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,31}$")
     label: str = Field(min_length=1, max_length=100)
     api_key: SecretStr = Field(min_length=8, max_length=500)  # never echoed, never logged
+    # only for a provider whose owner configures the webhook themselves (Slack)
+    signing_secret: SecretStr | None = Field(default=None, min_length=16, max_length=200)
     webhook_base_url: str | None = Field(
         default=None, pattern=r"^https://[^/\s]+/?$", max_length=300
     )
@@ -130,6 +135,7 @@ class ReconnectKey(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     api_key: SecretStr = Field(min_length=8, max_length=500)  # never echoed, never logged
+    signing_secret: SecretStr | None = Field(default=None, min_length=16, max_length=200)
     expires_at: datetime | None = None
     webhook_base_url: str | None = Field(
         default=None, pattern=r"^https://[^/\s]+/?$", max_length=300
@@ -143,6 +149,14 @@ class ChannelCreate(BaseModel):
     username: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")
     display_name: str = Field(min_length=1, max_length=100)
     agent_id: UUID | None = None  # set: DEDICATED to that agent; absent: SHARED, assign later
+    can_send: bool = False
+
+
+class ChannelAdopt(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    connection_id: UUID
+    agent_id: UUID | None = None
     can_send: bool = False
 
 
@@ -174,6 +188,7 @@ def connect_api_key(
             body.webhook_base_url,
             body.expires_at,
             body.metadata,
+            body.signing_secret.get_secret_value() if body.signing_secret else None,
         )
     )
 
@@ -189,6 +204,7 @@ def reconnect_api_key(
             body.api_key.get_secret_value(),
             body.expires_at,
             body.webhook_base_url,
+            body.signing_secret.get_secret_value() if body.signing_secret else None,
         )
     )
 
@@ -202,6 +218,14 @@ def provision_channel(principal: Principal, service: Channels, body: ChannelCrea
         body.display_name,
         agent_id=body.agent_id,
         can_send=body.can_send,
+    )
+
+
+@router.post("/channels/adopt", response_model=Channel, status_code=status.HTTP_201_CREATED)
+def adopt_channel(principal: Principal, service: Channels, body: ChannelAdopt) -> Channel:
+    """Owner: make the workspace or number behind a messaging connection a channel."""
+    return service.adopt_identity(
+        principal, body.connection_id, agent_id=body.agent_id, can_send=body.can_send
     )
 
 
@@ -746,6 +770,7 @@ def agent_identity(
 
 
 @webhook_router.post("/{tenant_id}/{connection_id}", status_code=status.HTTP_204_NO_CONTENT)
+@channel_webhook_router.post("/{tenant_id}/{connection_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def inbound(
     tenant_id: str,
     connection_id: str,
@@ -778,10 +803,18 @@ async def inbound(
         )
     except WebhookRejected:
         raise unauthenticated from None
+    if result.challenge is not None:
+        return PlainTextResponse(result.challenge, headers={"X-Content-Type-Options": "nosniff"})
     if result.event_id is not None:  # stored (or a duplicate): route it; failures stay retryable
         try:
+            usage_repository = getattr(request.app.state, "usage_repository", None)
             InboundRouter(
-                repository, agents, tasks, getattr(request.app.state, "tier_aliases", None) or {}
+                repository,
+                agents,
+                tasks,
+                getattr(request.app.state, "tier_aliases", None) or {},
+                usage=UsageService(usage_repository) if usage_repository else None,
+                connectors=connector_repository,
             ).process(service, result.event_id)
         except Exception:  # the event is persisted: the sweep retries; the provider needs no retry
             logger.warning("inbound routing failed after storing an event (details withheld)")

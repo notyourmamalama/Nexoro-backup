@@ -111,17 +111,24 @@ def create_task(principal: Principal, service: Service, body: TaskCreate) -> Tas
 def list_tasks(
     principal: Principal,
     service: Service,
-    task_status: Annotated[TaskStatus | None, Query(alias="status")] = None,
+    task_status: Annotated[list[TaskStatus] | None, Query(alias="status")] = None,
     agent_id: UUID | None = None,
     parent_task_id: UUID | None = None,
     limit: Limit = 50,
+    customer_only: bool = False,
+    q: Annotated[str, Query(max_length=200, pattern="^[^\\x00]*$")] = "",
+    before: UUID | None = None,
 ) -> list[TaskOut]:
+    """Newest first. ``before`` (the last id of a page) gives the next older page."""
     rows = service.list_tasks(
         principal,
-        status=task_status,
+        statuses=task_status or (),
         agent_id=agent_id,
         parent_task_id=parent_task_id,
         limit=limit,
+        customer_only=customer_only,
+        search=q.strip(),
+        before=before,
     )
     return [task_out(t) for t in rows]
 
@@ -259,7 +266,7 @@ def read_approval(approval_id: str, principal: Principal, service: Service) -> A
 def approve(
     approval_id: str, principal: Principal, service: Service, body: ApprovalDecision
 ) -> ApprovalOut:
-    return approval_out(service.approve(principal, _uuid(approval_id), body))
+    return approval_out(service.approve(principal, _uuid(approval_id), body, from_inbox=True))
 
 
 @router.post("/approvals/{approval_id}/reject", response_model=ApprovalOut)

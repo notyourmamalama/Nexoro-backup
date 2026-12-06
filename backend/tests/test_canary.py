@@ -188,6 +188,24 @@ def test_authorization_is_test_only_and_precedes_any_engine(backend_dir: Path) -
         canary._parser().parse_args(["--env", "dev", "--confirm-ref", DEV_REF])
 
 
+def test_staging_is_accepted_and_authorized_as_staging(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], backend_dir: Path
+) -> None:
+    assert canary._parser().parse_args(["--env", "staging", "--confirm-ref", "x"]).env == "staging"
+    seen: list[str] = []
+
+    def authorized(confirm_ref: Any, bdir: Any, env: str = "test") -> Any:
+        seen.append(env)
+        raise BootstrapError("Refusing: stop here")
+
+    monkeypatch.setattr(canary, "_authorized_settings", authorized)
+    assert canary.main(["--env", "staging", "--confirm-ref", "x"]) == 2
+    assert seen == ["staging"]  # staging goes through the staging guard, never the test one
+    with pytest.raises(BootstrapError):
+        canary.run(confirm_ref="x", backend_dir=backend_dir)
+    assert seen == ["staging", "test"]  # the default stays test
+
+
 @pytest.mark.parametrize(
     "role",
     [

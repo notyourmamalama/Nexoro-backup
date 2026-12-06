@@ -5,6 +5,8 @@ import {
   canResolve,
   canRevise,
   decisionNote,
+  noun,
+  offered,
   listState,
   STATE_TEXT,
   type ReplyReview,
@@ -140,5 +142,49 @@ describe("the list shows a plain state, not the raw status", () => {
     );
     expect(only(row({ status: "rejected" }))).toContain("nothing was sent");
     expect(only(row({ status: "sent" })).toLowerCase()).not.toContain("delivered");
+  });
+});
+
+describe("wording by channel kind", () => {
+  it("calls only email an email; chat (Slack included) and phone are messages", () => {
+    expect(noun(review())).toBe("email"); // a response without a kind is an email
+    expect(noun(review({ kind: "email" }))).toBe("email");
+    expect(noun(review({ kind: "chat" }))).toBe("message");
+    expect(noun(review({ kind: "phone" }))).toBe("message");
+  });
+
+  it("never mentions a mailbox for a blocked chat or phone reply", () => {
+    expect(decisionNote(review({ state: "BLOCKED", kind: "email" }))).toMatch(/mailbox/);
+    for (const kind of ["chat", "phone"] as const) {
+      const note = decisionNote(review({ state: "BLOCKED", kind }));
+      expect(note).toMatch(/channel/);
+      expect(note).not.toMatch(/mailbox|email/i);
+    }
+  });
+
+  it("claims only that the provider accepted a send, whatever the kind", () => {
+    expect(STATE_TEXT.SENT).toBe("Accepted by the provider");
+  });
+});
+
+describe("who is offered the buttons", () => {
+  it("offers an owner what the state allows, with no note", () => {
+    const r = review({ state: "PENDING_REVIEW" });
+    expect(offered(r, "owner")).toEqual({
+      decide: true,
+      revise: true,
+      resolve: false,
+      ownerOnly: null,
+    });
+  });
+
+  it("offers nobody else a button, and says why when there was something to do", () => {
+    for (const role of ["member", "viewer", null])
+      for (const state of ["PENDING_REVIEW", "SEND_UNCERTAIN"] as const) {
+        const o = offered(review({ state }), role);
+        expect([o.decide, o.revise, o.resolve]).toEqual([false, false, false]);
+        expect(o.ownerOnly).toContain("Only a workspace owner");
+      }
+    expect(offered(review({ state: "SENT" }), "member").ownerOnly).toBeNull();
   });
 });

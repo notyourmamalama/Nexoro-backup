@@ -48,7 +48,9 @@ from app.connectors.models import (
     check_metadata,
 )
 from app.connectors.provider import (
+    REFRESH_REFUSALS,
     ApiKeyProvider,
+    IdentityProvider,
     Provider,
     ProviderError,
     TokenSet,
@@ -63,7 +65,7 @@ from app.core.security.contracts import (
 )
 from app.core.security.infrastructure import InfrastructureReason, InfrastructureUnavailableError
 from app.core.security.service_identity import ServicePrincipal
-from app.skills.errors import ConflictError, InvalidReferenceError, UpstreamError
+from app.skills.errors import AccountError, ConflictError, InvalidReferenceError, UpstreamError
 
 logger = logging.getLogger("nexoro.connectors")
 
@@ -73,8 +75,9 @@ _CONNECTION = "connection"
 _OAUTH_STATE = "oauth_state"
 
 
-def connection_out(connection: Connection) -> ConnectionOut:
+def connection_out(connection: Connection, refused: set[UUID] | None = None) -> ConnectionOut:
     return ConnectionOut(
+        needs_reauthorisation=None if refused is None else connection.id in refused,
         id=connection.id,
         connector_id=connection.connector_id,
         label=connection.label,
@@ -108,6 +111,83 @@ def tool_out(tool: ToolDefinition) -> ToolOut:
 
 def _not_configured() -> InfrastructureUnavailableError:
     return InfrastructureUnavailableError(InfrastructureReason.CONNECTOR_NOT_CONFIGURED)
+
+
+def _check_signing_secret(provider: object, signing_secret: str | None) -> None:
+    """Required exactly when the provider's owner configures it themselves, refused otherwise."""
+    if getattr(provider, "owner_supplies_webhook_secret", False) != (signing_secret is not None):
+        raise InvalidReferenceError
+
+
+def prepare_api_key(
+    registry: ToolRegistry,
+    cipher: CredentialCipher | None,
+    clock: Callable[[], datetime],
+    tenant_id: UUID,
+    connector_id: str,
+    label: str,
+    api_key: str,
+    webhook_base_url: str | None = None,
+    expires_at: datetime | None = None,
+    metadata: dict[str, str] | None = None,
+    signing_secret: str | None = None,
+) -> tuple[NewConnection, SealedSecret]:
+    """Check the key at the provider, optionally subscribe to inbound events, and seal it bound
+    to the tenant and the new connection id. Writes nothing: the caller stores the result (the
+    owner's own request, or a staff action through its audited database function)."""
+    if cipher is None:
+        raise _not_configured()  # fail closed: no key, no credentials
+    if expires_at is not None and expires_at <= clock():
+        raise InvalidReferenceError
+    safe_metadata = check_metadata(metadata or {})
+    provider = registry.provider(connector_id)
+    if (
+        provider is None
+        or provider.spec.auth_type is not AuthType.API_KEY
+        or not isinstance(provider, ApiKeyProvider)
+    ):
+        raise ConflictError
+    _check_signing_secret(provider, signing_secret)
+    connection_id = uuid4()
+    try:
+        provider.validate_key(api_key)
+        secret = (
+            provider.register_webhook(
+                api_key,
+                delivery_url(webhook_base_url, tenant_id, connection_id, provider),
+            )
+            if webhook_base_url and signing_secret is None
+            else signing_secret
+        )
+    except ProviderError as error:
+        logger.warning("api key connection failed (%s)", error.code)
+        raise UpstreamError from None
+    sealed = cipher.seal(
+        json.dumps(
+            {
+                "access_token": api_key,
+                "refresh_token": None,
+                "expires_at": None,
+                "webhook_secret": secret,
+            }
+        ).encode(),
+        purpose=_CONNECTION,
+        tenant_id=tenant_id,
+        record_id=str(connection_id),
+    )
+    scopes = sorted(provider.spec.scopes)
+    return (
+        NewConnection(
+            connection_id,
+            connector_id,
+            label,
+            AuthType.API_KEY,
+            scopes,
+            expires_at,
+            safe_metadata,
+        ),
+        sealed,
+    )
 
 
 class ConnectionService:
@@ -208,6 +288,10 @@ class ConnectionService:
         self._require_manage(principal)
         provider = self._provider(data.connector_id)
         scopes = sorted(set(data.scopes))
+        label = data.label
+        if data.connection_id is not None:
+            target = self._reconnectable(principal, data.connection_id, data.connector_id)
+            scopes, label = sorted(target.scopes), target.label
         if not set(scopes) <= set(provider.spec.scopes):
             raise InvalidReferenceError  # a scope the connector never offers
         cipher = self._sealing()
@@ -218,17 +302,17 @@ class ConnectionService:
         challenge = (
             urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
         )
+        # the reconnect target travels sealed with the verifier: bound to this state, not the caller
+        secret = verifier if data.connection_id is None else f"{verifier} {data.connection_id}"
         sealed = cipher.seal(
-            verifier.encode(),
+            secret.encode(),
             purpose=_OAUTH_STATE,
             tenant_id=principal.tenant.tenant_id,
             record_id=state_hash,
         )
         expires = self._repo.insert_oauth_state(
             principal,
-            NewOAuthState(
-                state_hash, data.connector_id, scopes, data.label, sealed, STATE_TTL_SECONDS
-            ),
+            NewOAuthState(state_hash, data.connector_id, scopes, label, sealed, STATE_TTL_SECONDS),
         )
         url = provider.authorization_url(state=state, code_challenge=challenge, scopes=scopes)
         return OAuthStartOut(authorization_url=url, expires_at=expires)
@@ -244,27 +328,81 @@ class ConnectionService:
         if provider is None:
             raise ConflictError
         try:
-            verifier = cipher.open(
+            secret = cipher.open(
                 state.verifier,
                 purpose=_OAUTH_STATE,
                 tenant_id=principal.tenant.tenant_id,
                 record_id=state_hash,
             ).decode()
+            verifier, _, target = secret.partition(" ")
+            if target:  # checked again BEFORE the exchange, so no token is obtained for nothing
+                self._reconnectable(principal, UUID(target), state.connector_id)
             tokens = provider.exchange_code(data.code, verifier)
         except (CredentialError, ProviderError) as error:
             logger.warning("oauth exchange failed (%s)", getattr(error, "code", "credential"))
             raise UpstreamError from None
         granted = sorted(set(tokens.scopes))
         if not granted or not set(granted) <= set(state.scopes) or not tokens.refresh_token:
-            self._discard(provider, tokens)
+            self._discard(principal, state.connector_id, provider, tokens)
             raise InvalidReferenceError  # nothing usable was granted: do not keep the account
+        if target:
+            if granted != sorted(state.scopes):  # the row's scopes must stay true
+                self._discard(principal, state.connector_id, provider, tokens)
+                raise InvalidReferenceError
+            # Nothing is stored and nothing is revoked on a refusal: revoking a grant for another
+            # account could end that account's other connections.
+            expected = self._expected_account(
+                principal, self._connection(principal, UUID(target)), provider
+            )
+            if expected is None:
+                raise AccountError("account_unknown")
+            account = self._account(principal, state.connector_id, provider, tokens.access_token)
+            if account is None:
+                raise AccountError("account_unavailable")
+            if account != expected:
+                raise AccountError("account_mismatch")
+            sealed = self._seal(cipher, principal.tenant.tenant_id, UUID(target), tokens)
+            current = self._connection(principal, UUID(target))
+            if current.status is ConnectionStatus.ACTIVE:
+                revived = self._repo.replace_credential(
+                    principal, current.id, sealed, current.credential_version
+                )
+            else:
+                revived = self._repo.reconnect_connection(principal, current.id, sealed, None)
+            if revived is None:
+                self._discard(principal, state.connector_id, provider, tokens)
+                raise ConflictError  # revived or revoked meanwhile
+            return revived
         connection_id = uuid4()
         sealed = self._seal(cipher, principal.tenant.tenant_id, connection_id, tokens)
         return self._repo.insert_connection(
             principal,
-            NewConnection(connection_id, state.connector_id, state.label, AuthType.OAUTH2, granted),
+            NewConnection(
+                connection_id,
+                state.connector_id,
+                state.label,
+                AuthType.OAUTH2,
+                granted,
+                account=self._account(principal, state.connector_id, provider, tokens.access_token),
+            ),
             sealed,
         )
+
+    def _reconnectable(
+        self, principal: TenantPrincipal, connection_id: UUID, connector_id: str
+    ) -> Connection:
+        """An OAuth connection of this tenant, expired or active, that this person may reauthorise.
+        An active one may be refusing refreshes; nothing about it changes until sign-in succeeds."""
+        connection = self._connection(principal, connection_id)
+        self._require_owner_or_creator(principal, connection)
+        connection = self.refresh_status(principal, connection)  # a lapsed one is expired
+        if (
+            connection.status is ConnectionStatus.REVOKED
+            or connection.auth_type is not AuthType.OAUTH2
+            or connection.connector_id != connector_id
+        ):
+            raise ConflictError
+        return connection
 
     # ------------------------------------------------------------------ API-key connections
 
@@ -277,6 +415,7 @@ class ConnectionService:
         webhook_base_url: str | None = None,
         expires_at: datetime | None = None,
         metadata: dict[str, str] | None = None,
+        signing_secret: str | None = None,
     ) -> Connection:
         """Connect a provider whose credential is an API key the tenant owns (agent mail). Only an
         owner enters a credential. The key is checked at the provider, optionally subscribed to
@@ -284,58 +423,20 @@ class ConnectionService:
         Nothing here returns, logs or stores the key in plaintext."""
         if principal.tenant.role is not TenantRole.OWNER:
             raise PermissionDeniedError
-        cipher = self._sealing()
-        if expires_at is not None and expires_at <= self._clock():
-            raise InvalidReferenceError
-        safe_metadata = check_metadata(metadata or {})
-        provider = self._registry.provider(connector_id)
-        if (
-            provider is None
-            or provider.spec.auth_type is not AuthType.API_KEY
-            or not isinstance(provider, ApiKeyProvider)
-        ):
-            raise ConflictError
-        connection_id = uuid4()
-        try:
-            provider.validate_key(api_key)
-            secret = (
-                provider.register_webhook(
-                    api_key,
-                    delivery_url(webhook_base_url, principal.tenant.tenant_id, connection_id),
-                )
-                if webhook_base_url
-                else None
-            )
-        except ProviderError as error:
-            logger.warning("api key connection failed (%s)", error.code)
-            raise UpstreamError from None
-        sealed = cipher.seal(
-            json.dumps(
-                {
-                    "access_token": api_key,
-                    "refresh_token": None,
-                    "expires_at": None,
-                    "webhook_secret": secret,
-                }
-            ).encode(),
-            purpose=_CONNECTION,
-            tenant_id=principal.tenant.tenant_id,
-            record_id=str(connection_id),
+        new, sealed = prepare_api_key(
+            self._registry,
+            self._cipher,
+            self._clock,
+            principal.tenant.tenant_id,
+            connector_id,
+            label,
+            api_key,
+            webhook_base_url,
+            expires_at,
+            metadata,
+            signing_secret,
         )
-        scopes = sorted(provider.spec.scopes)
-        return self._repo.insert_connection(
-            principal,
-            NewConnection(
-                connection_id,
-                connector_id,
-                label,
-                AuthType.API_KEY,
-                scopes,
-                expires_at,
-                safe_metadata,
-            ),
-            sealed,
-        )
+        return self._repo.insert_connection(principal, new, sealed)
 
     def webhook_secret(self, principal: TenantPrincipal, connection: Connection) -> str:
         """The signing secret of the connection's inbound webhook (opened only to verify one)."""
@@ -343,6 +444,26 @@ class ConnectionService:
         if not isinstance(secret, str) or not secret:
             raise CredentialError
         return secret
+
+    def set_webhook_secret(
+        self, principal: TenantPrincipal, connection: Connection, secret: str
+    ) -> None:
+        """Seal a webhook secret obtained AFTER connecting (owner only). The key stays as it was."""
+        if principal.tenant.role is not TenantRole.OWNER:
+            raise PermissionDeniedError
+        cipher = self._sealing()
+        stored = self._repo.get_credential(principal, connection.id)
+        if stored is None:
+            raise CredentialError
+        data = {**self._open(principal, connection), "webhook_secret": secret}
+        sealed = cipher.seal(
+            json.dumps(data).encode(),
+            purpose=_CONNECTION,
+            tenant_id=principal.tenant.tenant_id,
+            record_id=str(connection.id),
+        )
+        if self._repo.replace_credential(principal, connection.id, sealed, stored[1]) is None:
+            raise ConflictError  # changed or revoked meanwhile
 
     # ------------------------------------------------------------------ lifecycle
 
@@ -394,6 +515,7 @@ class ConnectionService:
         api_key: str,
         expires_at: datetime | None = None,
         webhook_base_url: str | None = None,
+        signing_secret: str | None = None,
     ) -> Connection:
         """Revive an EXPIRED API-key connection with NEW credentials (an owner only, like any
         credential entry). Its agent grants and history are kept; the old secret is gone."""
@@ -410,15 +532,18 @@ class ConnectionService:
             or (expires_at is not None and expires_at <= self._clock())
         ):
             raise ConflictError
+        _check_signing_secret(provider, signing_secret)
         try:
             provider.validate_key(api_key)
             secret = (
                 provider.register_webhook(
                     api_key,
-                    delivery_url(webhook_base_url, principal.tenant.tenant_id, connection_id),
+                    delivery_url(
+                        webhook_base_url, principal.tenant.tenant_id, connection_id, provider
+                    ),
                 )
-                if webhook_base_url
-                else None
+                if webhook_base_url and signing_secret is None
+                else signing_secret
             )
         except ProviderError as error:
             logger.warning("api key reconnection failed (%s)", error.code)
@@ -528,20 +653,30 @@ class ConnectionService:
     # ------------------------------------------------------------------ revoke and rotate
 
     def revoke(self, principal: TenantPrincipal, connection_id: UUID) -> Connection:
-        """Disconnect: tell the provider (best effort), then wipe the credentials for good."""
+        """Disconnect: tell the provider (best effort), then wipe the credentials for good. The
+        ``revoked`` event records whether the provider CONFIRMED it. Only an OAuth grant the
+        provider accepted a revocation for is confirmed: an API key stays valid at its provider
+        until its owner deletes it, and an expired connection has no credential left to send."""
         self._require_manage(principal)
         connection = self._connection(principal, connection_id)
         self._require_owner_or_creator(principal, connection)
         if connection.status not in (ConnectionStatus.ACTIVE, ConnectionStatus.EXPIRED):
             raise ConflictError
         provider = self._registry.provider(connection.connector_id)
-        if provider is not None and self._cipher is not None:
+        confirmed = False
+        # Google ends the whole grant for an account, so a sibling that may be on it keeps it.
+        shared = connection.auth_type is AuthType.OAUTH2 and self._may_share_account(
+            principal, connection
+        )
+        if provider is not None and self._cipher is not None and not shared:
             try:
                 credentials = self._open(principal, connection)
                 provider.revoke(credentials.get("refresh_token") or credentials["access_token"])
+                confirmed = connection.auth_type is AuthType.OAUTH2
             except (CredentialError, ProviderError, KeyError):
                 logger.warning("provider revocation not confirmed")  # the local wipe still happens
-        revoked = self._repo.revoke_connection(principal, connection_id)
+        outcome = "shared" if shared else "confirmed" if confirmed else "unconfirmed"
+        revoked = self._repo.revoke_connection(principal, connection_id, outcome)
         if revoked is None:
             raise ConflictError  # revoked meanwhile
         return revoked
@@ -617,7 +752,13 @@ class ConnectionService:
         refresh_token = self._open(principal, connection).get("refresh_token")
         if not isinstance(refresh_token, str):
             raise CredentialError
-        tokens = provider.refresh(refresh_token)
+        try:
+            tokens = provider.refresh(refresh_token)
+        except ProviderError as error:
+            if error.code in REFRESH_REFUSALS:
+                # the version read BEFORE the credential: a newer one is never marked by mistake
+                self._note_refusal(principal, connection.id, stored[1])
+            raise
         sealed = self._seal(cipher, principal.tenant.tenant_id, connection.id, tokens)
         updated = self._repo.replace_credential(principal, connection.id, sealed, stored[1])
         if updated is None:  # another request refreshed first, or the connection was revoked
@@ -627,8 +768,93 @@ class ConnectionService:
             return current
         return updated
 
-    @staticmethod
-    def _discard(provider: Provider, tokens: TokenSet) -> None:
+    def _note_refusal(
+        self, principal: TenantPrincipal, connection_id: UUID, credential_version: int
+    ) -> None:
+        try:
+            self._repo.record_refresh_refusal(principal, connection_id, credential_version)
+        except InfrastructureUnavailableError:
+            logger.warning("refresh refusal not recorded")  # the refusal itself is still raised
+
+    def refused_connections(self, principal: TenantPrincipal) -> set[UUID] | None:
+        """Which connections need reauthorisation, for a caller who may already list them. None if
+        that cannot be read (for example before ``rr1_0001`` is applied): unknown, not healthy."""
+        try:
+            return self._repo.refused_connections(principal)
+        except InfrastructureUnavailableError:
+            logger.warning("refresh refusals not readable")
+            return None
+
+    def _account(
+        self,
+        principal: TenantPrincipal,
+        connector_id: str,
+        provider: Provider,
+        access_token: str,
+    ) -> str | None:
+        """A fingerprint of the account the PROVIDER says this token belongs to (never the address
+        itself: the audit trail cannot be erased). None if it cannot or will not say."""
+        if not isinstance(provider, IdentityProvider):
+            return None
+        try:
+            identity = provider.account_identity(access_token)
+        except ProviderError as error:
+            logger.warning("account lookup failed (%s)", error.code)
+            return None
+        return hashlib.sha256(
+            f"{principal.tenant.tenant_id}|{connector_id}|{identity}".encode()
+        ).hexdigest()
+
+    def _expected_account(
+        self, principal: TenantPrincipal, connection: Connection, provider: Provider
+    ) -> str | None:
+        """The account a reconnect must match: recorded when first connected, else (an older
+        connection that is still active) asked with the credential it holds now. Writes nothing."""
+        recorded = self._repo.connected_account(principal, connection.id)
+        if recorded is not None or connection.status is not ConnectionStatus.ACTIVE:
+            return recorded
+        try:
+            credentials = self._open(principal, connection)
+            token = str(credentials["access_token"])
+            expires = credentials.get("expires_at")
+            if expires and datetime.fromisoformat(expires) - self._clock() <= REFRESH_MARGIN:
+                token = provider.refresh(str(credentials.get("refresh_token"))).access_token
+        except (CredentialError, ProviderError):
+            return None
+        return self._account(principal, connection.connector_id, provider, token)
+
+    def _may_share_account(self, principal: TenantPrincipal, connection: Connection) -> bool:
+        """Whether another ACTIVE connection of this workspace is, or may be, on the same provider
+        account. Unknown counts as shared. Other workspaces cannot be seen from here."""
+        others = [
+            c
+            for c in self._repo.list_connections(
+                principal,
+                status=ConnectionStatus.ACTIVE,
+                connector_id=connection.connector_id,
+                limit=200,
+            )
+            if c.id != connection.id and c.auth_type is AuthType.OAUTH2
+        ]
+        if not others:
+            return False
+        mine = self._repo.connected_account(principal, connection.id)
+        return mine is None or any(
+            self._repo.connected_account(principal, c.id) in (None, mine) for c in others
+        )
+
+    def _discard(
+        self,
+        principal: TenantPrincipal,
+        connector_id: str,
+        provider: Provider,
+        tokens: TokenSet,
+    ) -> None:
+        """Give back tokens that will not be kept, unless doing so could end a live connection."""
+        if self._repo.list_connections(
+            principal, status=ConnectionStatus.ACTIVE, connector_id=connector_id, limit=1
+        ):
+            return
         try:
             provider.revoke(tokens.refresh_token or tokens.access_token)
         except ProviderError:

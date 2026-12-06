@@ -1,10 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
 
 import { authMode } from "@/lib/config";
-import { SignInError, signInDev, signInWithPassword } from "@/lib/auth/session";
+import { SignInError, signInDev, signInWithPassword, signOutNotice } from "@/lib/auth/session";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -12,6 +12,11 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const notice = useSyncExternalStore(
+    () => () => {},
+    () => signOutNotice(window.location.search),
+    () => null,
+  );
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -20,6 +25,9 @@ export default function LoginPage() {
     try {
       if (authMode === "dev") await signInDev();
       else await signInWithPassword(email.trim(), password);
+      // Next keeps this page's state when it is left: without this the button comes back stuck and the password filled in.
+      setPassword("");
+      setBusy(false);
       router.replace("/app");
     } catch (e) {
       setError(e instanceof SignInError ? e.message : "Could not sign in. Please try again.");
@@ -35,6 +43,11 @@ export default function LoginPage() {
           Your AI workforce, one conversation away.
         </p>
       </header>
+      {notice ? (
+        <p role="alert" className="rounded-md border border-amber-400 p-3 text-sm">
+          {notice}
+        </p>
+      ) : null}
       <form onSubmit={submit} className="flex flex-col gap-3">
         {authMode === "supabase" ? (
           <>

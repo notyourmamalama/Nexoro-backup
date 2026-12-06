@@ -5,24 +5,34 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from threading import Lock
 from typing import Protocol
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from app.comms.models import (
+    CALL_RANK,
     Assignment,
+    CallEvent,
+    CallSession,
     Channel,
     ChannelEvent,
+    ChannelKind,
     ChannelStatus,
     EventOwner,
     EventStatus,
     NewChannel,
     NewChannelEvent,
+    NumberState,
+    PhoneNumber,
     event_owner,
 )
-from app.core.security.contracts import TenantPrincipal
+from app.core.security.contracts import TenantNotFoundError, TenantPrincipal
 from app.skills.errors import ConflictError
 
 
 class ChannelRepository(Protocol):
+    def require_mailboxes(self, principal: TenantPrincipal) -> None:
+        """EntitlementError when the client's plan has no mailboxes. Asked BEFORE a provider is paid."""
+        ...
+
     def insert_channel(self, principal: TenantPrincipal, new: NewChannel) -> Channel:
         """ConflictError if the provider inbox is already registered. The connection must be this
         tenant's."""
@@ -35,6 +45,23 @@ class ChannelRepository(Protocol):
     def find_by_external(
         self, principal: TenantPrincipal, connection_id: UUID, external_id: str
     ) -> Channel | None: ...
+
+    def find_by_identity(
+        self, principal: TenantPrincipal, provider: str, external_id: str
+    ) -> Channel | None:
+        """The tenant's channel for this provider identity, on whatever connection it is."""
+        ...
+
+    def relink_channel(
+        self,
+        principal: TenantPrincipal,
+        channel_id: UUID,
+        old_connection_id: UUID,
+        connection_id: UUID,
+    ) -> Channel | None:
+        """Move an ACTIVE channel off the REVOKED ``old_connection_id``, removing every assignment.
+        None when it may not move. PostgreSQL checks everything itself (``rl1_0001``)."""
+        ...
 
     def deactivate_channel(
         self, principal: TenantPrincipal, channel_id: UUID
@@ -123,6 +150,44 @@ class ChannelRepository(Protocol):
         ``retry_in_seconds``, schedules the next try. Any mark releases the lease."""
         ...
 
+    # ------------------------------------------------------------------ calls and numbers
+
+    def merge_call(
+        self, principal: TenantPrincipal, channel_id: UUID, event: CallEvent
+    ) -> CallSession:
+        """Create or update the ONE record of this call. Safe to repeat and order independent."""
+        ...
+
+    def get_call(
+        self, principal: TenantPrincipal, channel_id: UUID, call_id: str
+    ) -> CallSession | None: ...
+
+    def list_calls(self, principal: TenantPrincipal, limit: int) -> list[CallSession]: ...
+
+    def set_call_task(self, principal: TenantPrincipal, session_id: UUID, task_id: UUID) -> None:
+        """Only while the record has no task: the first one stays."""
+        ...
+
+    def insert_number(
+        self, principal: TenantPrincipal, agent_id: UUID, org_connection_id: UUID, identity_id: str
+    ) -> PhoneNumber:
+        """ConflictError if the agent already holds (or may hold) a number."""
+        ...
+
+    def get_number(self, principal: TenantPrincipal, number_id: UUID) -> PhoneNumber | None: ...
+
+    def update_number(self, principal: TenantPrincipal, number: PhoneNumber) -> PhoneNumber:
+        """Store the changeable fields. ConflictError if the new agent already has a number."""
+        ...
+
+
+_GONE = (NumberState.FAILED, NumberState.RELEASED)
+
+
+def _retired_voice(channel: Channel) -> bool:
+    """A deactivated voice channel no longer holds its number (the same rule as the database)."""
+    return channel.kind is ChannelKind.VOICE and channel.status is ChannelStatus.DEACTIVATED
+
 
 class InMemoryChannelRepository:
     def __init__(self, clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
@@ -131,6 +196,94 @@ class InMemoryChannelRepository:
         self._channels: dict[tuple[UUID, UUID], Channel] = {}
         self._assignments: dict[tuple[UUID, UUID, UUID], Assignment] = {}
         self._events: dict[tuple[UUID, UUID, str], ChannelEvent] = {}
+        self._calls: dict[tuple[UUID, UUID, str], CallSession] = {}
+        self._numbers: dict[tuple[UUID, UUID], PhoneNumber] = {}
+
+    def merge_call(
+        self, principal: TenantPrincipal, channel_id: UUID, event: CallEvent
+    ) -> CallSession:
+        key = (principal.tenant.tenant_id, channel_id, event.message_id)
+        now = self._clock()
+        with self._lock:
+            old = self._calls.get(key)
+            if old is None:
+                new = CallSession(
+                    id=uuid4(), tenant_id=key[0], channel_id=channel_id, call_id=key[2],
+                    caller=event.sender, status=event.status, hangup_reason=event.hangup_reason,
+                    duration_seconds=event.duration_seconds, has_voicemail=event.has_voicemail,
+                    has_recording=event.has_recording, created_at=now, updated_at=now,
+                )  # fmt: skip
+            else:
+                new = old.model_copy(
+                    update={
+                        "caller": old.caller or event.sender,
+                        "status": max(old.status, event.status, key=CALL_RANK.__getitem__),
+                        "hangup_reason": old.hangup_reason or event.hangup_reason,
+                        "duration_seconds": old.duration_seconds
+                        if old.duration_seconds is not None
+                        else event.duration_seconds,
+                        "has_voicemail": old.has_voicemail or event.has_voicemail,
+                        "has_recording": old.has_recording or event.has_recording,
+                        "updated_at": now,
+                    }
+                )
+            self._calls[key] = new
+            return new
+
+    def get_call(
+        self, principal: TenantPrincipal, channel_id: UUID, call_id: str
+    ) -> CallSession | None:
+        return self._calls.get((principal.tenant.tenant_id, channel_id, call_id))
+
+    def list_calls(self, principal: TenantPrincipal, limit: int) -> list[CallSession]:
+        mine = [c for c in self._calls.values() if c.tenant_id == principal.tenant.tenant_id]
+        return sorted(mine, key=lambda c: c.created_at, reverse=True)[:limit]
+
+    def set_call_task(self, principal: TenantPrincipal, session_id: UUID, task_id: UUID) -> None:
+        with self._lock:
+            for key, call in self._calls.items():
+                if key[0] == principal.tenant.tenant_id and call.id == session_id:
+                    if call.task_id is None:
+                        self._calls[key] = call.model_copy(update={"task_id": task_id})
+
+    def _holds(self, tenant: UUID, agent_id: UUID, other_than: UUID | None) -> bool:
+        return any(
+            n.tenant_id == tenant and n.agent_id == agent_id and n.id != other_than
+            and n.state not in _GONE
+            for n in self._numbers.values()
+        )  # fmt: skip
+
+    def insert_number(
+        self, principal: TenantPrincipal, agent_id: UUID, org_connection_id: UUID, identity_id: str
+    ) -> PhoneNumber:
+        tenant, now = principal.tenant.tenant_id, self._clock()
+        with self._lock:
+            if self._holds(tenant, agent_id, None):
+                raise ConflictError
+            number = PhoneNumber(
+                id=uuid4(), tenant_id=tenant, agent_id=agent_id,
+                org_connection_id=org_connection_id, identity_id=identity_id,
+                created_by=principal.user_id, created_at=now, updated_at=now,
+            )  # fmt: skip
+            self._numbers[(tenant, number.id)] = number
+            return number
+
+    def get_number(self, principal: TenantPrincipal, number_id: UUID) -> PhoneNumber | None:
+        return self._numbers.get((principal.tenant.tenant_id, number_id))
+
+    def update_number(self, principal: TenantPrincipal, number: PhoneNumber) -> PhoneNumber:
+        tenant = principal.tenant.tenant_id
+        with self._lock:
+            if (tenant, number.id) not in self._numbers:
+                raise TenantNotFoundError
+            if number.state not in _GONE and self._holds(tenant, number.agent_id, number.id):
+                raise ConflictError
+            stored = number.model_copy(update={"updated_at": self._clock()})
+            self._numbers[(tenant, number.id)] = stored
+            return stored
+
+    def require_mailboxes(self, principal: TenantPrincipal) -> None:
+        return None  # shortcut: the in-memory store has no plan; the PostgreSQL one enforces it
 
     def insert_channel(self, principal: TenantPrincipal, new: NewChannel) -> Channel:
         tenant = principal.tenant.tenant_id
@@ -138,6 +291,7 @@ class InMemoryChannelRepository:
             if any(
                 c.tenant_id == tenant
                 and (c.provider, c.external_id) == (new.provider, new.external_id)
+                and not _retired_voice(c)
                 for c in self._channels.values()
             ):
                 raise ConflictError
@@ -176,9 +330,47 @@ class InMemoryChannelRepository:
                 if c.tenant_id == tenant
                 and c.connection_id == connection_id
                 and c.external_id == external_id
+                and not _retired_voice(c)
             ),
             None,
         )
+
+    def find_by_identity(
+        self, principal: TenantPrincipal, provider: str, external_id: str
+    ) -> Channel | None:
+        tenant = principal.tenant.tenant_id
+        return next(
+            (
+                c
+                for c in self._channels.values()
+                if c.tenant_id == tenant
+                and (c.provider, c.external_id) == (provider, external_id)
+                and not _retired_voice(c)
+            ),
+            None,
+        )
+
+    def relink_channel(
+        self,
+        principal: TenantPrincipal,
+        channel_id: UUID,
+        old_connection_id: UUID,
+        connection_id: UUID,
+    ) -> Channel | None:
+        tenant = principal.tenant.tenant_id
+        with self._lock:
+            current = self._channels.get((tenant, channel_id))
+            if (
+                current is None
+                or current.status is not ChannelStatus.ACTIVE
+                or current.connection_id != old_connection_id
+            ):
+                return None
+            moved = current.model_copy(update={"connection_id": connection_id})
+            self._channels[(tenant, channel_id)] = moved
+            for key in [k for k in self._assignments if k[:2] == (tenant, channel_id)]:
+                del self._assignments[key]
+            return moved
 
     def deactivate_channel(self, principal: TenantPrincipal, channel_id: UUID) -> Channel | None:
         key = (principal.tenant.tenant_id, channel_id)

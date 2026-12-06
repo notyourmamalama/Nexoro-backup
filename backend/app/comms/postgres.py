@@ -8,7 +8,7 @@ channel, impossible; the UNIQUE constraint on (tenant, channel, provider event i
 duplicate webhook deliveries safe under concurrency: the loser of a race reads the winner's row."""
 
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy.engine import Connection as SqlConnection
 from sqlalchemy.engine import Engine
@@ -16,16 +16,21 @@ from sqlalchemy.engine import Engine
 from app.comms.models import (
     PLANNER_PROVIDERS,
     Assignment,
+    CallEvent,
+    CallSession,
+    CallStatus,
     Channel,
     ChannelEvent,
     EventOwner,
     EventStatus,
     NewChannel,
     NewChannelEvent,
+    PhoneNumber,
 )
 from app.core.security.contracts import TenantNotFoundError, TenantPrincipal
-from app.db.tenant_context import TenantContextSigner
+from app.db.tenant_context import MailboxMove, TenantContextSigner
 from app.db.tenant_tx import run_in_tenant_transaction
+from app.entitlements import require_mailboxes
 from app.memory.postgres import _build, _corrupt, _one, _rows
 from app.skills.errors import ConflictError
 
@@ -57,12 +62,18 @@ _LIST_CHANNELS = (
 )
 _FIND = (
     f"SELECT {CHANNEL} FROM nexoro.channels WHERE tenant_id = %s AND connection_id = %s "
-    "AND external_id = %s"
+    "AND external_id = %s AND NOT (kind = 'voice' AND status = 'deactivated')"
 )
 _DEACTIVATE = (
     "UPDATE nexoro.channels SET status = 'deactivated' WHERE tenant_id = %s AND id = %s "
     f"RETURNING {CHANNEL}"
 )
+_FIND_IDENTITY = (
+    f"SELECT {CHANNEL} FROM nexoro.channels WHERE tenant_id = %s AND provider = %s "
+    "AND external_id = %s AND NOT (kind = 'voice' AND status = 'deactivated')"
+)
+# the only way to change a channel's connection; it checks, moves, drops the assignments and records (rl1)
+_RELINK = "SELECT nexoro_auth.relink_mailbox(%s, %s, %s)"
 _INSERT_ASSIGNMENT = (
     "INSERT INTO nexoro.channel_agents (channel_id, agent_id, tenant_id, can_send, granted_by) "
     f"VALUES (%s, %s, %s, %s, %s) RETURNING {ASSIGNMENT}"
@@ -130,9 +141,59 @@ _BY_STATUS = (
     "ORDER BY created_at, id LIMIT %s"
 )
 
+_CALL_COLUMNS = (
+    "id, tenant_id, channel_id, call_id, caller, status, hangup_reason, duration_seconds, "
+    "has_voicemail, has_recording, task_id, created_at, updated_at"
+).split(", ")
+_NUMBER_COLUMNS = (
+    "id, tenant_id, agent_id, org_connection_id, identity_id, provider_number_id, number, state, "
+    "verified_at, created_by, created_at, updated_at"
+).split(", ")
+CALL, NUMBER = ", ".join(_CALL_COLUMNS), ", ".join(_NUMBER_COLUMNS)
+_RANK = (
+    "pg_catalog.array_position(ARRAY[" + ", ".join(f"'{s.value}'" for s in CallStatus) + "], {})"
+)
+_MERGE_CALL = (
+    "INSERT INTO nexoro.call_sessions AS c (id, tenant_id, channel_id, call_id, caller, status, "
+    "hangup_reason, duration_seconds, has_voicemail, has_recording) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+    "ON CONFLICT (tenant_id, channel_id, call_id) DO UPDATE SET "
+    "caller = COALESCE(NULLIF(c.caller, ''), excluded.caller), "
+    f"status = CASE WHEN {_RANK.format('excluded.status')} > {_RANK.format('c.status')} "
+    "THEN excluded.status ELSE c.status END, "
+    "hangup_reason = COALESCE(NULLIF(c.hangup_reason, ''), excluded.hangup_reason), "
+    "duration_seconds = COALESCE(c.duration_seconds, excluded.duration_seconds), "
+    "has_voicemail = c.has_voicemail OR excluded.has_voicemail, "
+    "has_recording = c.has_recording OR excluded.has_recording, updated_at = pg_catalog.now() "
+    f"RETURNING {CALL}"
+)
+_GET_CALL = (
+    f"SELECT {CALL} FROM nexoro.call_sessions WHERE tenant_id = %s AND channel_id = %s "
+    "AND call_id = %s"
+)
+_LIST_CALLS = (
+    f"SELECT {CALL} FROM nexoro.call_sessions WHERE tenant_id = %s "
+    "ORDER BY created_at DESC, id LIMIT %s"
+)
+_SET_CALL_TASK = (
+    "UPDATE nexoro.call_sessions SET task_id = %s, updated_at = pg_catalog.now() "
+    f"WHERE tenant_id = %s AND id = %s AND task_id IS NULL RETURNING {CALL}"
+)
+_INSERT_NUMBER = (
+    "INSERT INTO nexoro.phone_numbers (id, tenant_id, agent_id, org_connection_id, identity_id, "
+    f"created_by) VALUES (%s, %s, %s, %s, %s, %s) RETURNING {NUMBER}"
+)
+_GET_NUMBER = f"SELECT {NUMBER} FROM nexoro.phone_numbers WHERE tenant_id = %s AND id = %s"
+_UPDATE_NUMBER = (
+    "UPDATE nexoro.phone_numbers SET agent_id = %s, identity_id = %s, provider_number_id = %s, "
+    "number = %s, state = %s, verified_at = %s, updated_at = pg_catalog.now() "
+    f"WHERE tenant_id = %s AND id = %s RETURNING {NUMBER}"
+)
+
 _KNOWN = {
     "23505": ConflictError,  # the inbox is registered, or the agent is already assigned
     "23503": TenantNotFoundError,  # no such agent, connection or channel in this tenant
+    "23001": ConflictError,  # rl1: the database refused to move a channel
 }
 
 
@@ -143,6 +204,73 @@ class PostgresChannelRepository:
 
     def _run(self, principal: TenantPrincipal, work: Any) -> Any:
         return run_in_tenant_transaction(self._engine, self._signer, principal, work, _KNOWN)
+
+    def _rows_of[T](
+        self,
+        principal: TenantPrincipal,
+        model: type[T],
+        columns: list[str],
+        sql: str,
+        params: tuple[Any, ...],
+    ) -> list[T]:
+        tenant = principal.tenant.tenant_id
+
+        def work(c: SqlConnection) -> list[T]:
+            return [_build(model, columns, r, tenant) for r in _rows(c, sql, params)]
+
+        found: list[T] = self._run(principal, work)
+        return found
+
+    def merge_call(
+        self, principal: TenantPrincipal, channel_id: UUID, event: CallEvent
+    ) -> CallSession:
+        params = (
+            uuid4(), principal.tenant.tenant_id, channel_id, event.message_id, event.sender,
+            event.status.value, event.hangup_reason, event.duration_seconds, event.has_voicemail,
+            event.has_recording,
+        )  # fmt: skip
+        [call] = self._rows_of(principal, CallSession, _CALL_COLUMNS, _MERGE_CALL, params)
+        return call
+
+    def get_call(
+        self, principal: TenantPrincipal, channel_id: UUID, call_id: str
+    ) -> CallSession | None:
+        params = (principal.tenant.tenant_id, channel_id, call_id)
+        found = self._rows_of(principal, CallSession, _CALL_COLUMNS, _GET_CALL, params)
+        return found[0] if found else None
+
+    def list_calls(self, principal: TenantPrincipal, limit: int) -> list[CallSession]:
+        params = (principal.tenant.tenant_id, limit)
+        return self._rows_of(principal, CallSession, _CALL_COLUMNS, _LIST_CALLS, params)
+
+    def set_call_task(self, principal: TenantPrincipal, session_id: UUID, task_id: UUID) -> None:
+        params = (task_id, principal.tenant.tenant_id, session_id)
+        self._rows_of(principal, CallSession, _CALL_COLUMNS, _SET_CALL_TASK, params)
+
+    def insert_number(
+        self, principal: TenantPrincipal, agent_id: UUID, org_connection_id: UUID, identity_id: str
+    ) -> PhoneNumber:
+        params = (
+            uuid4(), principal.tenant.tenant_id, agent_id, org_connection_id, identity_id,
+            principal.user_id,
+        )  # fmt: skip
+        [number] = self._rows_of(principal, PhoneNumber, _NUMBER_COLUMNS, _INSERT_NUMBER, params)
+        return number
+
+    def get_number(self, principal: TenantPrincipal, number_id: UUID) -> PhoneNumber | None:
+        params = (principal.tenant.tenant_id, number_id)
+        found = self._rows_of(principal, PhoneNumber, _NUMBER_COLUMNS, _GET_NUMBER, params)
+        return found[0] if found else None
+
+    def update_number(self, principal: TenantPrincipal, number: PhoneNumber) -> PhoneNumber:
+        params = (
+            number.agent_id, number.identity_id, number.provider_number_id, number.number,
+            number.state.value, number.verified_at, principal.tenant.tenant_id, number.id,
+        )  # fmt: skip
+        found = self._rows_of(principal, PhoneNumber, _NUMBER_COLUMNS, _UPDATE_NUMBER, params)
+        if not found:
+            raise TenantNotFoundError
+        return found[0]
 
     def _channel(self, principal: TenantPrincipal, sql: str, params: tuple[Any, ...]) -> Any:
         tenant = principal.tenant.tenant_id
@@ -165,10 +293,20 @@ class PostgresChannelRepository:
             new.shared,
             principal.user_id,
         )
-        channel: Channel | None = self._channel(principal, _INSERT_CHANNEL, params)
+        tenant = principal.tenant.tenant_id
+
+        def work(c: SqlConnection) -> Channel | None:
+            require_mailboxes(c, tenant)
+            row = _one(_rows(c, _INSERT_CHANNEL, params))
+            return _build(Channel, _CHANNEL_COLUMNS, row, tenant) if row else None
+
+        channel: Channel | None = self._run(principal, work)
         if channel is None:
             raise _corrupt()
         return channel
+
+    def require_mailboxes(self, principal: TenantPrincipal) -> None:
+        self._run(principal, lambda c: require_mailboxes(c, principal.tenant.tenant_id))
 
     def get_channel(self, principal: TenantPrincipal, channel_id: UUID) -> Channel | None:
         found: Channel | None = self._channel(
@@ -195,6 +333,37 @@ class PostgresChannelRepository:
             principal, _FIND, (principal.tenant.tenant_id, connection_id, external_id)
         )
         return found
+
+    def find_by_identity(
+        self, principal: TenantPrincipal, provider: str, external_id: str
+    ) -> Channel | None:
+        found: Channel | None = self._channel(
+            principal, _FIND_IDENTITY, (principal.tenant.tenant_id, provider, external_id)
+        )
+        return found
+
+    def relink_channel(
+        self,
+        principal: TenantPrincipal,
+        channel_id: UUID,
+        old_connection_id: UUID,
+        connection_id: UUID,
+    ) -> Channel | None:
+        tenant = principal.tenant.tenant_id
+        move = MailboxMove(channel_id, old_connection_id, connection_id)
+
+        def work(c: SqlConnection) -> Channel | None:
+            c.exec_driver_sql(_RELINK, (channel_id, old_connection_id, connection_id))
+            row = _one(_rows(c, _GET_CHANNEL, (tenant, channel_id)))
+            return _build(Channel, _CHANNEL_COLUMNS, row, tenant) if row else None
+
+        try:
+            moved: Channel | None = run_in_tenant_transaction(  # the one signed authorisation
+                self._engine, self._signer, principal, work, _KNOWN, move=move
+            )
+        except ConflictError:
+            return None  # the database refused: nothing changed
+        return moved
 
     def deactivate_channel(self, principal: TenantPrincipal, channel_id: UUID) -> Channel | None:
         done: Channel | None = self._channel(

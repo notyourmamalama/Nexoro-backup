@@ -45,6 +45,9 @@ _SECRET_PAIR = re.compile(
 # Supabase SSR cookie, wherever it shows up: ``sb-<ref>-auth-token(.0)=...``.
 _SUPABASE_COOKIE = re.compile(r"\bsb-[A-Za-z0-9-]+-auth-token(?:\.\d+)?=[^\s;,\"']+", re.IGNORECASE)
 
+# OAuth callback query values (``?code=...&state=...``): single use, still not for a log.
+_OAUTH_QUERY = re.compile(r"(?P<key>[?&](?:code|state|session_state)=)[^&#\s\"']+", re.IGNORECASE)
+
 _SENSITIVE_ATTRIBUTE = re.compile(
     r"authorization|cookie|token|secret|password|passwd|api_?key|jwt|credential", re.IGNORECASE
 )
@@ -61,6 +64,7 @@ def redact_text(text: str) -> str:
     text = _SUPABASE_COOKIE.sub(REDACTED, text)
     text = _BEARER.sub(lambda m: f"{m['scheme']}{REDACTED}", text)
     text = _JWT.sub(REDACTED, text)
+    text = _OAUTH_QUERY.sub(lambda m: f"{m['key']}{REDACTED}", text)
     return _SECRET_PAIR.sub(lambda m: f"{m['key']}{m['sep']}{REDACTED}", text)
 
 

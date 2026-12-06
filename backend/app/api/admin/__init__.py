@@ -2,7 +2,8 @@
 
 from fastapi import APIRouter
 
-from app.api.admin import admin_me
+from app.api.admin import admin_me, tenants
 
 router = APIRouter()
 router.include_router(admin_me.router)
+router.include_router(tenants.router)

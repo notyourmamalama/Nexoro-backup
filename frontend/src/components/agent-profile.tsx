@@ -11,7 +11,7 @@ import {
   ACCESS_TEXT,
   PLACEHOLDERS,
   builtinCapabilities,
-  busyAgents,
+  agentWork,
   toActivity,
   type AssignedSkill,
   type Connection,
@@ -106,7 +106,7 @@ export function AgentProfile({
   const connectors = usePart(() => listConnectors(tenantId), key);
   const connections = usePart(() => listConnections(tenantId), key);
   const tasks = usePart(() => listTasks(tenantId, { agent_id: agent.id, limit: 20 }), key);
-  const busy = tasks.state === "ok" && busyAgents(tasks.data).has(agent.id);
+  const work = tasks.state === "ok" ? (agentWork(tasks.data).get(agent.id) ?? "idle") : "unknown";
   const parent = agents.find((a) => a.id === agent.parent_agent_id);
   const lead = agents.find((a) => a.coordinator && a.id !== agent.id);
 
@@ -118,7 +118,7 @@ export function AgentProfile({
           <span className="rounded border border-neutral-400 px-1.5 py-0.5 text-xs">
             {agent.coordinator ? "Lead Agent" : "Specialist"}
           </span>
-          <StatusBadge agent={agent} busy={busy} />
+          <StatusBadge agent={agent} work={work} />
         </div>
         {agent.role ? <p className="text-sm font-medium">{agent.role}</p> : null}
         <p className="text-sm text-neutral-600 dark:text-neutral-400">

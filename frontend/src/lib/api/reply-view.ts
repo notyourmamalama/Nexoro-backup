@@ -50,6 +50,7 @@ export type ReplyReview = {
   proposal: ReplyProposal;
   inbound: InboundView;
   version: string;
+  kind?: "email" | "chat" | "phone";
   state: ReplyState;
   thread_changed: boolean;
   expires_at: string | null;
@@ -64,13 +65,17 @@ export const STATE_TEXT: Record<ReplyState, string> = {
   BLOCKED: "Cannot be sent as things stand",
   APPROVED: "Approved: it will be sent",
   SENDING: "Sending…",
-  SENT: "Accepted by the email provider",
+  SENT: "Accepted by the provider",
   SEND_UNCERTAIN: "Not sure whether the provider accepted it",
   REJECTED: "Rejected: nothing was sent",
   EXPIRED: "The approval expired: nothing was sent",
   SUPERSEDED: "Replaced by a newer version: nothing was sent",
   FAILED: "Could not be sent",
 };
+
+/** What to call the thing being reviewed: only email has a mailbox, a subject and a Sent folder. */
+export const noun = (r: ReplyReview): "email" | "message" =>
+  (r.kind ?? "email") === "email" ? "email" : "message";
 
 /** A person may decide only on a pending message with a content hash that nothing has overtaken. */
 export const canDecide = (r: ReplyReview): boolean =>
@@ -81,7 +86,7 @@ export function decisionNote(r: ReplyReview): string | null {
   if (r.thread_changed)
     return "A newer message arrived in this conversation. Look at the thread again before sending anything.";
   if (r.state === "BLOCKED")
-    return "This message cannot be sent as things stand (sending may be switched off for this mailbox).";
+    return `This message cannot be sent as things stand (sending may be switched off for this ${noun(r) === "email" ? "mailbox" : "channel"}).`;
   if (r.state === "EXPIRED")
     return "The approval lasted 24 hours and has expired. Nothing was sent.";
   if (r.state === "SUPERSEDED")
@@ -103,11 +108,29 @@ export const canRevise = (r: ReplyReview): boolean =>
 /** Only a send of unknown outcome can be resolved by hand, and only the owner's check of the Sent folder counts. */
 export const canResolve = (r: ReplyReview): boolean => r.state === "SEND_UNCERTAIN";
 
+/** What this viewer is offered. Only a workspace owner decides, edits or resolves: the API refuses everyone
+ * else, so they are told instead of being shown buttons. */
+export function offered(r: ReplyReview, role: string | null) {
+  const owner = role === "owner";
+  const decide = canDecide(r);
+  const revise = canRevise(r);
+  const resolve = canResolve(r);
+  return {
+    decide: owner && decide,
+    revise: owner && revise,
+    resolve: owner && resolve,
+    ownerOnly:
+      !owner && (decide || revise || resolve)
+        ? "Only a workspace owner can decide or edit this."
+        : null,
+  };
+}
+
 const LIST_TEXT: Record<ReplyStatus, string> = {
   pending: "Waiting for your decision",
   approved: "Approved: it will be sent",
   rejected: "Rejected: nothing was sent",
-  sent: "Accepted by the email provider",
+  sent: "Accepted by the provider",
   failed: "Could not be sent",
 };
 

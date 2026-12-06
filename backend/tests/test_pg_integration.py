@@ -55,7 +55,7 @@ from app.sandbox.postgres import PostgresSandboxRepository
 from app.sandbox.service import SandboxManager
 from app.skills.errors import ConflictError
 from app.skills.postgres import PostgresSkillRepository
-from app.tasks.models import Origin, Task, TaskStatus
+from app.tasks.models import Origin, StepCreate, Task, TaskCreate, TaskStatus
 from app.tasks.postgres import PostgresTaskRepository
 from app.tasks.repository import NewStep, NewTask
 from app.tasks.service import TaskService
@@ -366,13 +366,25 @@ def test_catalog_forced_rls_exact_grants_policies_keys_and_indexes(pg_cluster: C
                 )
             }
             assert have == wanted, (table, privilege, have ^ wanted)
-        assert rows(
-            pg_cluster,
-            "SELECT count(*) FROM pg_policies WHERE schemaname = 'nexoro' AND tablename = %s AND NOT ('nexoro_app' = ANY(roles))",
-            [table],
-        ) == [
-            (3 if table == "token_reservations" else 0,)
-        ]  # bg2_0001: owner policies, platform rows
+        assert (
+            rows(
+                pg_cluster,
+                "SELECT count(*) FROM pg_policies WHERE schemaname = 'nexoro' AND tablename = %s AND NOT ('nexoro_app' = ANY(roles))",
+                [table],
+            )
+            == [
+                (
+                    {
+                        "token_reservations": 3,
+                        "agent_versions": 3,
+                        "agent_publications": 2,
+                        "token_budgets": 4,
+                        "task_events": 1,
+                        "usage_records": 1,
+                    }.get(table, 0),
+                )
+            ]
+        )  # bg2_0001: owner policies, platform rows; ad5_0001 and ad7_0001, ad12_0001: the staff functions' policies
     policies = {
         r[0]: r[1]
         for r in rows(
@@ -1975,3 +1987,60 @@ def test_the_m2_search_path_pin_is_transaction_local_on_a_reused_connection(
             conn.execute(pin.encode())
             conn.rollback()
             assert path() == before  # and after ROLLBACK
+
+
+def test_task_history_pages_and_searches_past_internal_rows_per_tenant(stack: Stack) -> None:
+    """S6-T08: 130 customer requests and 120 internal rows on real PostgreSQL under forced RLS."""
+    a, b = stack.member(), stack.member()
+    agent = stack.agent(a)
+    owner = principal_of(a)
+
+    def add(title: str, key: str | None) -> Task:
+        task = stack.task(a, agent)
+        with stack.cluster.admin() as conn:  # the application role may not rewrite a title
+            conn.execute(
+                "UPDATE nexoro.tasks SET title = %s, idempotency_key = %s WHERE id = %s",
+                (title, key, task.id),
+            )
+        return task
+
+    oldest = add("Oldest NEEDLE_100% request", None)
+    made = [oldest.id] + [add(f"request {n}", None).id for n in range(1, 130)]
+    for n in range(120):
+        add("internal NEEDLE_100% row", f"synth:{n}")
+    mine = stack.task(b, stack.agent(b))
+
+    def page(who: Any = owner, **more: Any) -> list[Task]:
+        given = {"customer_only": True, "limit": 50, **more}
+        return stack.tasks.list_tasks(who, **given)
+
+    seen: list[Any] = []
+    before = None
+    while rows := page(before=before):
+        seen += [t.id for t in rows]
+        before = rows[-1].id
+    assert seen == made[::-1]  # every request once, newest first, no internal row
+    assert [t.id for t in page(search="needle_100%")] == [oldest.id]
+    assert page(search="needle%") == []  # the text is literal, not a pattern
+    assert page(statuses=[TaskStatus.COMPLETED]) == []
+    assert len(page(statuses=[TaskStatus.QUEUED, TaskStatus.COMPLETED])) == 50
+    other = principal_of(b)
+    assert [t.id for t in page(other)] == [mine.id]
+    assert page(other, search="NEEDLE") == []
+    assert page(other, before=made[-1]) == []  # another tenant's id as a cursor gives nothing
+    assert page(before=uuid4()) == []
+
+    # a chat request: shortened title, the full words only in its step's prompt
+    words = "Plan the launch. " * 40 + "and book the LATE-WORD venue"
+    chat = stack.tasks.create(
+        owner,
+        TaskCreate(
+            title="Reply: Plan the launch.",
+            idempotency_key=f"turn:{uuid4()}",
+            steps=[StepCreate(title="reply", input={"model": {"model": "m", "prompt": words}})],
+        ),
+    )
+    assert [t.id for t in page(search="late-word VENUE")] == [chat.id]
+    assert page(search="late-word", statuses=[TaskStatus.COMPLETED]) == []
+    assert page(search="late-word", before=chat.id) == []
+    assert page(other, search="late-word") == []

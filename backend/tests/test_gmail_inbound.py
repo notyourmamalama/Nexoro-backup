@@ -761,3 +761,31 @@ def test_a_mailbox_belongs_to_one_connection_of_the_tenant() -> None:
         g.m.channels.adopt(OWNER, again.id, send_scope=SEND, read_scope=READONLY)
     with pytest.raises(ConflictError):  # and a watch needs an adopted mailbox
         g.sync.watch(OWNER, again.id)
+
+
+def test_a_disconnected_mailbox_moves_to_the_new_connection_without_old_agent_access() -> None:
+    g = G()
+    other = g.m.agent(name="other")
+    g.m.connections.revoke(OWNER, g.connection.id)
+    again = g.oauth((READONLY, SEND))
+
+    def adopt(agent_id: Any = None) -> Any:
+        return g.m.channels.adopt(
+            OWNER, again.id, agent_id=agent_id, send_scope=SEND, read_scope=READONLY
+        )
+
+    with pytest.raises(ConflictError):  # a dedicated mailbox needs an agent to go to
+        adopt()
+    moved = adopt(other)
+    assert (moved.id, moved.connection_id) == (g.channel.id, again.id)
+    [only] = g.m.chan_repo.list_assignments(OWNER, channel_id=moved.id)
+    assert (only.agent_id, only.can_send) == (other, False)  # nothing carried over
+
+
+def test_a_deactivated_mailbox_does_not_move() -> None:
+    g = G()
+    g.m.channels.deactivate(OWNER, g.channel.id)
+    g.m.connections.revoke(OWNER, g.connection.id)
+    again = g.oauth((READONLY, SEND))
+    with pytest.raises(ConflictError):
+        g.m.channels.adopt(OWNER, again.id, agent_id=g.agent, send_scope=SEND, read_scope=READONLY)

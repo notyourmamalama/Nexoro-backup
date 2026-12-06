@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy.exc import OperationalError
 
+from app import entitlements
 from app.agents import postgres as pg
 from app.agents.models import AgentCreate, AgentUpdate
 from app.core.security.contracts import TenantPrincipal, TenantRole, TenantScope
@@ -52,6 +53,9 @@ class _Result:
 
     def scalar_one(self) -> Any:
         return self._scalar
+
+    def first(self) -> Any:
+        return self._rows[0] if self._rows else None
 
 
 class FakeDatabase:
@@ -101,6 +105,8 @@ class FakeDatabase:
         if sql == pg._SET_CONTEXT:
             self.setting = params[0]
             return _Result()
+        if sql == entitlements._READ:
+            return _Result()  # no plan row: everything allowed
         current = self._current_tenant()
         if self.extra_rows is not None:
             return _Result(self.extra_rows)
@@ -119,6 +125,7 @@ class FakeDatabase:
                 role,
                 "active",
                 parent,
+                False,  # staff_stopped
             ]  # pg._COLUMNS order
             self.rows[new_id] = row
             return _Result([tuple(row)])
@@ -259,12 +266,12 @@ def test_a_row_that_contradicts_the_question_is_refused(
     repo: pg.PostgresAgentRepository, db: FakeDatabase
 ) -> None:
     db.extra_rows = [
-        (uuid4(), TENANT_B, "n", "d", "i", True, NOW_DT, NOW_DT, False, "", "active", None)
+        (uuid4(), TENANT_B, "n", "d", "i", True, NOW_DT, NOW_DT, False, "", "active", None, False)
     ]  # not our tenant
     with pytest.raises(InfrastructureUnavailableError):
         repo.list(principal())
     db.extra_rows = [
-        (uuid4(), TENANT_A, "n", "d", "i", True, NOW_DT, NOW_DT, False, "", "active", None)
+        (uuid4(), TENANT_A, "n", "d", "i", True, NOW_DT, NOW_DT, False, "", "active", None, False)
     ] * 2
     with pytest.raises(InfrastructureUnavailableError):
         repo.get(principal(), uuid4())

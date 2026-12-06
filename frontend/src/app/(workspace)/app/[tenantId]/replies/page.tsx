@@ -9,7 +9,7 @@ import { useGuard } from "@/components/use-guard";
 import { listReplies } from "@/lib/api/replies";
 import { listState, type ReplyProposal } from "@/lib/api/reply-view";
 
-/** Proposed emails waiting for a person: nothing here is sent until someone approves its exact content. */
+/** Proposed replies waiting for a person: nothing here is sent until someone approves its exact content. */
 function Replies() {
   const { tenantId } = useParams<{ tenantId: string }>();
   const { explain } = useGuard();
@@ -19,7 +19,7 @@ function Replies() {
   useEffect(() => {
     listReplies(tenantId)
       .then(setItems)
-      .catch((e: unknown) => setError(explain(e, "Could not load the proposed emails.")));
+      .catch((e: unknown) => setError(explain(e, "Could not load the proposed replies.")));
   }, [tenantId, explain]);
 
   return (
@@ -27,7 +27,7 @@ function Replies() {
       <Link href={`/app/${tenantId}`} className="text-sm underline">
         ← Your workspace
       </Link>
-      <h1 className="text-2xl font-semibold tracking-tight">Emails to review</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">Replies to review</h1>
       <p className="text-sm text-neutral-600 dark:text-neutral-400">
         Your agents prepare replies. Nothing is sent until you approve the exact message.
       </p>

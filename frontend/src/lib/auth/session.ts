@@ -6,7 +6,7 @@
  * refreshes the token shortly before it expires; `dev` mode asks the local development issuer.
  */
 
-import { authMode, devAuthUrl, supabaseAnonKey, supabaseUrl } from "@/lib/config";
+import { authMode, devAuthUrl, supabaseAnonKey, supabaseUrl } from "../config"; // relative: the unit tests resolve no aliases
 
 export type Session = { accessToken: string; refreshToken: string | null; expiresAt: number };
 
@@ -60,11 +60,63 @@ export function clearSession(): void {
   }
 }
 
+let leaving: Promise<boolean> | null = null; // a sign-out still waiting for the provider
+
+/** A full load of the sign-in page, so nothing of this account stays in memory; a sign-out in progress leaves it to its caller. */
+export function goToSignIn(): void {
+  if (!leaving) globalThis.window?.location.replace("/login");
+}
+
+/**
+ * The person's own sign-out: forgets the session here and ends it at Supabase (this session only), so its refresh
+ * token stops working. An access token already issued stays valid until it expires. False means this browser is
+ * signed out but Supabase did not confirm that the session ended.
+ */
+export function signOut(): Promise<boolean> {
+  leaving ??= endSession().finally(() => (leaving = null));
+  return leaving;
+}
+
+async function endSession(): Promise<boolean> {
+  const hadSession = readSession() !== null;
+  const token = await validAccessToken(); // an expired token could not end its own session
+  clearSession();
+  if (authMode !== "supabase" || !hadSession) return true;
+  if (!token || !supabaseUrl || !supabaseAnonKey) return false;
+  try {
+    const response = await fetch(`${supabaseUrl}/auth/v1/logout?scope=local`, {
+      method: "POST",
+      headers: { apikey: supabaseAnonKey, Authorization: `Bearer ${token}` },
+      keepalive: true, // finishes even if the tab is closed meanwhile
+      signal: AbortSignal.timeout(5000),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** The Sign out button: the sign-in page says so when the provider did not confirm. */
+export async function signOutAndLeave(): Promise<void> {
+  const confirmed = await signOut();
+  window.location.replace(confirmed ? "/login" : "/login?signout=unconfirmed");
+}
+
+export function signOutNotice(search: string): string | null {
+  return new URLSearchParams(search).get("signout") === "unconfirmed"
+    ? "You are signed out in this browser, but the sign-in service did not confirm that it ended your session."
+    : null;
+}
+
 function fromTokens(accessToken: string, refreshToken: string | null): Session {
   return store({ accessToken, refreshToken, expiresAt: jwtExpiry(accessToken) });
 }
 
-async function supabaseToken(grant: "password" | "refresh_token", body: object): Promise<Session> {
+/** Asks Supabase for tokens; storing them is the caller's decision. */
+async function supabaseToken(
+  grant: "password" | "refresh_token",
+  body: object,
+): Promise<[string, string | null]> {
   if (!supabaseUrl || !supabaseAnonKey) {
     throw new SignInError("Sign-in is not configured (NEXT_PUBLIC_SUPABASE_URL / _ANON_KEY).");
   }
@@ -76,11 +128,11 @@ async function supabaseToken(grant: "password" | "refresh_token", body: object):
   if (!response.ok) throw new SignInError("Email or password is not correct.");
   const data = (await response.json()) as { access_token?: string; refresh_token?: string };
   if (!data.access_token) throw new SignInError("Sign-in did not return a session.");
-  return fromTokens(data.access_token, data.refresh_token ?? null);
+  return [data.access_token, data.refresh_token ?? null];
 }
 
-export function signInWithPassword(email: string, password: string): Promise<Session> {
-  return supabaseToken("password", { email, password });
+export async function signInWithPassword(email: string, password: string): Promise<Session> {
+  return fromTokens(...(await supabaseToken("password", { email, password })));
 }
 
 /** Development only: the loopback issuer hands out a token for the seeded demo user. */
@@ -109,13 +161,15 @@ export async function validAccessToken(
   if (!session) return null;
   if (session.expiresAt - now() > REFRESH_MARGIN_SECONDS) return session.accessToken;
   if (authMode === "supabase" && session.refreshToken) {
+    // A late answer must not touch a session that was signed out or replaced while we waited.
+    const current = () => readSession()?.refreshToken === session.refreshToken;
     try {
-      return (await supabaseToken("refresh_token", { refresh_token: session.refreshToken }))
-        .accessToken;
+      const tokens = await supabaseToken("refresh_token", { refresh_token: session.refreshToken });
+      if (current()) return fromTokens(...tokens).accessToken;
     } catch {
-      clearSession();
-      return null;
+      if (current()) clearSession();
     }
+    return readSession()?.accessToken ?? null;
   }
   if (authMode === "dev") return (await signInDev().catch(() => null))?.accessToken ?? null;
   clearSession();

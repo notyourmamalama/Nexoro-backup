@@ -4,8 +4,10 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
+import { FileCard } from "@/components/attachments";
 import { useGuard } from "@/components/use-guard";
-import { listAgents, type Agent, type TaskResult } from "@/lib/api/nexoro";
+import type { FileInfo } from "@/lib/api/files";
+import { getProgress, listAgents, listFiles, type Agent, type TaskResult } from "@/lib/api/nexoro";
 import { listReplies } from "@/lib/api/replies";
 import { listState, type ReplyProposal } from "@/lib/api/reply-view";
 import {
@@ -17,6 +19,7 @@ import {
   relatedProposals,
   STATUS_LABEL,
   stepLabel,
+  goalText,
 } from "@/lib/api/task-view";
 import {
   getTask,
@@ -27,6 +30,7 @@ import {
   type Task,
   type TaskEvent,
 } from "@/lib/api/tasks";
+import { deliverables, needsApproval } from "@/lib/api/timeline";
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : "—");
 
@@ -40,21 +44,29 @@ function TaskDetail() {
   const [all, setAll] = useState<ReplyProposal[]>([]);
   const [steps, setSteps] = useState<Step[]>([]);
   const [events, setEvents] = useState<TaskEvent[]>([]);
+  const [files, setFiles] = useState<FileInfo[]>([]);
+  const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let off = false;
     const load = async () => {
       try {
-        const [t, r, a, p, st, ev] = await Promise.all([
+        const [t, r, a, p, st, ev, progress] = await Promise.all([
           getTask(tenantId, taskId),
           getTaskResult(tenantId, taskId),
           listAgents(tenantId),
           listReplies(tenantId).catch(() => [] as ReplyProposal[]), // a role that may not read proposals still sees the task
           listTaskSteps(tenantId, taskId),
           listTaskEvents(tenantId, taskId),
+          getProgress(tenantId, taskId),
         ]);
+        const made = t.conversation_id
+          ? deliverables(progress, await listFiles(tenantId, t.conversation_id))
+          : [];
         if (off) return;
+        setFiles(made);
+        setWaiting(needsApproval(progress));
         setTask(t);
         setResult(r);
         setAgents(a);
@@ -97,7 +109,13 @@ function TaskDetail() {
           </header>
           <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1 text-sm">
             <dt className="text-neutral-500">Goal</dt>
-            <dd>{task.description || task.title}</dd>
+            <dd
+              tabIndex={0}
+              aria-label="Goal"
+              className="max-h-48 min-w-0 overflow-y-auto break-words whitespace-pre-wrap"
+            >
+              {goalText(task, steps)}
+            </dd>
             <dt className="text-neutral-500">Assigned to</dt>
             <dd>{task.agent_id ? name(task.agent_id) : "Not assigned yet"}</dd>
             <dt className="text-neutral-500">Started</dt>
@@ -118,12 +136,15 @@ function TaskDetail() {
                 : failureText(task.error_code)}
             </p>
           ) : null}
-          {task.status === "awaiting_approval" ? (
+          {waiting ? (
             <p
               role="status"
               className="rounded-md border border-amber-300 p-3 text-sm text-amber-800 dark:border-amber-900 dark:text-amber-300"
             >
-              This task is waiting for a person to approve an action.
+              This task is waiting for a person to approve an action.{" "}
+              <Link href={`/app/${tenantId}/approvals`} className="underline">
+                Review pending approvals
+              </Link>
             </p>
           ) : null}
 
@@ -158,6 +179,15 @@ function TaskDetail() {
               </ul>
             ) : null}
           </section>
+
+          {files.length > 0 ? (
+            <section aria-label="Files" className="flex flex-col gap-2">
+              <h2 className="font-medium">Files produced</h2>
+              {files.map((f) => (
+                <FileCard key={f.id} file={f} tenantId={tenantId} />
+              ))}
+            </section>
+          ) : null}
 
           {steps.length > 0 ? (
             <section aria-label="Steps" className="flex flex-col gap-2">

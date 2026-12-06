@@ -18,7 +18,7 @@ import {
   skillError,
   type AssignedSkill,
   builtinCapabilities,
-  busyAgents,
+  agentWork,
   toActivity,
   type TaskRow,
 } from "./agents";
@@ -77,21 +77,30 @@ describe("buildTeam", () => {
 });
 
 describe("status and activity", () => {
-  it("reports retired, disabled, working and ready from what is known", () => {
-    expect(agentStatus(agent("a", { lifecycle: "retired" }), true).label).toBe("Retired");
-    expect(agentStatus(agent("a", { enabled: false }), true).label).toBe("Disabled");
-    expect(agentStatus(agent("a"), true).label).toBe("Working");
-    expect(agentStatus(agent("a"), false).label).toBe("Ready");
+  it("reports retired, disabled, working, waiting and ready from what is known", () => {
+    expect(agentStatus(agent("a", { lifecycle: "retired" }), "working").label).toBe("Retired");
+    expect(agentStatus(agent("a", { enabled: false }), "working").label).toBe("Disabled");
+    expect(agentStatus(agent("a"), "working").label).toBe("Working");
+    expect(agentStatus(agent("a"), "waiting").label).toBe("Waiting for approval");
+    expect(agentStatus(agent("a"), "idle").label).toBe("Ready");
   });
 
-  it("an agent is busy only while a task of its own is unfinished", () => {
-    const busy = busyAgents([
+  it("never calls an agent ready when its tasks could not be read", () => {
+    expect(agentStatus(agent("a"), "unknown").label).toBe("Status unavailable");
+  });
+
+  it("reads each agent's work from its own unfinished tasks", () => {
+    const work = agentWork([
       task("1", { agent_id: "a", status: "running" }),
-      task("2", { agent_id: "b", status: "completed" }),
-      task("3", { agent_id: "c", status: "failed" }),
-      task("4", { agent_id: null, status: "queued" }),
+      task("2", { agent_id: "a", status: "awaiting_approval" }),
+      task("3", { agent_id: "b", status: "awaiting_approval" }),
+      task("4", { agent_id: "c", status: "completed" }),
+      task("5", { agent_id: null, status: "queued" }),
     ]);
-    expect([...busy]).toEqual(["a"]);
+    expect([...work]).toEqual([
+      ["a", "working"],
+      ["b", "waiting"],
+    ]);
   });
 
   it("orders newest first and follows a delegated task through its root", () => {

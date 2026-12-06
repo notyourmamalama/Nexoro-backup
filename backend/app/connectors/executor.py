@@ -52,7 +52,12 @@ from app.connectors.models import (
     ToolDefinition,
     ToolRisk,
 )
-from app.connectors.provider import EnvironmentProvider, ProviderError, ToolRegistry
+from app.connectors.provider import (
+    REFRESH_REFUSALS,
+    EnvironmentProvider,
+    ProviderError,
+    ToolRegistry,
+)
 from app.connectors.repository import ConnectorRepository, NewExecution
 from app.connectors.service import ConnectionService
 from app.core.security.contracts import (
@@ -70,6 +75,7 @@ from app.tasks.repository import NewApproval, TaskRepository
 from app.usage.service import UsageService, record_quietly
 
 logger = logging.getLogger("nexoro.connectors")
+# the provider said no to renewing access: shown to the customer as "reauthorisation required"
 _TOOL_ID = re.compile(r"[a-z][a-z0-9_.-]{0,63}")  # an exact id: no wildcard can match
 
 
@@ -85,6 +91,12 @@ class ResourceDenied(Exception):  # noqa: N818 - a refusal, carried as a fixed c
 # written down BEFORE the provider is asked and its outcome after, so a retry, a crash or a restart
 # can never create a second provider object (a draft) for the same email (``app.comms.drafts``).
 JOURNALED_TOOLS = frozenset({"agentidentity.create_draft"})
+
+
+def _unreviewable(tool_id: str) -> bool:
+    """A ``computer.*`` tool that changes something. No screen review exists yet (S4-T17), so no
+    approval, old or new, lets it run. The screenshot only observes."""
+    return tool_id.startswith("computer.") and tool_id != "computer.screenshot"
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,6 +144,33 @@ def _valid(schema: dict[str, Any], instance: object) -> bool:
 
 
 DEFAULT_APPROVAL_TTL_SECONDS = 86_400  # unresolved in SECURITY_PLAN ("approval expiry durations")
+
+
+# Tools that send a message. Once an approval for one is used, no further one is asked for
+# unless the record proves nothing left: an unclear result or a worker crash may have delivered it.
+SEND_ONCE_TOOLS = frozenset(
+    {
+        "gmail.send_message",
+        "agentmail.send_message",
+        "agentmail.reply_message",
+        "agentidentity.send_message",
+        "slack.send_message",
+    }
+)
+# Error codes that prove the provider never accepted the message.
+DEFINITELY_NOT_SENT = frozenset(
+    {
+        "approval_rejected", "approval_required", "approval_unavailable", "approval_expired",
+        "rate_limited", "credential_unavailable", "invalid_input", "bad_request", "unauthorized",
+        "forbidden", "not_found", "not_configured", "unknown_tool", "provider_missing",
+        "agent_disabled", "agent_stopped", "agent_inactive", "connection_not_granted",
+        "connection_unusable",
+        "insufficient_scopes", "skill_not_assigned", "task_mismatch", "task_scope_invalid",
+        "task_scope_missing", "tool_disabled", "tool_not_required_by_skill",
+        "tool_outside_task_scope", "resource_check_failed", "channel_required", "no_channel",
+        "send_not_permitted",
+    }
+)  # fmt: skip
 
 
 def approval_digest(
@@ -456,7 +495,9 @@ class ToolExecutor:
                 approval_id=approval_id,
             )
 
-        denial = self._denial(principal, request, tool, connection, agent.enabled, task, context)
+        denial = self._denial(
+            principal, request, tool, connection, agent.enabled, task, context, agent.staff_stopped
+        )
         if denial is not None:
             return record(ExecutionStatus.DENIED, denial[0], skill=denial[1])
         pinned = self._pinned(principal, request)
@@ -476,8 +517,22 @@ class ToolExecutor:
             except Exception:  # a guard bug fails closed, with a fixed code
                 return record(ExecutionStatus.DENIED, "resource_check_failed", skill=pinned)
             request = request.model_copy(update={"input": resolved})
-        if tool.risk is ToolRisk.SENSITIVE:  # PIB-5: before any credential is opened
-            gate = self._approval_gate(principal, request, tool)
+        facts: dict[str, Any] | None = None  # what else the approval is bound to
+        approval_facts = getattr(provider, "approval_facts", None)
+        if approval_facts is not None:  # a screen action: re-checked now, just before it may run
+            try:
+                found = approval_facts(context, tool.id, request.input)
+            except ProviderError as error:
+                return record(ExecutionStatus.FAILED, error.code, skill=pinned)
+            if found is not None:
+                facts, changed = found
+                self._revoke_stale(principal, request, tool, facts)
+                if changed:
+                    return record(ExecutionStatus.FAILED, "screen_changed", skill=pinned)
+                if self._already_acted(principal, request):
+                    return record(ExecutionStatus.DENIED, "one_action_per_step", skill=pinned)
+        if tool.risk is ToolRisk.SENSITIVE or _unreviewable(tool.id):  # PIB-5, before credentials
+            gate = self._approval_gate(principal, request, tool, facts)
             if gate is not None:
                 return record(ExecutionStatus.DENIED, gate[0], skill=pinned, approval_id=gate[1])
         journaled = tool.id in JOURNALED_TOOLS
@@ -512,7 +567,13 @@ class ToolExecutor:
                     raise ProviderError("environment_required")
                 output = provider.execute_in_environment(context, tool.id, request.input)
             else:
-                token = self._connections.access_token(principal, connection)
+                try:
+                    token = self._connections.access_token(principal, connection)
+                except ProviderError as error:  # only the token refresh can raise this
+                    if error.code not in REFRESH_REFUSALS:
+                        raise
+                    close("refresh_refused", definite=True)  # no tool request was ever sent
+                    return record(ExecutionStatus.FAILED, "refresh_refused", skill=pinned)
                 call_input = (
                     {**request.input, DRAFT_CLAIM_KEY: claim} if journaled else request.input
                 )  # the claim rides outside the recorded input (and is never sent)
@@ -544,19 +605,79 @@ class ToolExecutor:
 
     # ------------------------------------------------------------------ approvals (PIB-5)
 
+    def _revoke_stale(
+        self,
+        principal: TenantPrincipal,
+        request: InvokeRequest,
+        tool: ToolDefinition,
+        facts: dict[str, Any],
+    ) -> None:
+        """An approval given for another session or screen than the one there now is withdrawn."""
+        if self._tasks is None or request.task_id is None:
+            return
+        for approval in self._tasks.list_approvals(
+            principal, status=ApprovalStatus.APPROVED, task_id=request.task_id, limit=100
+        ):
+            if approval.tool_id.startswith(f"{tool.connector_id}.") and any(
+                approval.payload.get(k) != v for k, v in facts.items()
+            ):
+                self._tasks.revoke_approval(principal, approval.id)
+
+    def revoke_lost_sessions(
+        self, principal: TenantPrincipal, task_id: UUID, held: UUID | None
+    ) -> bool:
+        """An approval bound to a session that is no longer held can never run: withdraw it and
+        say so. Called before an environment is opened, so none replaces the lost one."""
+        if self._tasks is None:
+            return False
+        lost = [
+            a
+            for a in self._tasks.list_approvals(
+                principal, status=ApprovalStatus.APPROVED, task_id=task_id, limit=100
+            )
+            if "session" in a.payload and a.payload["session"] != str(held)
+        ]
+        for approval in lost:
+            self._tasks.revoke_approval(principal, approval.id)
+        return bool(lost)
+
+    def _already_acted(self, principal: TenantPrincipal, request: InvokeRequest) -> bool:
+        """A resumed or retried step starts over, so it would repeat a screen action it already
+        performed. One approved screen action per step: any further one is refused."""
+        # shortcut: one action per step, until an environment survives the approval pause
+        if self._tasks is None or request.task_id is None:
+            return False
+        used = self._tasks.list_approvals(
+            principal, status=ApprovalStatus.CONSUMED, task_id=request.task_id, limit=100
+        )
+        return any(a.step_id == request.step_id and "screen" in a.payload for a in used)
+
     def _approval_gate(
-        self, principal: TenantPrincipal, request: InvokeRequest, tool: ToolDefinition
+        self,
+        principal: TenantPrincipal,
+        request: InvokeRequest,
+        tool: ToolDefinition,
+        facts: dict[str, Any] | None = None,
     ) -> tuple[str, UUID | None] | None:
         """None only when a human-approved approval of EXACTLY this call was just consumed (single
         use, atomically). Otherwise the fixed reason, and the approval that was asked for."""
         if self._tasks is None or request.task_id is None:
             return "approval_unavailable", None  # fail closed: nowhere to record or find one
+        payload = {**request.input, **(facts or {})}  # exactly what the person is shown
         digest = approval_digest(
-            tool, request.agent_id, request.connection_id, request.task_id, request.input
+            tool, request.agent_id, request.connection_id, request.task_id, payload
         )
+        blocked = _unreviewable(tool.id)
         for _ in range(2):  # a decision can land between our consume and our request
-            if self._tasks.consume_approval(principal, request.task_id, digest) is not None:
+            if (
+                not blocked
+                and self._tasks.consume_approval(principal, request.task_id, digest) is not None
+            ):
                 return None
+            if tool.id in SEND_ONCE_TOOLS:
+                spent = self._spent_send(principal, request.task_id, tool.id, digest)
+                if spent is not None:
+                    return spent, None
             asked = self._tasks.request_approval(
                 principal,
                 request.task_id,
@@ -566,7 +687,7 @@ class ToolExecutor:
                     tool_id=tool.id,
                     tool_version=tool.version,
                     connection_id=request.connection_id,
-                    payload=request.input,
+                    payload=payload,
                     payload_digest=digest,
                     ttl_seconds=self._approval_ttl,
                 ),
@@ -580,7 +701,45 @@ class ToolExecutor:
                 return "approval_rejected", approval.id
             if approval.status is ApprovalStatus.PENDING:
                 return "approval_required", approval.id
+            if blocked:  # approved earlier: it is never consumed, so it never runs
+                return "screen_review_unavailable", None
         return "approval_required", approval.id
+
+    def _spent_send(
+        self, principal: TenantPrincipal, task_id: UUID, tool_id: str, digest: str
+    ) -> str | None:
+        """Why this task may not ask to send again; None when every used approval is accounted."""
+        if self._tasks is None:
+            return "approval_unavailable"
+        used = [
+            a
+            for a in self._tasks.list_approvals(
+                principal, status=ApprovalStatus.CONSUMED, task_id=task_id, limit=200
+            )
+            if a.tool_id == tool_id
+        ]
+        if not used:
+            return None
+        records = self._repo.list_executions(
+            principal,
+            tool_id=tool_id,
+            agent_id=None,
+            task_id=task_id,
+            connection_id=None,
+            limit=200,
+        )
+        sent = sum(r.status is ExecutionStatus.SUCCEEDED for r in records)
+        not_sent = sum(
+            r.status is ExecutionStatus.FAILED and r.error_code in DEFINITELY_NOT_SENT
+            for r in records
+        )
+        if len(used) > sent + not_sent:
+            return "outcome_unknown"  # a used approval with no proven result: a person must check
+        # shortcut: records carry no payload digest, so a refusal of another email also counts here;
+        # store the approval id on the execution record if one task ever sends many emails.
+        if sum(a.payload_digest == digest for a in used) > not_sent:
+            return "already_sent"
+        return None
 
     # ------------------------------------------------------------------ helpers
 
@@ -601,8 +760,13 @@ class ToolExecutor:
         agent_enabled: bool,
         task: Any,
         context: SandboxContext | None = None,
+        agent_stopped: bool = False,
     ) -> tuple[str, tuple[UUID, int] | None] | None:
         """(reason code, the skill pin if one is proven) for the first failed check, or None."""
+        if (
+            agent_stopped
+        ):  # staff stop (S5-T11): its own code, checked before the client's own switch
+            return "agent_stopped", None
         if not agent_enabled:
             return "agent_disabled", None
         grants = self._repo.list_grants(

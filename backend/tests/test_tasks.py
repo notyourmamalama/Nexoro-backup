@@ -1005,3 +1005,23 @@ def test_without_a_task_repository_the_routes_answer_503() -> None:
     headers = {"Authorization": f"Bearer {w.tokens['owner_a']}"}
     response = w.client.get(f"/api/v1/client/tenants/{TENANT_A}/tasks", headers=headers)
     assert response.status_code == 503 and response.json() == {"detail": "Service unavailable"}
+
+
+def test_history_search_finds_words_late_in_a_chat_request_but_no_internal_prompt(
+    env: Env,
+) -> None:
+    words = "Plan the launch. " * 40 + "and book the LATE-WORD venue"
+    step = {"title": "reply", "input": {"model": {"model": "m", "prompt": words}}}
+    chat = env.svc.create(
+        OWNER, TaskCreate(title="Reply: Plan", idempotency_key="turn:1", steps=[step])
+    )
+    env.svc.create(OWNER, TaskCreate(title="Other", steps=[step]))  # not a chat request
+
+    def found(who: TenantPrincipal, text: str) -> list[UUID]:
+        rows = env.svc.list_tasks(
+            who, status=None, agent_id=None, parent_task_id=None, limit=50, search=text
+        )
+        return [t.id for t in rows]
+
+    assert found(OWNER, "late-word VENUE") == [chat.id]
+    assert found(OWNER_B, "late-word") == []

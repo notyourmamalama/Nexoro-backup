@@ -53,6 +53,7 @@ def agent_row(tenant: Any = mp.TENANT) -> tuple[Any, ...]:
         "",
         "active",
         None,
+        False,  # staff_stopped
     )
 
 

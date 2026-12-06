@@ -146,10 +146,19 @@ def test_dl2_grants_exactly_the_two_columns_guards_its_rollback_and_the_draft_pa
 
 
 def test_without_dl2_the_draft_path_still_works_and_only_a_confirmation_fails(
-    fresh_cluster: Cluster,
+    fresh_cluster: Cluster, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     cluster = fresh_cluster
+    # this older schema has no entitlements table (ad11_0001), which agent creation now reads
+    monkeypatch.setattr("app.agents.postgres.require_agent_room", lambda *args, **kwargs: None)
+    monkeypatch.setattr("app.comms.postgres.require_mailboxes", lambda *args, **kwargs: None)
     cluster.migrate(BASE, "dl1_0001")  # a database that has not had the new revision applied
+    with (
+        cluster.admin() as conn
+    ):  # the agent row now carries the stop flag (ad3_0001), which this older schema lacks
+        conn.execute(
+            "ALTER TABLE nexoro.agents ADD COLUMN staff_stopped boolean NOT NULL DEFAULT false"
+        )
     cluster.add_signing_key()
     s = Stack(cluster)
     try:

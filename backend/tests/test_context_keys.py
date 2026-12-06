@@ -14,7 +14,7 @@ from app.db import context_keys
 from app.db.bootstrap import BootstrapError
 from app.db.bootstrap_sql import PRECHECK_CURRENT_USER
 from app.db.errors import DatabaseConfigError, TestIsolationError
-from app.db.migrate import PRECHECK_VERSION_TABLE, PRECHECK_VERSIONS
+from app.db.migrate import HEAD, PRECHECK_VERSION_TABLE, PRECHECK_VERSIONS, REVISIONS
 from app.db.wiring import KEY_ID_VARIABLE, KEY_VARIABLE, load_context_key
 from tests.synthetic import DEV_REF, TEST_REF
 from tests.test_bootstrap_tool import (  # noqa: F401 - fixtures and fakes shared with that module
@@ -262,6 +262,8 @@ def _refused(backend_dir: Path, monkeypatch: pytest.MonkeyPatch, action: str, **
         ("load", {"version_table": False}),
         ("load", {"versions": ["ds1_0002"]}),
         ("load", {"versions": []}),
+        ("load", {"versions": ["ds1_0001", HEAD]}),  # two rows
+        ("retire", {"versions": ["not_a_revision"]}),
         ("load", {"table": False}),
         ("retire", {"table": False}),
     ],
@@ -292,6 +294,22 @@ def test_the_allowed_rotation_steps_write_exactly_one_statement_each(
                 "k-1", confirm_ref=TEST_REF, backend_dir=backend_dir, engine_factory=engine
             )
         assert _writes(conn) == [statement]
+
+
+def test_a_later_revision_of_the_chain_is_accepted_but_nothing_earlier_or_unknown(
+    monkeypatch: pytest.MonkeyPatch, backend_dir: Path
+) -> None:
+    _gate(monkeypatch)
+    ids = [r.id for r in REVISIONS]
+    for recorded in (ids[ids.index("ds1_0001")], ids[-1]):
+        conn = FakeConn(_answers(versions=[recorded]))
+        context_keys.load(
+            ENVIRON, confirm_ref=TEST_REF, backend_dir=backend_dir, engine_factory=_engine(conn)
+        )
+        assert _writes(conn) == [context_keys.INSERT_KEY]
+    assert not context_keys._revision_allowed([])
+    assert not context_keys._revision_allowed(["nope"])
+    assert not context_keys._revision_allowed([ids[-1], ids[-1]])
 
 
 # ---------------------------------------------------------------- authorization and CLI

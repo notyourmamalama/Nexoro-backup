@@ -11,9 +11,10 @@ only with an explicit ``--env staging``, the dedicated staging project.
 
 Staging uses ONLY ``backend/.env.staging`` and the staging guard (``app.db.guard.require_staging_database``):
 never the test, dev or production file. A staging key that is the same secret as a key in another
-environment's file is refused. ``load`` needs the recorded migration revision to be exactly ``ds1_0001``,
-so on a new environment load the key BETWEEN two migration runs: ``migrate apply --to ds1_0001``, this
-tool, then ``migrate apply --from ds1_0001`` (key rotation at a later head is a separate decision).
+environment's file is refused. ``load``, ``retire`` and ``revoke`` need the recorded migration revision to
+be ONE row that is ``ds1_0001`` or a later revision of this chain (``migrate.REVISIONS``). Only ``ds1_0001``
+defines the keys table; owner decision 2026-12-06: allow them at a later head, because staging was migrated
+in one run to ``rw1_0001``. A missing or unknown revision, or more than one row, is still refused.
 
 Lifecycle (DECISIONS S3 point 7): ``load`` inserts a new key as ``active``; ``retire`` turns an
 active key into ``retiring`` (still verified); ``revoke`` turns a retiring key into ``revoked``. A
@@ -33,7 +34,7 @@ Safety, in the order it runs, all inside ONE transaction through ``bootstrap._ru
 - authorization: ``--env test`` (Part C guard) or ``--env staging`` (staging guard), ``--confirm-ref`` equal
   to the project ref;
 - pre-checks, as the owners they need (``postgres`` has no USAGE on these schemas): migration
-  ``ds1_0001`` is the recorded revision; the key table exists; the table is locked in SHARE ROW
+  ``ds1_0001`` or a later revision is the recorded revision; the key table exists; the table is locked in SHARE ROW
   EXCLUSIVE mode (readers such as the verifier are not blocked, other writers wait); then the rule
   of the command: ``load`` refuses a known key id, a secret already stored under any id, and a third
   live (not revoked) key; ``retire`` needs the key active and another active key to remain;
@@ -50,7 +51,7 @@ import base64
 import secrets
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Final, Literal
+from typing import Any, Final, Literal
 
 from pydantic import SecretStr
 from sqlalchemy.engine import Connection
@@ -80,6 +81,7 @@ from app.db.guard import require_staging_database
 from app.db.migrate import (
     PRECHECK_VERSION_TABLE,
     PRECHECK_VERSIONS,
+    REVISIONS,
     MigrationEnv,
     _authorized_settings,
 )
@@ -191,8 +193,10 @@ def precheck(action: Action, kid: str, secret_hex: str | None) -> Callable[[Conn
         conn.exec_driver_sql(f"SET LOCAL ROLE {OWNER_ROLE}")
         if conn.exec_driver_sql(PRECHECK_VERSION_TABLE).scalar() is not True:
             raise BootstrapError("Refusing: the DS-1 migration is not recorded as applied")
-        if _scalars(conn, PRECHECK_VERSIONS, ()) != [REVISION]:
-            raise BootstrapError(f"Refusing: the recorded revision is not exactly {REVISION}")
+        if not _revision_allowed(_scalars(conn, PRECHECK_VERSIONS, ())):
+            raise BootstrapError(
+                f"Refusing: the recorded revision is not {REVISION} or a later revision of this chain"
+            )
         conn.exec_driver_sql("RESET ROLE")
         conn.exec_driver_sql(f"SET LOCAL ROLE {SEC_OWNER_ROLE}")
         if conn.exec_driver_sql(KEYS_TABLE_EXISTS).scalar() is not True:
@@ -202,6 +206,14 @@ def precheck(action: Action, kid: str, secret_hex: str | None) -> Callable[[Conn
         conn.exec_driver_sql("RESET ROLE")  # the hook gate and the statements start as postgres
 
     return check
+
+
+def _revision_allowed(recorded: list[Any]) -> bool:
+    """Exactly one recorded revision, and it is ``REVISION`` or a later one of the known chain."""
+    ids = [r.id for r in REVISIONS]
+    return (
+        len(recorded) == 1 and recorded[0] in ids and ids.index(recorded[0]) >= ids.index(REVISION)
+    )
 
 
 def _rule(conn: Connection, action: Action, kid: str, secret_hex: str | None) -> None:

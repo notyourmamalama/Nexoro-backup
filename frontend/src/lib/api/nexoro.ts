@@ -65,6 +65,8 @@ export type TaskProgress = {
   error_code: string | null;
   agent_name: string | null;
   children: ChildProgress[];
+  consolidation_task_id: string | null;
+  consolidation_status: TaskStatus | null;
   updated_at: string;
 };
 export type ChildResult = {
@@ -120,6 +122,8 @@ export const uploadFile = (t: string, c: string, file: File) =>
       body: file,
     },
   );
+export const listFiles = (t: string, c: string) =>
+  apiFetch<FileInfo[]>(`${tenant(t)}/conversations/${c}/files`);
 export const getFile = (t: string, id: string) => apiFetch<FileInfo>(`${tenant(t)}/files/${id}`);
 export const removeFile = (t: string, id: string) =>
   apiFetch<FileInfo>(`${tenant(t)}/files/${id}`, { method: "DELETE" });

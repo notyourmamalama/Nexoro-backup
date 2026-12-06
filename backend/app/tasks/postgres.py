@@ -98,16 +98,22 @@ _CLAIM = (
     "updated_at = pg_catalog.now() "
     "WHERE tenant_id = %s AND id = ("
     "SELECT id FROM nexoro.tasks WHERE tenant_id = %s AND agent_id IS NOT NULL "
+    "AND NOT nexoro_auth.tenant_suspended() AND NOT nexoro_admin.execution_stopped() "
+    "AND agent_id NOT IN (SELECT a.id FROM nexoro.agents AS a WHERE a.staff_stopped) "
     "AND (status = 'queued' OR (status = 'retrying' AND available_at <= pg_catalog.now())) "
     "ORDER BY priority DESC, created_at, id FOR UPDATE SKIP LOCKED LIMIT 1) "
     f"RETURNING {TASK}"
 )
-_EXPIRE = (
+_STOP_HIT = "nexoro_admin.lease_stopped(claim_expires_at)"  # the lease ran out DURING a stop
+_RETRY_LEFT = f"(attempts < max_attempts AND NOT {_STOP_HIT})"
+_EXPIRE = (  # while all execution is stopped a lapsed lease ends for good, with its own code
     "UPDATE nexoro.tasks SET "
-    "status = CASE WHEN attempts < max_attempts THEN 'retrying' ELSE 'failed' END, "
-    "available_at = CASE WHEN attempts < max_attempts THEN pg_catalog.now() END, "
-    "completed_at = CASE WHEN attempts < max_attempts THEN NULL ELSE pg_catalog.now() END, "
-    "error_code = %s, error_message = 'the worker stopped responding', "
+    f"status = CASE WHEN {_RETRY_LEFT} THEN 'retrying' ELSE 'failed' END, "
+    f"available_at = CASE WHEN {_RETRY_LEFT} THEN pg_catalog.now() END, "
+    f"completed_at = CASE WHEN {_RETRY_LEFT} THEN NULL ELSE pg_catalog.now() END, "
+    f"error_code = CASE WHEN {_STOP_HIT} THEN 'execution_stopped' ELSE %s END, "
+    f"error_message = CASE WHEN {_STOP_HIT} "
+    "THEN 'all execution was stopped by Nexoro staff' ELSE 'the worker stopped responding' END, "
     "claimed_by = NULL, claim_expires_at = NULL, updated_at = pg_catalog.now() "
     "WHERE tenant_id = %s AND status = 'running' AND claim_expires_at < pg_catalog.now() "
     f"RETURNING {TASK}"
@@ -122,7 +128,11 @@ _RENEW = (  # the same fence as _END, and an expired claim is never revived
     "claim_expires_at = pg_catalog.now() + pg_catalog.make_interval(secs => %s), "
     "updated_at = pg_catalog.now() "
     "WHERE tenant_id = %s AND id = %s AND status = 'running' AND attempts = %s AND claimed_by = %s "
-    "AND claim_expires_at > pg_catalog.now() RETURNING id"
+    "AND claim_expires_at > pg_catalog.now() AND NOT nexoro_auth.tenant_suspended() "
+    "AND NOT nexoro_admin.execution_stopped() "
+    "AND (agent_id IS NULL OR agent_id NOT IN "
+    "(SELECT a.id FROM nexoro.agents AS a WHERE a.staff_stopped)) "
+    "RETURNING id"
 )
 _FINISH = {
     TaskStatus.COMPLETED: (
@@ -289,7 +299,11 @@ def _approval(row: Row, tenant: UUID) -> Approval:
 
 
 def _approval_event(
-    connection: Connection, principal: TenantPrincipal, approval: Approval, kind: EventType
+    connection: Connection,
+    principal: TenantPrincipal,
+    approval: Approval,
+    kind: EventType,
+    edited_by: UUID | None = None,
 ) -> None:
     _event(
         connection,
@@ -300,6 +314,7 @@ def _approval_event(
         approval_id=approval.id,
         tool_id=approval.tool_id,
         payload_digest=approval.payload_digest,
+        edited_by=edited_by,
     )
 
 
@@ -322,6 +337,23 @@ def _settle_steps(connection: Connection, tenant: UUID, task_id: UUID, new: Task
         connection.exec_driver_sql(_STEPS_RESUME, (tenant, task_id))
     elif new in (TaskStatus.FAILED, TaskStatus.CANCELLED):
         connection.exec_driver_sql(_STEPS_CLOSE, (tenant, task_id))
+
+
+# What a customer asked for, not the work it spawned: mirrors ``isCustomerTask`` on the client.
+_CUSTOMER_ONLY = (
+    "parent_task_id IS NULL AND origin <> 'delegation' "
+    "AND coalesce(idempotency_key, '') !~ '^(reply|synth|delegate|escalate):'"
+)
+
+
+# A chat request is saved with a shortened title and no description: its words are the prompt of its
+# first step. Only chat turns, so an internal prompt is never searched.
+_SEARCH = (
+    "(strpos(lower(title || chr(10) || description), lower(%s)) > 0 OR "
+    "(idempotency_key LIKE 'turn:%%' AND EXISTS (SELECT 1 FROM nexoro.task_steps AS s "
+    "WHERE s.tenant_id = tasks.tenant_id AND s.task_id = tasks.id "
+    "AND strpos(lower(s.input #>> '{model,prompt}'), lower(%s)) > 0)))"
+)
 
 
 class PostgresTaskRepository:
@@ -423,6 +455,10 @@ class PostgresTaskRepository:
         tenant = principal.tenant.tenant_id
 
         def work(c: Connection) -> Task | None:
+            if c.exec_driver_sql("SELECT nexoro_auth.tenant_suspended()").scalar_one() or (
+                c.exec_driver_sql("SELECT nexoro_admin.execution_stopped()").scalar_one()
+            ):
+                return None  # a stopped tenant, or all execution, is refused cleanly
             row = _one(_rows(c, _CLAIM, (worker, float(lease_seconds), tenant, tenant)))
             if row is None:
                 return None
@@ -432,6 +468,36 @@ class PostgresTaskRepository:
 
         result: Task | None = self._run(principal, work)
         return result
+
+    def tenant_suspended(self, principal: TenantPrincipal) -> bool:
+        stopped: bool = self._run(
+            principal,
+            lambda c: bool(c.exec_driver_sql("SELECT nexoro_auth.tenant_suspended()").scalar_one()),
+        )
+        return stopped
+
+    def execution_stopped(self, principal: TenantPrincipal) -> bool:
+        halted: bool = self._run(
+            principal,
+            lambda c: bool(
+                c.exec_driver_sql("SELECT nexoro_admin.execution_stopped()").scalar_one()
+            ),
+        )
+        return halted
+
+    def agent_stopped(self, principal: TenantPrincipal, agent_id: UUID) -> bool:
+        tenant = principal.tenant.tenant_id
+        stopped: bool = self._run(
+            principal,
+            lambda c: bool(
+                c.exec_driver_sql(
+                    "SELECT COALESCE(pg_catalog.bool_or(staff_stopped), false) FROM nexoro.agents "
+                    "WHERE tenant_id = %s AND id = %s",
+                    (tenant, agent_id),
+                ).scalar_one()
+            ),
+        )
+        return stopped
 
     def renew_lease(
         self,
@@ -443,7 +509,15 @@ class PostgresTaskRepository:
         lease_seconds: int,
     ) -> bool:
         params = (float(lease_seconds), principal.tenant.tenant_id, task_id, attempt, worker)
-        renewed: bool = self._run(principal, lambda c: _one(_rows(c, _RENEW, params)) is not None)
+
+        def work(c: Connection) -> bool:
+            if c.exec_driver_sql("SELECT nexoro_auth.tenant_suspended()").scalar_one() or (
+                c.exec_driver_sql("SELECT nexoro_admin.execution_stopped()").scalar_one()
+            ):
+                return False  # no lease is extended while the tenant or all execution is stopped
+            return _one(_rows(c, _RENEW, params)) is not None
+
+        renewed: bool = self._run(principal, work)
         return renewed
 
     def expire_leases(self, principal: TenantPrincipal) -> list[Task]:
@@ -456,7 +530,7 @@ class PostgresTaskRepository:
                 kind = (
                     EventType.RETRYING if task.status is TaskStatus.RETRYING else EventType.FAILED
                 )
-                _event(c, principal, task.id, kind, task.agent_id, error_code=LEASE_EXPIRED)
+                _event(c, principal, task.id, kind, task.agent_id, error_code=task.error_code)
             return tasks
 
         result: list[Task] = self._run(principal, work)
@@ -596,7 +670,7 @@ class PostgresTaskRepository:
             created = _one(_rows(c, _INSERT_APPROVAL, params))
             if created is not None:
                 approval = _approval(created, tenant)
-                _approval_event(c, principal, approval, EventType.APPROVAL_REQUESTED)
+                _approval_event(c, principal, approval, EventType.APPROVAL_REQUESTED, new.edited_by)
                 return approval, True
             existing = _one(_rows(c, _FIND_OPEN_APPROVAL, (tenant, task_id, new.payload_digest)))
             if existing is None:
@@ -782,6 +856,10 @@ class PostgresTaskRepository:
         agent_id: UUID | None,
         parent_task_id: UUID | None,
         limit: int,
+        statuses: Sequence[TaskStatus] = (),
+        customer_only: bool = False,
+        search: str = "",
+        before: UUID | None = None,
     ) -> list[Task]:
         tenant = principal.tenant.tenant_id
         where: list[str] = ["tenant_id = %s"]
@@ -794,6 +872,20 @@ class PostgresTaskRepository:
             if value is not None:
                 where.append(f"{column} = %s")
                 params.append(value)
+        if statuses:
+            where.append("status = ANY(%s)")
+            params.append([s.value for s in statuses])
+        if customer_only:
+            where.append(_CUSTOMER_ONLY)
+        if search:
+            where.append(_SEARCH)
+            params += [search, search]
+        if before is not None:  # an unknown or foreign id matches no row, so the page is empty
+            where.append(
+                "(created_at, id) < "
+                "(SELECT created_at, id FROM nexoro.tasks WHERE tenant_id = %s AND id = %s)"
+            )
+            params += [tenant, before]
         sql = (
             f"SELECT {TASK} FROM nexoro.tasks WHERE {' AND '.join(where)} "
             "ORDER BY created_at DESC, id DESC LIMIT %s"

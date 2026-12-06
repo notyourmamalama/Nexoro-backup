@@ -387,7 +387,9 @@ class GmailProvider:
         return self._tokens(data, fallback_refresh=refresh_token)
 
     def revoke(self, token: str) -> None:
-        self._transport.request("POST", REVOKE_URL, form={"token": token})  # the status is moot
+        response = self._transport.request("POST", REVOKE_URL, form={"token": token})
+        if response.status != 200:  # anything else is NOT a confirmed revocation
+            raise ProviderError(_failure(response.status))
 
     # ------------------------------------------------------------------ tools
 
@@ -518,6 +520,9 @@ class GmailProvider:
         if not isinstance(address, str) or "@" not in address:
             raise ProviderError("bad_response")
         return address.lower()
+
+    def account_identity(self, access_token: str) -> str:
+        return self.mailbox_address(access_token)
 
     def start_watch(self, token: str, topic: str) -> tuple[str, datetime]:
         """``users.watch`` on INBOX: returns the starting ``historyId`` and the watch expiry. Google

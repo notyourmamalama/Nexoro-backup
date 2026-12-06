@@ -9,6 +9,7 @@ reason of an authentication failure goes to the server log as a category; the to
 import logging
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.core.security.contracts import ERROR_RESPONSES, AuthenticationError, ErrorResponse
@@ -17,6 +18,7 @@ from app.core.security.infrastructure import (
     InfrastructureReason,
     InfrastructureUnavailableError,
 )
+from app.tasks.models import PublicValidationError
 
 logger = logging.getLogger("nexoro.auth")
 
@@ -63,8 +65,28 @@ def _handle_unavailable(request: Request, exc: Exception) -> JSONResponse:
     )
 
 
+async def _handle_invalid_request(request: Request, exc: Exception) -> JSONResponse:
+    """A rejected request is answered with fixed text. FastAPI's default repeats what was submitted
+    (in ``input``, ``msg``, ``ctx`` and ``loc``), which may hold a secret or a message."""
+    errors = exc.errors() if isinstance(exc, RequestValidationError) else []
+    # diagnostics from fixed vocabularies only: our route template, error types, body/query/path
+    logger.info(
+        "invalid request on %s: %s",
+        getattr(request.scope.get("route"), "path", "unknown route"),
+        sorted({f"{e['loc'][0]}:{e['type']}" for e in errors})[:10],
+    )
+    public = [
+        str(cause)
+        for e in errors
+        if isinstance(cause := e.get("ctx", {}).get("error"), PublicValidationError)
+    ]
+    detail = public[0] if public else "Invalid request"
+    return JSONResponse(status_code=422, content={"detail": detail}, headers=NO_STORE)
+
+
 def register_auth_error_handlers(app: FastAPI) -> None:
     """Register one handler per exception in the frozen table, plus the generic 503."""
+    app.add_exception_handler(RequestValidationError, _handle_invalid_request)
     for exception_type in ERROR_RESPONSES:
         app.add_exception_handler(exception_type, _handle)
     outage_types: tuple[type[Exception], ...] = (

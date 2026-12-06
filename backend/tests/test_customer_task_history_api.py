@@ -163,3 +163,18 @@ def test_another_tenants_user_cannot_approve_or_reject(m: AID) -> None:
         assert c.post(f"{path}/{action}", "outsider", body).status_code in (403, 404)
     run(m)
     assert c.f.sends() == [] and c.get(path).json()["status"] == "pending"
+
+
+def test_the_history_query_filters_over_http_and_refuses_bad_values(m: AID) -> None:
+    c = Customer(m)
+    requests = c.get("/tasks?customer_only=true").json()
+    ids = [t["id"] for t in requests]
+    assert str(c.p.origin_task_id) in ids and str(c.p.send_task_id) not in ids
+    word = c.draft_task["title"][:6]
+    assert c.get(f"/tasks?customer_only=true&q={word.upper()}").json()
+    assert c.get("/tasks?customer_only=true&q=no-such-words").json() == []
+    assert c.get("/tasks?status=completed&status=failed&customer_only=true").status_code == 200
+    assert c.get(f"/tasks?customer_only=true&before={ids[-1]}").json() == []
+    for bad in ("before=nonsense", "status=nonsense", "q=" + "x" * 201, "q=%00", "limit=201"):
+        assert c.get(f"/tasks?{bad}").status_code == 422, bad
+    assert c.get("/tasks?customer_only=true&q=a", "viewer_a").status_code == 403

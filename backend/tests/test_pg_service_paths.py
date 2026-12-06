@@ -291,25 +291,14 @@ def test_the_viewers_actual_reads_and_writes_in_the_database(stack: Stack) -> No
             stack, v, "UPDATE nexoro.tasks SET agent_id = %s, status = 'queued'", (agent,)
         ),
     }
-    # What the DATABASE itself refuses a viewer context: events are immutable and tasks are never deleted.
-    assert {k for k, outcome in denied.items() if outcome == "policy"} == {
-        "change an event",
-        "delete an event",
-        "delete a task",
-    }, denied
-    # FINDING (pre-existing, not widened by the two service paths): row-level security is per TENANT, not per ROLE, so
-    # the database does not stop a viewer-signed context from these writes; "viewer-only" is enforced by the SERVICE LAYER
-    # (every manage check in Python), and these two paths needed none of them. Hardening is a separate, migration-level
-    # decision. If role-aware policies are added later, this block must change deliberately.
-    assert {k for k, outcome in denied.items() if outcome == "ok"} == {
-        "update a connection",
-        "delete a credential",
-        "insert a channel",
-        "assign an agent to a channel",
-        "turn on sending",
-        "create an agent",
-        "assign the pending task",
-    }, denied
+    # S1-T15 (rw1_0001): the DATABASE refuses every one of these to a viewer context: an insert fails with a policy
+    # error, and an update or delete finds no row it may touch ("none"). Nothing is written ("ok" would be a failure).
+    assert {k for k, outcome in denied.items() if outcome == "ok"} == set(), denied
+    assert all(outcome in ("policy", "none") for outcome in denied.values()), denied
+    # a positive control, so "none" above is not vacuous: the OWNER of the same workspace touches the same rows
+    assert stack.sql(t.owner, "UPDATE nexoro.connections SET label = label", ()) >= 1
+    assert stack.sql(t.owner, "UPDATE nexoro.channel_agents SET can_send = can_send", ()) >= 1
+    assert stack.sql(t.owner, "UPDATE nexoro.tasks SET status = status", ()) >= 1
     # tenant isolation for writes: a row for ANOTHER tenant is refused
     assert refused(
         stack,

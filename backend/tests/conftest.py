@@ -8,8 +8,11 @@
 - Stage 1.1 contains no database tests; the guard itself is unit-tested with synthetic files.
 """
 
+import logging
 import os
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 os.environ["NEXORO_DISABLE_DOTENV"] = "1"
 
@@ -20,6 +23,43 @@ from app.db.guard import require_test_database  # noqa: E402
 from app.db.settings import DatabaseSettings  # noqa: E402
 
 REAL_TEMP = tempfile.gettempdir()  # captured at import, before any test patches it
+
+
+@contextmanager
+def logging_restored() -> Iterator[None]:
+    """Undo ``alembic/env.py``'s ``fileConfig`` after an in-process Alembic command: it disables
+    every logger that already exists and replaces the root handlers and levels."""
+
+    def loggers() -> list[logging.Logger]:
+        known = list(logging.Logger.manager.loggerDict.values())
+        return [logging.root, *(x for x in known if isinstance(x, logging.Logger))]
+
+    def pytests(handler: logging.Handler) -> bool:  # pytest swaps its own in and out per phase
+        return type(handler).__module__.startswith("_pytest")
+
+    before = [(x, x.disabled, x.level, x.handlers[:], x.propagate) for x in loggers()]
+    try:
+        yield
+    finally:
+        for logger, disabled, level, handlers, propagate in before:
+            logger.handlers[:] = [h for h in handlers if not pytests(h)] + [
+                h for h in logger.handlers if pytests(h)
+            ]
+            logger.setLevel(level)  # also clears the cached level checks
+            logger.disabled, logger.propagate = disabled, propagate
+
+
+@pytest.fixture
+def restore_logging() -> Iterator[None]:
+    with logging_restored():
+        yield
+
+
+@pytest.fixture
+def screen_reviewed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """TEST ONLY: switch off the computer-action block, so the S4-T17 mechanics behind it (single
+    use, same screen, same session) stay tested for the day a screen review exists."""
+    monkeypatch.setattr("app.connectors.executor._unreviewable", lambda tool_id: False)
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:

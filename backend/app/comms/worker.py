@@ -39,7 +39,7 @@ DEFAULT_TENANT_REST_SECONDS = 60.0
 @dataclass
 class TenantSweep:
     tenant_id: UUID
-    outcome: str  # swept, skipped, resting, error
+    outcome: str  # swept, skipped, resting, error, held
     reason: str | None = None
     results: list[RouteResult] = field(default_factory=list)
     proposals: int = 0  # replies made reviewable this pass
@@ -94,6 +94,15 @@ class InboundWorker:
         service = self._identities.resolve(tenant)
         if service is None:
             return self._rested(tenant, "skipped", "identity_unavailable")
+        try:
+            if (
+                why := self._router.held(service)
+            ) is not None:  # S5-T11: no pull, plan, route or send
+                return TenantSweep(
+                    tenant, "held", why
+                )  # not rested: the resume takes effect at once
+        except InfrastructureUnavailableError as error:
+            return self._rested(tenant, "error", error.reason.value)
         if self._gmail is not None and not should_stop():
             try:  # keep Gmail push watches alive (Google expires them within 7 days) and poll for lost pushes
                 self._gmail.renew_due(service)

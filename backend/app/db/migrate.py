@@ -51,6 +51,18 @@ from typing import Literal
 
 from sqlalchemy.engine import Connection
 
+from app.admin import agent_stop_sql as admin_agent_stop_sql
+from app.admin import configure_sql as admin_configure_sql
+from app.admin import entitlement_sql as admin_entitlement_sql
+from app.admin import global_stop_sql as admin_global_stop_sql
+from app.admin import integrations_sql as admin_integrations_sql
+from app.admin import lead_sql as admin_lead_sql
+from app.admin import monitor_sql as admin_monitor_sql
+from app.admin import permission_sql as admin_permission_sql
+from app.admin import skill_sql as admin_skill_sql
+from app.admin import specialist_sql as admin_specialist_sql
+from app.admin import status_sql as admin_status_sql
+from app.admin import tenant_sql as admin_tenant_sql
 from app.agents import backfill_sql as backfill_sql
 from app.agents import coordinator_sql as coordinator_sql
 from app.agents import sql as agents_sql
@@ -59,14 +71,18 @@ from app.agents import version_sql as version_sql
 from app.comms import draft_audit_sql as draft_audit_sql
 from app.comms import draft_sql as draft_sql
 from app.comms import inbound_sql as inbound_sql
+from app.comms import kinds_sql as kinds_sql
+from app.comms import phone_sql as phone_sql
+from app.comms import relink_sql as relink_sql
 from app.comms import reply_sql as reply_sql
 from app.comms import sql as comms_sql
 from app.connectors import grants_sql as grants_sql
 from app.connectors import lifecycle_sql as lifecycle_sql
+from app.connectors import refusal_sql as refusal_sql
 from app.connectors import sql as connectors_sql
 from app.continuity import sql as continuity_sql
 from app.core.env_files import BACKEND_DIR, EnvFileMissingError, env_file_path, read_env_file
-from app.db import principal_sql, tenant_sql
+from app.db import principal_sql, role_write_sql, tenant_sql
 from app.db.bootstrap import (
     BootstrapError,
     EngineFactory,
@@ -198,6 +214,77 @@ REVISIONS: tuple[Revision, ...] = (
         draft_audit_sql.REVISION,
         draft_audit_sql.upgrade_statements,
         draft_audit_sql.downgrade_statements,
+    ),
+    Revision(kinds_sql.REVISION, kinds_sql.upgrade_statements, kinds_sql.downgrade_statements),
+    Revision(phone_sql.REVISION, phone_sql.upgrade_statements, phone_sql.downgrade_statements),
+    Revision(
+        refusal_sql.REVISION, refusal_sql.upgrade_statements, refusal_sql.downgrade_statements
+    ),
+    Revision(relink_sql.REVISION, relink_sql.upgrade_statements, relink_sql.downgrade_statements),
+    Revision(
+        admin_tenant_sql.REVISION,
+        admin_tenant_sql.upgrade_statements,
+        admin_tenant_sql.downgrade_statements,
+    ),
+    Revision(
+        admin_status_sql.REVISION,
+        admin_status_sql.upgrade_statements,
+        admin_status_sql.downgrade_statements,
+    ),
+    Revision(
+        admin_agent_stop_sql.REVISION,
+        admin_agent_stop_sql.upgrade_statements,
+        admin_agent_stop_sql.downgrade_statements,
+    ),
+    Revision(
+        admin_global_stop_sql.REVISION,
+        admin_global_stop_sql.upgrade_statements,
+        admin_global_stop_sql.downgrade_statements,
+    ),
+    Revision(
+        admin_lead_sql.REVISION,
+        admin_lead_sql.upgrade_statements,
+        admin_lead_sql.downgrade_statements,
+    ),
+    Revision(
+        admin_specialist_sql.REVISION,
+        admin_specialist_sql.upgrade_statements,
+        admin_specialist_sql.downgrade_statements,
+    ),
+    Revision(
+        admin_configure_sql.REVISION,
+        admin_configure_sql.upgrade_statements,
+        admin_configure_sql.downgrade_statements,
+    ),
+    Revision(
+        admin_skill_sql.REVISION,
+        admin_skill_sql.upgrade_statements,
+        admin_skill_sql.downgrade_statements,
+    ),
+    Revision(
+        admin_integrations_sql.REVISION,
+        admin_integrations_sql.upgrade_statements,
+        admin_integrations_sql.downgrade_statements,
+    ),
+    Revision(
+        admin_permission_sql.REVISION,
+        admin_permission_sql.upgrade_statements,
+        admin_permission_sql.downgrade_statements,
+    ),
+    Revision(
+        admin_entitlement_sql.REVISION,
+        admin_entitlement_sql.upgrade_statements,
+        admin_entitlement_sql.downgrade_statements,
+    ),
+    Revision(
+        admin_monitor_sql.REVISION,
+        admin_monitor_sql.upgrade_statements,
+        admin_monitor_sql.downgrade_statements,
+    ),
+    Revision(
+        role_write_sql.REVISION,
+        role_write_sql.upgrade_statements,
+        role_write_sql.downgrade_statements,
     ),
 )
 BASE = "base"  # no revision applied

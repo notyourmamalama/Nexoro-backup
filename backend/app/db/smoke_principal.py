@@ -1,6 +1,6 @@
-"""DS-1 end-to-end smoke test on nexoro-test, as ``nexoro_app``, with ONE login and no retry.
+"""DS-1 end-to-end smoke test on nexoro-test or nexoro-staging as ``nexoro_app``, ONE login.
 
-    python -m app.db.smoke_principal --env test
+    python -m app.db.smoke_principal --env test|staging
 
 What it proves, in separate transactions on that one connection (a random user id that does not
 exist, so every successful lookup returns ZERO rows):
@@ -13,9 +13,10 @@ exist, so every successful lookup returns ZERO rows):
 - ``nexoro_app`` cannot read the identity tables or the signing keys directly (42501).
 
 Nothing is written (every transaction is rolled back). Only SQLSTATE codes and PASS/FAIL are
-printed: never a token, the key or any row. TEST only: the Part C guard, ``nexoro_app`` credentials
-and the signing key come from ``backend/.env.test``; the connection is pinned to one pooler address
-so libpq cannot fall back to a second one (a second login).
+printed: never a token, the key or any row. Test or staging only, each behind its own guard (Part C,
+or ``require_staging_database``): ``nexoro_app`` credentials and the signing key come from that
+environment's own file (``backend/.env.test`` or ``backend/.env.staging``); the connection is
+pinned to one pooler address so libpq cannot fall back to a second one (a second login).
 """
 
 import argparse
@@ -29,13 +30,13 @@ from typing import Any
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.core.env_files import BACKEND_DIR, EnvFileMissingError, read_env_file
+from app.core.env_files import BACKEND_DIR, EnvFileMissingError, EnvKind, read_env_file
 from app.db.bootstrap import BootstrapError, Resolve, pinned_address
 from app.db.bootstrap_config import app_role_settings_from_mapping
 from app.db.composition import APP_PASSWORD_VARIABLE
 from app.db.engine import create_app_engine
-from app.db.errors import DatabaseConfigError, TestIsolationError
-from app.db.guard import require_test_database
+from app.db.errors import DatabaseConfigError, StagingIsolationError, TestIsolationError
+from app.db.guard import require_staging_database, require_test_database
 from app.db.principal_context import SETTING_NAME, PrincipalContextSigner
 from app.db.wiring import KEY_ID_VARIABLE, KEY_VARIABLE, load_context_key
 
@@ -139,14 +140,20 @@ def checks(
 
 def run(
     *,
+    env: EnvKind = "test",
     backend_dir: Path | None = None,
     engine_factory: Callable[..., Any] | None = None,
     resolve: Resolve | None = None,
     clock: Callable[[], float] = time.time,
 ) -> list[Check]:
     bdir = backend_dir or BACKEND_DIR
-    settings = require_test_database(bdir)  # Part C guard: nexoro-test or refusal
-    values = read_env_file("test", bdir, (APP_PASSWORD_VARIABLE, KEY_ID_VARIABLE, KEY_VARIABLE))
+    if env == "test":
+        settings = require_test_database(bdir)  # Part C guard: nexoro-test or refusal
+    elif env == "staging":
+        settings = require_staging_database(bdir)  # its own file, its own guard
+    else:  # never dev or anything else
+        raise DatabaseConfigError("the smoke test runs on test or staging only")
+    values = read_env_file(env, bdir, (APP_PASSWORD_VARIABLE, KEY_ID_VARIABLE, KEY_VARIABLE))
     key = load_context_key(values)
     if key is None:
         raise DatabaseConfigError(f"{KEY_ID_VARIABLE} and {KEY_VARIABLE} are not set")
@@ -172,11 +179,17 @@ def run(
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.db.smoke_principal", description=__doc__)
-    parser.add_argument("--env", choices=("test",), required=True)  # TEST only, by construction
-    parser.parse_args(argv)
+    parser.add_argument("--env", choices=("test", "staging"), required=True)  # never dev
+    args = parser.parse_args(argv)
     try:
-        results = run()
-    except (BootstrapError, DatabaseConfigError, TestIsolationError, EnvFileMissingError) as exc:
+        results = run(env=args.env)
+    except (
+        BootstrapError,
+        DatabaseConfigError,
+        TestIsolationError,
+        StagingIsolationError,
+        EnvFileMissingError,
+    ) as exc:
         print(f"ERROR: {exc}")
         return 2
     for result in results:

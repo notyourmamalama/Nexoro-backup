@@ -17,6 +17,7 @@ from uuid import UUID
 
 from app import telemetry
 from app.agents.service import MANAGE_ROLES
+from app.comms.models import CallSession
 from app.connectors.models import Execution, ExecutionStatus
 from app.core.security.contracts import (
     PermissionDeniedError,
@@ -24,6 +25,7 @@ from app.core.security.contracts import (
     TenantPrincipal,
     TenantRole,
 )
+from app.core.security.service_identity import ServicePrincipal
 from app.memory.repository import ClaimFence, StaleClaimError
 from app.skills.errors import ConflictError
 from app.tasks.models import Task
@@ -179,6 +181,25 @@ class UsageService:
                 agent_id=execution.agent_id, occurred_at=execution.created_at,
                 provenance={"status": execution.status.value, "tool_version": execution.tool_version, "duration_ms": execution.duration_ms, **({"error_code": execution.error_code} if execution.error_code else {})},
             ),
+        )  # fmt: skip
+
+    def record_phone_call(
+        self, service: ServicePrincipal, call: CallSession, provider: str
+    ) -> None:
+        """One inbound call's seconds, once per call record (S4-T19a). Written for the verified
+        service identity that received the delivery; no cost is attached: none is reported."""
+        if not isinstance(service, ServicePrincipal) or call.duration_seconds is None:
+            raise PermissionDeniedError
+        if call.tenant_id != service.principal.tenant.tenant_id:
+            raise TenantNotFoundError
+        self._repo.insert(
+            service.principal,
+            UsageCreate(
+                category=Category.EXTERNAL_API, resource_id="phone.inbound_call", provider=provider,
+                quantity=Decimal(call.duration_seconds), unit="second", source="phone_webhook",
+                idempotency_key=f"phone_call:{call.id}", occurred_at=call.created_at,
+            ),
+            None,
         )  # fmt: skip
 
     def record_model_call(

@@ -188,6 +188,7 @@ def download_source(source_id: str, principal: Principal, service: Service) -> R
             "Content-Disposition": f'attachment; filename="{name}"',
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "sandbox",
+            "Cache-Control": "no-store",  # a returned Response skips the router's no_store
         },
     )
 

@@ -125,10 +125,10 @@ def test_revoking_marks_the_connection_and_deletes_the_credential_atomically(
     repo: pg.PostgresConnectorRepository, db: FakeDatabase
 ) -> None:
     cid = uuid4()
-    assert repo.revoke_connection(principal(), cid) is None
+    assert repo.revoke_connection(principal(), cid, "unconfirmed") is None
     assert pg._WIPE_CREDENTIAL not in statements(db)  # not active: nothing to wipe
     db.script[pg._REVOKE] = [connection_row(id=cid, status="revoked", revoked_at=STAMP)]
-    revoked = repo.revoke_connection(principal(), cid)
+    revoked = repo.revoke_connection(principal(), cid, "unconfirmed")
     assert revoked is not None and revoked.status is ConnectionStatus.REVOKED
     order = statements(db)
     assert order.index(pg._REVOKE) < order.index(pg._WIPE_CREDENTIAL)

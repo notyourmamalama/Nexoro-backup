@@ -30,6 +30,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from sqlalchemy.engine import Engine
 
+from app.admin.postgres import PostgresAdminTenantRepository
 from app.agents.postgres import PostgresAgentRepository
 from app.api.deps import get_token_verifier
 from app.comms.draft_postgres import PostgresDraftLedger
@@ -146,6 +147,7 @@ def build_api(environ: Mapping[str, str], engine: Engine, settings: Settings) ->
         sandbox=PostgresSandboxRepository(engine, signer),
         files=PostgresFileRepository(engine, signer),
         channels=PostgresChannelRepository(engine, signer),
+        admin_tenants=PostgresAdminTenantRepository(engine, signer),
         replies=PostgresReplyRepository(engine, signer),
         draft_ledger=PostgresDraftLedger(engine, signer),
         file_storage=storage_from_environ(environ),

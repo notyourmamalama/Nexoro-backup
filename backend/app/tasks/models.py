@@ -67,6 +67,11 @@ def _plain_json_object(value: dict[str, Any]) -> dict[str, Any]:
 Payload = Annotated[dict[str, Any], AfterValidator(_plain_json_object)]
 
 
+class PublicValidationError(ValueError):
+    """A refusal whose message is fixed platform text, so the API may show it. Never put anything
+    that was submitted into it: every other validation message is withheld from the caller."""
+
+
 class TaskStatus(StrEnum):
     PENDING = "pending"
     QUEUED = "queued"
@@ -184,7 +189,7 @@ class StepCreate(_Strict):
     @classmethod
     def _no_step_identity(cls, data: Any) -> Any:
         if isinstance(data, dict) and STEP_AGENT_FIELDS & data.keys():
-            raise ValueError(
+            raise PublicValidationError(
                 "steps run under the task's agent and pinned version and cannot name another; "
                 "delegate a child task to use a different agent"
             )

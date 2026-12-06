@@ -222,6 +222,9 @@ class ApprovedTrigger:
     owner: ApprovedRole
     function: ApprovedFunction
     record: ApprovalRecord
+    # True: absence is reported as INFO (a hook Supabase ships on some projects only). When it IS
+    # present it is checked exactly like any other approval.
+    optional_if_absent: bool = False
 
 
 @dataclass(frozen=True)
@@ -462,6 +465,7 @@ APPROVED_EVENT_TRIGGERS: Final[tuple[ApprovedTrigger, ...]] = (
             reviewed_on="2026-11-16",
             decisions_anchor="ensure-rls",
         ),
+        optional_if_absent=True,
     ),
     ApprovedTrigger(
         name="issue_graphql_placeholder",
@@ -783,18 +787,18 @@ APPROVED_EVENT_TRIGGERS: Final[tuple[ApprovedTrigger, ...]] = (
             acl_is_default=False,
             execute_acl=(("PUBLIC", False), ("postgres", True), ("supabase_admin", False)),
             effective_executors=None,
-            definition_sha256="2b4b5d702ddf70fbd1a05c9825f9f9016d5c0ef97dd3df5f5b012ea23d9b94b1",
+            definition_sha256="66c99caf2c3af1e5160a809bbd7dc47ae9fb7e583d782168a67402965864c0c2",
             record=ApprovalRecord(
                 reviewed_by="Claude Sonnet 5.5 (AI-assisted technical review)",
                 approved_by="Atul (human project owner)",
-                reviewed_on="2026-11-16",
+                reviewed_on="2026-12-06",
                 decisions_anchor="pgrst-ddl-watch",
             ),
         ),
         record=ApprovalRecord(
             reviewed_by="Claude Sonnet 5.5 (AI-assisted technical review)",
             approved_by="Atul (human project owner)",
-            reviewed_on="2026-11-16",
+            reviewed_on="2026-12-06",
             decisions_anchor="pgrst-ddl-watch",
         ),
     ),
@@ -850,18 +854,18 @@ APPROVED_EVENT_TRIGGERS: Final[tuple[ApprovedTrigger, ...]] = (
             acl_is_default=False,
             execute_acl=(("PUBLIC", False), ("postgres", True), ("supabase_admin", False)),
             effective_executors=None,
-            definition_sha256="3a2696133853e17a0456cbfbb233a03815f50895492143e84df983b558d76593",
+            definition_sha256="853337f0cff2faf3f88c785e0a8a1910b60f9967ed5f9f1f6df4ea0c18a37385",
             record=ApprovalRecord(
                 reviewed_by="Claude Sonnet 5.5 (AI-assisted technical review)",
                 approved_by="Atul (human project owner)",
-                reviewed_on="2026-11-16",
+                reviewed_on="2026-12-06",
                 decisions_anchor="pgrst-drop-watch",
             ),
         ),
         record=ApprovalRecord(
             reviewed_by="Claude Sonnet 5.5 (AI-assisted technical review)",
             approved_by="Atul (human project owner)",
-            reviewed_on="2026-11-16",
+            reviewed_on="2026-12-06",
             decisions_anchor="pgrst-drop-watch",
         ),
     ),
@@ -1056,14 +1060,14 @@ APPROVED_FINDING_DISPOSITIONS: Final[tuple[FindingDisposition, ...]] = (
         trigger="pgrst_ddl_watch",
         function_schema="extensions",
         function_name="pgrst_ddl_watch",
-        function_sha256="2b4b5d702ddf70fbd1a05c9825f9f9016d5c0ef97dd3df5f5b012ea23d9b94b1",
+        function_sha256="66c99caf2c3af1e5160a809bbd7dc47ae9fb7e583d782168a67402965864c0c2",
         finding_type="invoker search_path",
         finding_detail="function SET clause: search_path=(empty): pg_temp is not listed exactly once and last, so the session's temporary schema is searched first for tables, views and types",
         rationale="The function is SECURITY INVOKER and runs as the role issuing the DDL; a pg_temp schema belongs to one session, so the unqualified type names in the body can only be hijacked by that same session, which gains no privilege it lacks; the body has no dynamic SQL; analysis is AI-assisted, no independent human review is claimed",
         record=ApprovalRecord(
             reviewed_by="Claude Sonnet 5.5 (AI-assisted technical review)",
             approved_by="Atul (human project owner)",
-            reviewed_on="2026-11-16",
+            reviewed_on="2026-12-06",
             decisions_anchor="disposition-pgrst-ddl-watch-invoker-search-path",
         ),
     ),
@@ -1072,14 +1076,14 @@ APPROVED_FINDING_DISPOSITIONS: Final[tuple[FindingDisposition, ...]] = (
         trigger="pgrst_drop_watch",
         function_schema="extensions",
         function_name="pgrst_drop_watch",
-        function_sha256="3a2696133853e17a0456cbfbb233a03815f50895492143e84df983b558d76593",
+        function_sha256="853337f0cff2faf3f88c785e0a8a1910b60f9967ed5f9f1f6df4ea0c18a37385",
         finding_type="invoker search_path",
         finding_detail="function SET clause: search_path=(empty): pg_temp is not listed exactly once and last, so the session's temporary schema is searched first for tables, views and types",
         rationale="The function is SECURITY INVOKER and runs as the role issuing the DDL; a pg_temp schema belongs to one session, so the unqualified type names in the body can only be hijacked by that same session, which gains no privilege it lacks; the body has no dynamic SQL; analysis is AI-assisted, no independent human review is claimed",
         record=ApprovalRecord(
             reviewed_by="Claude Sonnet 5.5 (AI-assisted technical review)",
             approved_by="Atul (human project owner)",
-            reviewed_on="2026-11-16",
+            reviewed_on="2026-12-06",
             decisions_anchor="disposition-pgrst-drop-watch-invoker-search-path",
         ),
     ),

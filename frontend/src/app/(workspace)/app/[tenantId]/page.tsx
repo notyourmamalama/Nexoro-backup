@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { Suspense, useEffect, useState, type FormEvent } from "react";
 
 import { TeamPanel } from "@/components/agent-team";
+import { Dashboard } from "@/components/dashboard";
 import { useGuard } from "@/components/use-guard";
 import {
   createConversation,
@@ -14,7 +15,7 @@ import {
   type Agent,
   type Conversation,
 } from "@/lib/api/nexoro";
-import { clearSession } from "@/lib/auth/session";
+import { signOutAndLeave } from "@/lib/auth/session";
 
 const SUGGESTIONS = [
   "Plan our launch week for the new product.",
@@ -52,7 +53,8 @@ function Workspace() {
       router.push(`/app/${tenantId}/chat/${conversation.id}`);
     } catch (e) {
       setError(explain(e, "Could not open a conversation. Please try again."));
-      setBusy(false);
+    } finally {
+      setBusy(false); // Next keeps this page when it is left: without this, Back finds the buttons stuck
     }
   }
 
@@ -65,11 +67,13 @@ function Workspace() {
     try {
       const conversation = await createConversation(tenantId, lead.id, content.slice(0, 60));
       const turn = await sendTurn(tenantId, conversation.id, content, crypto.randomUUID());
+      setText(""); // sent: a kept page must not offer it again
       router.push(
         `/app/${tenantId}/chat/${conversation.id}${turn.task_id ? `?task=${turn.task_id}` : ""}`,
       );
     } catch (e) {
       setError(explain(e, "Could not send that. Please try again."));
+    } finally {
       setBusy(false);
     }
   }
@@ -80,10 +84,7 @@ function Workspace() {
         <h1 className="text-2xl font-semibold tracking-tight">Your workspace</h1>
         <button
           type="button"
-          onClick={() => {
-            clearSession();
-            router.replace("/login");
-          }}
+          onClick={signOutAndLeave}
           className="text-sm text-neutral-600 underline dark:text-neutral-400"
         >
           Sign out
@@ -145,6 +146,8 @@ function Workspace() {
         </form>
       </section>
 
+      <Dashboard key={tenantId} tenantId={tenantId} />
+
       <section aria-labelledby="team">
         <h2 id="team" className="mb-2 font-medium">
           Your team
@@ -167,7 +170,7 @@ function Workspace() {
               href={`/app/${tenantId}/replies`}
               className="mt-2 ml-4 inline-block text-sm underline"
             >
-              Emails to review
+              Replies to review
             </Link>
           </>
         )}

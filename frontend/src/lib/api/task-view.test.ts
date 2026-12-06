@@ -9,6 +9,9 @@ import {
   isActive,
   isCustomerTask,
   lastChange,
+  filterStatuses,
+  goalText,
+  refreshHead,
   newestFirst,
   orderedSteps,
   relatedProposals,
@@ -38,6 +41,7 @@ const proposal = (over: Partial<ReplyProposal> = {}): ReplyProposal =>
   ({
     id: "r1",
     agent_id: "a1",
+    connection_id: "c1",
     origin_task_id: "t1",
     send_task_id: "t2",
     recipient: "jane@example.com",
@@ -151,7 +155,9 @@ describe("email proposals and the audit history", () => {
     id: "ap1",
     task_id: "t2",
     agent_id: "a1",
+    connection_id: "c1",
     tool_id: "agentidentity.send_message",
+    payload: {},
     payload_digest: "ad083573b6cab480d1ed832feb48ff4",
     status: "consumed",
     requested_by: "svc",
@@ -170,7 +176,7 @@ describe("email proposals and the audit history", () => {
     const decision = rows.find((r) => r.what.startsWith("Approved version ad083573b6ca"));
     expect(decision?.who).toBe("You");
     expect(
-      rows.some((r) => r.what.includes("Accepted by the email provider") && r.what.includes("m-1")),
+      rows.some((r) => r.what.includes("Accepted by the provider") && r.what.includes("m-1")),
     ).toBe(true);
     expect(rows.some((r) => r.what === "Approval requested")).toBe(true);
   });
@@ -184,7 +190,24 @@ describe("email proposals and the audit history", () => {
     const r = rows.find((x) => x.what.startsWith("Rejected"));
     expect(r?.what).toContain("not this one");
     expect(r?.who).toBe("A team member");
-    expect(rows.some((x) => x.what.includes("Accepted by the email provider"))).toBe(false);
+    expect(rows.some((x) => x.what.includes("Accepted by the provider"))).toBe(false);
+  });
+  it("names the person who edited a version, with that version", () => {
+    const edited: TaskEvent = {
+      seq: 3,
+      task_id: "t2",
+      type: "approval.requested",
+      agent_id: null,
+      data: { edited_by: "owner1", payload_digest: "fe69fa3b48d6c1b7" },
+      created_at: "2026-12-01T10:00:30Z",
+    };
+    const row = (me: string) =>
+      auditRows(proposal(), [edited], [], me).find((r) => r.what.startsWith("Edited"));
+    expect(row("owner1")).toMatchObject({
+      what: "Edited version fe69fa3b48d6: approval requested",
+      who: "You",
+    });
+    expect(row("member1")?.who).toBe("A team member");
   });
   it("leaves internal step bookkeeping out of the history", () => {
     const withStep: TaskEvent[] = [
@@ -207,17 +230,30 @@ describe("email proposals and the audit history", () => {
 });
 
 describe("the task history filters", () => {
-  const t = (status: Task["status"]) => task({ status });
-  it("filters by what the customer cares about", async () => {
-    const { matchesFilter } = await import("./task-view");
-    expect(matchesFilter(t("running"), "active")).toBe(true);
-    expect(matchesFilter(t("awaiting_approval"), "active")).toBe(true);
-    expect(matchesFilter(t("completed"), "active")).toBe(false);
-    expect(matchesFilter(t("awaiting_approval"), "awaiting_approval")).toBe(true);
-    expect(matchesFilter(t("failed"), "failed")).toBe(true);
-    expect(matchesFilter(t("cancelled"), "failed")).toBe(true);
-    expect(matchesFilter(t("completed"), "failed")).toBe(false);
-    expect(matchesFilter(t("completed"), "all")).toBe(true);
+  it("asks the server for what the customer cares about", () => {
+    expect(filterStatuses("all")).toEqual([]);
+    expect(filterStatuses("active")).toContain("awaiting_approval");
+    expect(filterStatuses("active")).not.toContain("completed");
+    expect(filterStatuses("failed")).toEqual(["failed", "cancelled"]);
+    expect(filterStatuses("completed")).toEqual(["completed"]);
+  });
+});
+
+describe("re-reading the newest page of history", () => {
+  const rows = (...ids: string[]) => ids.map((id) => task({ id }));
+  const ids = (list: Task[]) => list.map((t) => t.id);
+
+  it("keeps the older pages already loaded, without duplicates or gaps", () => {
+    const held = rows("5", "4", "3", "2", "1");
+    expect(ids(refreshHead(held, rows("6", "5"), 2))).toEqual(["6", "5", "4", "3", "2", "1"]);
+  });
+
+  it("drops them when the new page no longer joins up, rather than skipping tasks", () => {
+    expect(ids(refreshHead(rows("2", "1"), rows("9", "8"), 2))).toEqual(["9", "8"]);
+  });
+
+  it("trusts a short page as the whole list", () => {
+    expect(ids(refreshHead(rows("3", "2", "1"), rows("2"), 2))).toEqual(["2"]);
   });
 });
 
@@ -254,5 +290,33 @@ describe("the task detail's steps and activity", () => {
         (r) => r.what,
       ),
     ).toEqual(["Task created", "Completed"]);
+  });
+});
+
+describe("the goal shown for a request", () => {
+  const step = (prompt: string): Step => ({
+    id: "s",
+    step_order: 1,
+    title: "reply",
+    input: { model: { prompt } },
+    status: "completed",
+    agent_id: null,
+    error_code: null,
+    started_at: null,
+    completed_at: null,
+  });
+
+  it("is the whole chat request, not its shortened title", () => {
+    const chat = task({ title: "Reply: Plan", description: "", idempotency_key: "turn:1" });
+    expect(goalText(chat, [step("Plan the launch and book the venue")])).toContain(
+      "book the venue",
+    );
+    expect(goalText(chat, [])).toBe("Reply: Plan");
+  });
+
+  it("never shows another task's internal prompt", () => {
+    expect(goalText(task({ idempotency_key: null }), [step("internal instructions")])).toBe(
+      "Plan our launch week",
+    );
   });
 });

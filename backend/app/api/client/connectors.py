@@ -148,14 +148,16 @@ def list_connections(
     rows = service.list_connections(
         principal, status=connection_status, connector_id=connector_id, limit=limit
     )
-    return [connection_out(c) for c in rows]
+    refused = service.refused_connections(principal)  # after the permission check above
+    return [connection_out(c, refused) for c in rows]
 
 
 @router.get("/connections/{connection_id}", response_model=ConnectionOut)
 def read_connection(
     connection_id: str, principal: Principal, service: Connections
 ) -> ConnectionOut:
-    return connection_out(service.get(principal, _uuid(connection_id)))
+    connection = service.get(principal, _uuid(connection_id))
+    return connection_out(connection, service.refused_connections(principal))
 
 
 @router.post("/connections/{connection_id}/revoke", response_model=ConnectionOut)

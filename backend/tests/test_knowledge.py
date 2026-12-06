@@ -1047,6 +1047,7 @@ def test_the_api_ingests_raw_bodies_serves_the_original_as_an_opaque_attachment_
     assert download.headers["x-content-type-options"] == "nosniff" and download.headers[
         "content-disposition"
     ].startswith("attachment;")
+    assert download.headers["cache-control"] == "no-store"
     hits = lab.send("GET", "/knowledge/search?q=Berlin", "owner_a").json()
     assert (
         hits

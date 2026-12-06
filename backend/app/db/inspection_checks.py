@@ -1825,7 +1825,12 @@ def evaluate_event_triggers(
             pinned_search_path,
         )
     for missing in sorted({a.name for a in approved} - {str(n) for n in names}):
-        findings.append(Finding(s, f"trigger {missing}", "ATTENTION", "approved but not found"))
+        optional = any(a.name == missing and a.optional_if_absent for a in approved)
+        findings.append(
+            Finding(s, f"trigger {missing}", "INFO", "approved as optional; not present")
+            if optional
+            else Finding(s, f"trigger {missing}", "ATTENTION", "approved but not found")
+        )
     return findings
 
 
@@ -1907,16 +1912,20 @@ def evaluate_rls_auto_enable(
             else f"PostgreSQL {major} not reviewed"
         )
         return [Finding(s, "server version", "UNKNOWN", reason), limits]
-    findings = _function_findings(
-        s,
-        subject,
-        details,
-        executors,
-        roles,
-        schema_privileges,
-        validated.function,
-        pinned_search_path,
-    )
+    users = [t for t in validated.triggers if t.function == validated.function]
+    if details == [] and users and all(t.optional_if_absent for t in users):
+        findings = [Finding(s, subject, "INFO", "approved as optional; not present")]
+    else:
+        findings = _function_findings(
+            s,
+            subject,
+            details,
+            executors,
+            roles,
+            schema_privileges,
+            validated.function,
+            pinned_search_path,
+        )
     findings += _rls_specific_findings(details)
     findings.append(_attachment_finding(trigger_rows))
     findings += _dependency_findings(dependencies)

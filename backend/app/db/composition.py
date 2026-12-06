@@ -31,7 +31,7 @@ from app.comms.pubsub import (
     load_push_config,
 )
 from app.comms.reply_postgres import PostgresReplyRepository
-from app.comms.service import ChannelService
+from app.comms.service import ChannelService, channel_guards
 from app.connectors import agentidentity, agentmail, crypto, gmail
 from app.connectors.executor import ToolExecutor
 from app.connectors.postgres import PostgresConnectorRepository
@@ -237,6 +237,7 @@ def build_test_dispatcher(
             agentmail.CONNECTOR_ID: channel_service.guard,
             agentidentity.CONNECTOR_ID: channel_service.guard,
             gmail.SEND_TOOL: channel_service.guard,  # only the send tool is mailbox-bound
+            **channel_guards(registry, channel_service.guard),
         },
         journal=DraftJournal(channel_repository, draft_ledger),
     )

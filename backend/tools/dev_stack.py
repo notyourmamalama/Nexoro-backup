@@ -69,6 +69,8 @@ ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
 TENANT = uuid5(NAMESPACE_URL, "nexoro-dev-stack:tenant")
 DEMO_USER = uuid5(NAMESPACE_URL, "nexoro-dev-stack:demo-owner")
 SERVICE_USER = uuid5(NAMESPACE_URL, "nexoro-dev-stack:worker-service")
+# who a verified webhook delivery acts as: a viewer, never the worker. Used only if NEXORO_WEBHOOK_TARGETS names it.
+WEBHOOK_USER = uuid5(NAMESPACE_URL, "nexoro-dev-stack:webhook-service")
 DEV_REF, DEV_URL = "devlocalstack", "https://devlocalstack.supabase.test"
 ISSUER = f"{DEV_URL}/auth/v1"
 ALIASES = ("nano", "worker", "boss")
@@ -317,7 +319,11 @@ def seed(cluster: Cluster, owners: list[UUID], model_delay: float) -> dict[str, 
     """One tenant, its owners, one worker service identity, a Lead and the specialists (through the real services)."""
     with cluster.admin() as conn:
         conn.execute("INSERT INTO nexoro.tenants (id) VALUES (%s)", [TENANT])
-        for user, role in [*[(o, "owner") for o in owners], (SERVICE_USER, "member")]:
+        for user, role in [
+            *[(o, "owner") for o in owners],
+            (SERVICE_USER, "member"),
+            (WEBHOOK_USER, "viewer"),
+        ]:
             conn.execute("INSERT INTO nexoro.users (id) VALUES (%s)", [user])
             conn.execute(
                 "INSERT INTO nexoro.memberships (user_id, tenant_id, role, status) VALUES (%s, %s, %s, 'active')",
@@ -510,6 +516,7 @@ def main(argv: list[str] | None = None) -> int:
         for name in (
             "NEXORO_WEBHOOK_TARGETS",
             "NEXORO_MAILBOX_PULL_SECONDS",
+            "NEXORO_WORKER_BACKOFF_SECONDS",  # S5-T11: a short rest for a suspended workspace, local only
         ):  # S4-T21: the scheduled email step
             if os.environ.get(
                 name

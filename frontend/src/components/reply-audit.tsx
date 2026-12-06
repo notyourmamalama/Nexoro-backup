@@ -57,7 +57,7 @@ export function ReplyAudit({
         Prepared by {agent ?? "an agent"}
         {" · "}
         <Link href={`/app/${tenantId}/tasks/${proposal.origin_task_id}`} className="underline">
-          the task behind this email
+          the task behind this reply
         </Link>
       </p>
       {unavailable ? (

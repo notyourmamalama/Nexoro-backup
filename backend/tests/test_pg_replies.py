@@ -392,6 +392,16 @@ def test_a_revision_is_a_new_proposal_chained_to_the_old_one_and_concurrent_revi
     with pytest.raises(ConflictError):
         r.replies.approve(r.w.po, new.id, p.payload_digest)  # the old hash covers nothing new
     assert r.replies.approve(r.w.po, new.id, new.payload_digest).status is ReplyStatus.APPROVED
+    stored = {e.type.value: e for e in stack.tasks.events(r.w.po, new.send_task_id)}
+    asked_event, decided_event = stored["approval.requested"], stored["approval.approved"]
+    assert asked_event.data["edited_by"] == str(r.w.po.user_id) == str(decided_event.actor_id)
+    assert asked_event.actor_id == r.w.service.principal.user_id != r.w.po.user_id  # the requester
+    with pytest.raises(DbError):  # the record cannot be rewritten by the application
+        stack.sql(
+            r.w.owner,
+            "UPDATE nexoro.task_events SET data = '{}' WHERE task_id = %s",
+            (new.send_task_id,),
+        )
     with pytest.raises(TenantNotFoundError):
         other.replies.revise(principal_of(other.w.owner), other.w.service, p.id, body="x")
     with pytest.raises(DbError):

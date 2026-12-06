@@ -101,6 +101,21 @@ _LIST_EVENTS = (
     f"SELECT {_EVENT_COLUMNS} FROM nexoro.connection_events WHERE tenant_id = %s "
     "AND connection_id = %s ORDER BY created_at DESC, id DESC LIMIT %s"
 )
+_CONNECTED_ACCOUNT = (
+    "SELECT detail->>'account' FROM nexoro.connection_events WHERE tenant_id = %s "
+    "AND connection_id = %s AND event_type = 'created' LIMIT 1"
+)
+_NOTE_REFUSAL = (
+    "INSERT INTO nexoro.connection_refresh_refusals (tenant_id, connection_id, credential_version) "
+    "VALUES (%s, %s, %s) ON CONFLICT (tenant_id, connection_id) DO UPDATE "
+    "SET credential_version = EXCLUDED.credential_version, refused_at = pg_catalog.now() "
+    "WHERE connection_refresh_refusals.credential_version <= EXCLUDED.credential_version"
+)
+_REFUSED = (
+    "SELECT r.connection_id FROM nexoro.connection_refresh_refusals AS r "
+    "JOIN nexoro.connections AS c ON c.id = r.connection_id AND c.tenant_id = r.tenant_id "
+    "WHERE r.tenant_id = %s AND c.status = 'active' AND c.credential_version = r.credential_version"
+)
 _WIPE_CREDENTIAL = (
     "DELETE FROM nexoro.connection_credentials WHERE tenant_id = %s AND connection_id = %s"
 )
@@ -208,6 +223,7 @@ class PostgresConnectorRepository:
                 connector=new.connector_id,
                 scopes=list(new.scopes),
                 expires_at=new.expires_at.isoformat() if new.expires_at else None,
+                account=new.account,
             )
             return _connection(stored, tenant)
 
@@ -288,7 +304,7 @@ class PostgresConnectorRepository:
         return result
 
     def revoke_connection(
-        self, principal: TenantPrincipal, connection_id: UUID
+        self, principal: TenantPrincipal, connection_id: UUID, provider_revocation: str
     ) -> Connection | None:
         tenant = principal.tenant.tenant_id
 
@@ -297,7 +313,13 @@ class PostgresConnectorRepository:
             if row is None:
                 return None
             c.exec_driver_sql(_WIPE_CREDENTIAL, (tenant, connection_id))
-            _event(c, principal, connection_id, ConnectionEventType.REVOKED)
+            _event(
+                c,
+                principal,
+                connection_id,
+                ConnectionEventType.REVOKED,
+                provider_revocation=provider_revocation,
+            )
             return _connection(row, tenant)
 
         result: Connection | None = self._run(principal, work)
@@ -386,6 +408,18 @@ class PostgresConnectorRepository:
         result: Connection | None = self._run(principal, work)
         return result
 
+    def log_event(
+        self,
+        principal: TenantPrincipal,
+        connection_id: UUID,
+        kind: ConnectionEventType,
+        agent_id: UUID | None = None,
+        **detail: Any,
+    ) -> None:
+        self._run(
+            principal, lambda c: _event(c, principal, connection_id, kind, agent_id, **detail)
+        )
+
     def list_events(
         self, principal: TenantPrincipal, connection_id: UUID, limit: int
     ) -> list[ConnectionEvent]:
@@ -394,6 +428,24 @@ class PostgresConnectorRepository:
             principal, lambda c: _rows(c, _LIST_EVENTS, (tenant, connection_id, limit))
         )
         return [_build(ConnectionEvent, _EVENT_COLUMNS.split(", "), r, tenant) for r in rows]
+
+    def record_refresh_refusal(
+        self, principal: TenantPrincipal, connection_id: UUID, credential_version: int
+    ) -> None:
+        params = (principal.tenant.tenant_id, connection_id, credential_version)
+        self._run(principal, lambda c: c.exec_driver_sql(_NOTE_REFUSAL, params) and None)
+
+    def refused_connections(self, principal: TenantPrincipal) -> set[UUID]:
+        tenant = principal.tenant.tenant_id
+        rows: list[Row] = self._run(principal, lambda c: _rows(c, _REFUSED, (tenant,)))
+        return {UUID(str(r[0])) for r in rows}
+
+    def connected_account(self, principal: TenantPrincipal, connection_id: UUID) -> str | None:
+        tenant = principal.tenant.tenant_id
+        rows: list[Row] = self._run(
+            principal, lambda c: _rows(c, _CONNECTED_ACCOUNT, (tenant, connection_id))
+        )
+        return str(rows[0][0]) if rows and rows[0][0] is not None else None
 
     def insert_oauth_state(self, principal: TenantPrincipal, new: NewOAuthState) -> datetime:
         params = (

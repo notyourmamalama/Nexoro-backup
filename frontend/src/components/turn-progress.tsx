@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import { SignedOutError } from "@/lib/api/client";
@@ -11,7 +12,8 @@ import {
   type TaskProgress,
   type TaskResult,
 } from "@/lib/api/nexoro";
-import { buildTimeline, type StepState } from "@/lib/api/timeline";
+import { failureText } from "@/lib/api/task-view";
+import { buildTimeline, needsApproval, type StepState } from "@/lib/api/timeline";
 
 const POLL_MS = 1500;
 
@@ -101,7 +103,18 @@ export function TurnProgress({
         ))}
       </ol>
       {error ? <p className="mt-2 text-xs text-amber-600">{error}</p> : null}
+      {needsApproval(progress) ? (
+        <p role="status" className="mt-2 text-amber-700 dark:text-amber-400">
+          Waiting for your approval.{" "}
+          <Link href={`/app/${tenantId}/approvals`} className="underline">
+            Review it
+          </Link>
+        </p>
+      ) : null}
       {result ? <TeamReport result={result} /> : null}
+      <Link href={`/app/${tenantId}/tasks/${taskId}`} className="mt-2 inline-block underline">
+        Task details
+      </Link>
     </section>
   );
 }
@@ -110,8 +123,10 @@ function TeamReport({ result }: { result: TaskResult }) {
   if (result.state !== "completed") {
     return (
       <p role="alert" className="mt-3 text-red-700 dark:text-red-400">
-        This request {result.state === "cancelled" ? "was cancelled" : "could not be completed"}
-        {result.error_code ? ` (${result.error_code})` : ""}. Nothing further will happen.
+        This request {result.state === "cancelled" ? "was cancelled" : "could not be completed"}.{" "}
+        {result.state === "failed"
+          ? failureText(result.error_code)
+          : "Nothing further will happen."}
       </p>
     );
   }

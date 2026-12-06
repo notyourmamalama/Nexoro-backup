@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import type { FileInfo } from "./files";
 import type { Message, TaskProgress } from "./nexoro";
-import { buildTimeline, turnTask } from "./timeline";
+import { buildTimeline, deliverables, needsApproval, turnTask } from "./timeline";
 
 function progress(over: Partial<TaskProgress>): TaskProgress {
   return {
@@ -12,6 +13,8 @@ function progress(over: Partial<TaskProgress>): TaskProgress {
     status: "completed",
     error_code: null,
     agent_name: "Lead Agent",
+    consolidation_task_id: null,
+    consolidation_status: null,
     children: [
       {
         task_id: "c1",
@@ -104,5 +107,37 @@ describe("turnTask", () => {
   it("is null while there is no reply, and never borrows the next turn's task", () => {
     expect(turnTask([msg("staff", null)], 0)).toBeNull();
     expect(turnTask([msg("staff", null), msg("staff", null), msg("agent", "later")], 0)).toBeNull();
+  });
+});
+
+describe("approval and deliverables", () => {
+  const progress = {
+    task_id: "root",
+    status: "completed",
+    consolidation_task_id: "synth",
+    consolidation_status: "completed",
+    children: [{ task_id: "child", status: "awaiting_approval" }],
+  } as unknown as TaskProgress;
+
+  it("notices an approval wait on any part of the request", () => {
+    expect(needsApproval(progress)).toBe(true);
+    expect(needsApproval({ ...progress, children: [] })).toBe(false);
+    expect(
+      needsApproval({ ...progress, children: [], consolidation_status: "awaiting_approval" }),
+    ).toBe(true);
+  });
+
+  it("returns only files this request generated", () => {
+    const file = (id: string, task_id: string | null, direction = "generated") =>
+      ({ id, task_id, direction }) as FileInfo;
+    const files = [
+      file("a", "root"),
+      file("b", "child"),
+      file("c", "synth"),
+      file("d", "other"),
+      file("e", "root", "inbound"),
+      file("f", null),
+    ];
+    expect(deliverables(progress, files).map((f) => f.id)).toEqual(["a", "b", "c"]);
   });
 });

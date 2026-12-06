@@ -137,7 +137,13 @@ class Perm:
 
     def api_calls(self) -> int:
         """Requests that reached the Gmail API itself (the provider boundary)."""
-        return len([r for r in self.google.requests if str(r.url).startswith(gmail.API)])
+        return len(
+            [
+                r
+                for r in self.google.requests
+                if str(r.url).startswith(gmail.API) and not r.url.path.endswith("/profile")
+            ]  # the account lookup at sign-in is not a use of the mailbox
+        )
 
     def revoke_calls(self) -> int:
         return len([r for r in self.google.requests if str(r.url) == gmail.REVOKE_URL])

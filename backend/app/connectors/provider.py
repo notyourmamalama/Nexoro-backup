@@ -52,6 +52,19 @@ class Provider(Protocol):
     def execute(self, tool_id: str, args: dict[str, Any], access_token: str) -> dict[str, Any]: ...
 
 
+#: ``ProviderError`` codes of a token refresh that mean "refused", not an outage or a rate limit.
+REFRESH_REFUSALS = frozenset({"bad_request", "unauthorized", "forbidden"})
+
+
+@runtime_checkable
+class IdentityProvider(Protocol):
+    """An OAuth provider that can say which account a token belongs to."""
+
+    def account_identity(self, access_token: str) -> str:
+        """The provider's own answer for this token; ``ProviderError`` if it will not say."""
+        ...
+
+
 @runtime_checkable
 class ApiKeyProvider(Protocol):
     """Extra surface of a provider whose connections are API keys, not OAuth grants."""

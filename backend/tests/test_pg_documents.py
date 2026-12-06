@@ -422,6 +422,7 @@ def test_uploads_and_downloads_are_tenant_scoped_and_authenticated(product: Prod
     ).status_code in (403, 404)
     ok = product.get(team.a_owner, tenant, f"/files/{file_id}/content")
     assert ok.status_code == 200 and ok.content == b"tenant A private text"
+    assert ok.headers["cache-control"] == "no-store"  # not left on disk for the next person
     assert (
         ok.headers["content-disposition"].startswith("attachment;")
         and ok.headers["x-content-type-options"] == "nosniff"

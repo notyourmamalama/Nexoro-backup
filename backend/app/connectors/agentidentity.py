@@ -492,6 +492,8 @@ class AgentIdentityProvider:
                     found.ray_id or "-",
                 )
             raise ProviderError(_failure(response.status))
+        if method == "DELETE" and not response.body:
+            return {}
         try:
             data = json.loads(response.body)
         except ValueError:

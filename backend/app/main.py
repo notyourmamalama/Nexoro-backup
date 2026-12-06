@@ -8,12 +8,14 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
+from app.admin.postgres import AdminTenantRepository
 from app.agents.postgres import PostgresAgentRepository
 from app.agents.repository import AgentRepository
 from app.api import health, me
 from app.api.admin import router as admin_router
 from app.api.auth_errors import register_auth_error_handlers
 from app.api.client import channels as channel_routes
+from app.api.client import phone as phone_routes
 from app.api.client import router as client_router
 from app.comms.drafts import DraftLedger
 from app.comms.pubsub import KeySource, PushConfig
@@ -30,6 +32,7 @@ from app.core.security.redaction import install_redaction
 from app.core.security.service_identity import ServicePrincipal
 from app.db.errors import DatabaseConfigError
 from app.db.wiring import Directories, require_postgres_backed
+from app.entitlements import register_entitlement_handler
 from app.evaluation.criteria import EvaluationProvider
 from app.evaluation.postgres import PostgresEvaluationRepository
 from app.evaluation.repository import EvaluationRepository
@@ -80,6 +83,7 @@ def create_app(
     draft_ledger: DraftLedger | None = None,
     webhook_identities: Callable[[UUID], ServicePrincipal | None] | None = None,
     gmail_push: tuple[PushConfig, KeySource] | None = None,
+    admin_tenants: AdminTenantRepository | None = None,
 ) -> FastAPI:
     """Build the API application. Tests pass explicit ``Settings``.
 
@@ -154,6 +158,7 @@ def create_app(
     app.state.tool_registry = tool_registry
     app.state.credential_cipher = credential_cipher
     app.state.channel_repository = channels
+    app.state.admin_tenants = admin_tenants  # none: staff cannot create clients (503)
     app.state.reply_repository = replies
     app.state.draft_ledger = draft_ledger  # owner reconciliation; none: those routes answer 503
     app.state.webhook_identities = webhook_identities  # who a verified delivery acts as, per tenant
@@ -188,6 +193,7 @@ def create_app(
     install_redaction()
     register_auth_error_handlers(app)
     register_domain_error_handlers(app)
+    register_entitlement_handler(app)
 
     app.include_router(health.router)
     app.include_router(me.router)
@@ -195,8 +201,10 @@ def create_app(
     app.include_router(
         channel_routes.webhook_router
     )  # unauthenticated by design: signature-verified
+    app.include_router(phone_routes.router)
+    app.include_router(channel_routes.gmail_webhook_router)
     app.include_router(
-        channel_routes.gmail_webhook_router
+        channel_routes.channel_webhook_router
     )  # unauthenticated by design: Google OIDC
     app.include_router(admin_router)
     return app
