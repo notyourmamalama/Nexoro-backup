@@ -32,7 +32,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any
-from uuid import NAMESPACE_URL, UUID, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND))
@@ -353,6 +353,90 @@ def seed(cluster: Cluster, owners: list[UUID], model_delay: float) -> dict[str, 
     return ids
 
 
+def seed_unresolved_draft(cluster: Cluster, issuer_key: Any) -> None:
+    """S4-T11 screen check: one inbound email whose draft attempt left a ledger row in ``creating`` and whose task
+    ended, so the owner's replies page lists it. Real routes and services over the fake Agent Identity
+    (``--fake-mail``); the ledger row is the one thing written by SQL (an attempt that died is not reproducible)."""
+    import urllib.request
+
+    owner = principal_of(Member(TENANT, DEMO_USER, "owner"))
+    agents = AgentService(
+        PostgresAgentRepository(cluster.app_engine(pool_size=2), cluster.signer())
+    )
+    agent = agents.create(
+        owner,
+        AgentCreate(
+            name="Research Agent",
+            description="Answers research emails.",
+            instructions="Be brief.",
+            tier="nano",
+        ),
+    ).id
+    now = int(time.time())
+    claims = {
+        "iss": ISSUER,
+        "aud": "authenticated",
+        "sub": str(DEMO_USER),
+        "iat": now - 5,
+        "exp": now + 3600,
+    }
+    token = sign(claims, issuer_key, "ES256", "dev1")
+    base = f"http://127.0.0.1:{API_PORT}/api/v1/client/tenants/{TENANT}"
+
+    def call(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+        req = urllib.request.Request(  # noqa: S310 - loopback only
+            base + path,
+            method=method,
+            data=json.dumps(body if body is not None else {}).encode()
+            if method == "POST"
+            else None,
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=20) as response:  # noqa: S310
+            return json.loads(response.read() or b"null")
+
+    for _ in range(40):  # the API thread may still be starting
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{API_PORT}/health", timeout=2).close()  # noqa: S310
+            break
+        except OSError:
+            time.sleep(0.5)
+    connection = call(
+        "POST",
+        "/connections/api-key",
+        {"connector_id": "agentidentity", "label": "Demo mailbox", "api_key": "am_test_demo0001"},
+    )
+    channel = call(
+        "POST",
+        "/channels",
+        {
+            "connection_id": connection["id"],
+            "username": "research-agent",
+            "display_name": "Research Agent",
+            "agent_id": str(agent),
+        },
+    )
+    call("POST", f"/channels/{channel['id']}/sync")
+    [event] = call("GET", f"/channels/{channel['id']}/events")
+    task = call(  # no agent yet, so the worker never claims it; it names the email like the planner's task does
+        "POST",
+        "/tasks",
+        {
+            "title": "Draft a reply to the spring-offer quote request",
+            "input": {"inbound": {"event_id": event["id"]}},
+        },
+    )
+    call("POST", f"/tasks/{task['id']}/cancel")
+    with cluster.admin() as conn:
+        conn.execute("UPDATE nexoro.tasks SET agent_id = %s WHERE id = %s", [agent, task["id"]])
+        conn.execute(  # updated_at sits within the lookup window of the stand-in's draft time (FakeAid)
+            "INSERT INTO nexoro.channel_drafts (id, tenant_id, event_id, channel_id, task_id, agent_id, created_by, updated_at) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, '2026-12-07T09:00:30Z')",
+            [uuid4(), TENANT, event["id"], channel["id"], task["id"], agent, DEMO_USER],
+        )
+    print("  demo draft  one unresolved draft is listed on the replies page", flush=True)
+
+
 # ------------------------------------------------------------------------------------------------ main
 
 
@@ -420,6 +504,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model", choices=("scripted", "nim"), default="scripted")
     parser.add_argument(
         "--delay", type=float, default=1.5, help="seconds each scripted model call takes"
+    )
+    parser.add_argument(
+        "--fake-mail",
+        action="store_true",
+        help="AgentMail and Agent Identity run over in-memory stand-ins (tools/fake_mail.py): no network",
+    )
+    parser.add_argument(
+        "--demo-unresolved-draft",
+        action="store_true",
+        help="with --fake-mail: seed one unresolved draft for the owner's replies page (S4-T11)",
     )
     parser.add_argument(
         "--attach",
@@ -505,6 +599,10 @@ def main(argv: list[str] | None = None) -> int:
             "NEXORO_WEBHOOK_TARGETS"
         ):  # only when YOU set it: the API then has the same service identity as the worker
             env["NEXORO_WEBHOOK_TARGETS"] = os.environ["NEXORO_WEBHOOK_TARGETS"]
+        if args.fake_mail:
+            from tools import fake_mail
+
+            fake_mail.install(production)
         api = production.create_production_app(env)
         if not args.attach:  # an attached database already holds the worker's signing key
             with cluster.admin() as conn:
@@ -528,6 +626,10 @@ def main(argv: list[str] | None = None) -> int:
         )  # None unless S4-T21 env is set
         threading.Thread(target=worker.run, daemon=True, name="worker").start()
         servers.append(serve(api, API_PORT))
+        if args.demo_unresolved_draft:
+            if not args.fake_mail or args.auth != "dev":
+                sys.exit("--demo-unresolved-draft needs --fake-mail and --auth dev")
+            seed_unresolved_draft(cluster, key)
         print(f"\nNexoro dev stack is up ({args.auth} auth, {args.model} model)")
         print(f"  API        http://127.0.0.1:{API_PORT}   tenant {TENANT}")
         if args.auth == "dev":
