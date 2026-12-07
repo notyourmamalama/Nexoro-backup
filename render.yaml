@@ -1,0 +1,62 @@
+# Render blueprint for the STAGING API and worker (S8-T04). Not applied anywhere: the owner creates the
+# services and types every secret into Render. No value below is a secret; `sync: false` means Render
+# asks for the value in its dashboard and it is never stored in this repository.
+# The frontend host is not chosen yet (see docs/S8-T04_DEPLOYMENT_GUIDE.md), so it is not here.
+envVarGroups:
+  - name: nexoro-staging
+    envVars:
+      - key: ENVIRONMENT
+        value: staging
+      - key: LOG_LEVEL
+        value: INFO
+      - key: DATABASE_SSL_ROOT_CERT
+        value: /app/certs/supabase-staging-ca.crt
+      - key: SUPABASE_PROJECT_REF
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: DATABASE_ADMIN_URL
+        sync: false
+      - key: NEXORO_APP_DB_PASSWORD
+        sync: false
+      - key: NEXORO_PRINCIPAL_KEY_ID
+        sync: false
+      - key: NEXORO_PRINCIPAL_KEY
+        sync: false
+      - key: AUTH_JWT_ISSUER
+        sync: false
+      - key: AUTH_JWT_AUDIENCE
+        sync: false
+      - key: NEXORO_CREDENTIAL_KEY_ID
+        sync: false
+      - key: NEXORO_CREDENTIAL_KEY
+        sync: false
+services:
+  - type: web
+    name: nexoro-staging-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    region: singapore # provisional (docs/DECISIONS.md, 2026-11-09); the database is in Mumbai
+    plan: starter # owner's cost decision; change before applying if another plan is wanted
+    healthCheckPath: /health
+    envVars:
+      - fromGroup: nexoro-staging
+      - key: CORS_ORIGINS
+        sync: false
+  - type: worker
+    name: nexoro-staging-worker
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    dockerCommand: python -m app.worker
+    region: singapore
+    plan: starter
+    envVars:
+      - fromGroup: nexoro-staging
+      - key: NEXORO_DISPATCHER_KEY_ID
+        sync: false
+      - key: NEXORO_DISPATCHER_KEY
+        sync: false
+      - key: NEXORO_DISPATCH_TARGETS
+        sync: false

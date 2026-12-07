@@ -1,0 +1,13 @@
+# Nothing secret or local ever enters the build context.
+.env
+.env.*
+!.env.example
+.venv
+__pycache__
+tests
+tools
+alembic
+definations.json
+definitions_*
+ds1_*
+*.recovery-copy
