@@ -1,7 +1,7 @@
 # Render blueprint for the STAGING API and worker (S8-T04). Not applied anywhere: the owner creates the
 # services and types every secret into Render. No value below is a secret; `sync: false` means Render
 # asks for the value in its dashboard and it is never stored in this repository.
-# The frontend host is not chosen yet (see docs/S8-T04_DEPLOYMENT_GUIDE.md), so it is not here.
+# The frontend runs on Render too (owner decision 2026-12-07; docs/DECISIONS.md).
 envVarGroups:
   - name: nexoro-staging
     envVars:
@@ -59,4 +59,23 @@ services:
       - key: NEXORO_DISPATCHER_KEY
         sync: false
       - key: NEXORO_DISPATCH_TARGETS
+        sync: false
+  - type: web
+    name: nexoro-staging-web
+    runtime: node
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    region: singapore
+    plan: starter
+    # Only public values here: NEXT_PUBLIC_* is inlined into the browser bundle. Sign-in is Supabase mode (the
+    # default); the local-development sign-in mode must never be configured on a hosted service.
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NEXT_PUBLIC_API_URL
+        sync: false
+      - key: NEXT_PUBLIC_SUPABASE_URL
+        sync: false
+      - key: NEXT_PUBLIC_SUPABASE_ANON_KEY
         sync: false

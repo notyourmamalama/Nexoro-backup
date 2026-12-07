@@ -9,22 +9,23 @@ hosted step; secrets are typed into the host's dashboard, never into chat or the
 |---|---|
 | `backend/Dockerfile` | One image for the API and the worker (dependencies pinned by `uv.lock`, non-root user). |
 | `backend/.dockerignore` | Keeps `.env*`, tests, tools and scratch files out of the build. |
-| `render.yaml` | Render blueprint: `nexoro-staging-api` (web) and `nexoro-staging-worker` (worker), Singapore, `starter` plan. |
+| `render.yaml` | Render blueprint: `nexoro-staging-api` (web), `nexoro-staging-worker` (worker) and `nexoro-staging-web` (the frontend, Node), all Singapore and `starter`. |
 | `backend/tests/test_deploy_artifacts.py` | Offline checks: no inline secret, every variable is one the code reads, staging only, non-root image. |
 
-## Decisions the owner must make first
-1. **Public reachability.** The API gets a public URL. Approve that for STAGING, or choose a private option.
-2. **Plan and cost.** `starter` is a placeholder; Render bills per service (two services here).
-3. **Region.** Singapore is provisional; the database is in Mumbai, so every round trip crosses regions.
-   Measure before trusting it (`DECISIONS.md`, latency note).
-4. **Frontend host.** Not chosen, so not in the blueprint. The frontend needs `NEXT_PUBLIC_API_URL`,
-   `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `NEXT_PUBLIC_AUTH_MODE` at build time.
-5. **Model provider.** Which key the worker may use for model tasks (billable).
+## Decisions (all five APPROVED by the owner, 2026-12-07; recorded in `DECISIONS.md`)
+1. **Public reachability.** APPROVED for STAGING only, with synthetic data (the demo workspace) and no real customer data.
+2. **Plan and cost.** APPROVED: `starter` for each of the three services (about $7 a month each on Render's public pricing; the Singapore price and whether the worker fits in 512 MB are unconfirmed).
+3. **Region.** APPROVED: Singapore, then measure the Singapore-to-Mumbai latency during the hosted run. If it is too slow, move the database, not the API.
+4. **Frontend host.** APPROVED: Render, as `nexoro-staging-web`. It needs `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_SUPABASE_URL` and
+   `NEXT_PUBLIC_SUPABASE_ANON_KEY` at BUILD time (public values, inlined into the bundle); set `CORS_ORIGINS` on the API to the
+   frontend's URL. Never set the local-development sign-in mode on a hosted service (a test enforces this).
+5. **Model provider.** APPROVED: none for the first run. Only the read-only `check` smoke run; one billable `task` run needs a separate explicit approval.
 
 ## Variables (names only; values are the owner's)
 Shared by API and worker (`nexoro-staging` group): `SUPABASE_PROJECT_REF`, `SUPABASE_URL`,
 `DATABASE_ADMIN_URL`, `NEXORO_APP_DB_PASSWORD`, `NEXORO_PRINCIPAL_KEY_ID`, `NEXORO_PRINCIPAL_KEY`,
 `AUTH_JWT_ISSUER`, `AUTH_JWT_AUDIENCE`, `NEXORO_CREDENTIAL_KEY_ID`, `NEXORO_CREDENTIAL_KEY`.
+Frontend (`nexoro-staging-web`): `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (all public), `NODE_VERSION=24`.
 Fixed in the file: `ENVIRONMENT=staging`, `LOG_LEVEL`, `DATABASE_SSL_ROOT_CERT=/app/certs/supabase-staging-ca.crt`.
 API only: `CORS_ORIGINS`. Worker only: `NEXORO_DISPATCHER_KEY_ID`, `NEXORO_DISPATCHER_KEY`, `NEXORO_DISPATCH_TARGETS`.
 
