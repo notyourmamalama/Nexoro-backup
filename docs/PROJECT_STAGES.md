@@ -1233,7 +1233,7 @@ claimed as rerun.
 - **Completion criteria:**
   - [ ] API, worker and frontend run hosted with managed secrets; a smoke workflow passes.
 - **Evidence required:** hosted run.
-- **Current evidence:** a staging smoke tool and staging workflow test exist; no recorded hosted run.
+- **Current evidence:** a staging smoke tool and staging workflow test exist; no recorded hosted run. 2026-12-07 (commit `32fb746`): offline artifacts prepared and NOT applied: `backend/Dockerfile`, `backend/.dockerignore`, `render.yaml` (API and worker, Singapore, `starter` placeholder, every secret `sync: false`), `docs/S8-T04_DEPLOYMENT_GUIDE.md`, and 5 offline tests (`tests/test_deploy_artifacts.py`). The image has never been built (no Docker here); the frontend host is not chosen; the owner's decisions (public reachability, plan and cost, region, model provider) are open.
 - **Verification:** hosted smoke run.
 - **Notes:** do this only when it blocks a product milestone.
 
@@ -1315,6 +1315,11 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2026-12-07 — S8-T04 offline deployment artifacts prepared (status unchanged)
+- **Affected tasks:** S8-T04 stays IN PROGRESS; counts unchanged (87 of 108).
+- **Change:** commit `32fb746`: Dockerfile, `.dockerignore`, Render blueprint, deployment guide, 5 offline tests. No secret in any file; the tests tie every variable name to the code.
+- **Not done / not proven:** nothing built, applied or deployed; the guide lists the owner's open decisions and the hosted smoke steps. Variables for models, sandboxes and Gmail are listed as add-when-wanted.
 
 ### 2026-12-07 — Full test suites green; trigger-tag model and stale tests fixed
 - **Affected tasks:** none change status (87 of 108); D6 resolved. Supports S1-T06 and S1-T15 evidence.
