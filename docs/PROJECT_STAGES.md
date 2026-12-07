@@ -720,7 +720,7 @@ claimed as rerun.
 - **Evidence required:** HTTP test.
 - **Current evidence:** **2026-12-02 (E33, `docs/evidence/s4-t11-owner-reconciliation-2026-12-02.md`):** owner-only routes `GET /drafts-unresolved`, `POST /drafts/{event_id}/lookup` and `/confirm`, a section on the replies page, and migration `dl2_0001` (who confirmed, when). 10 HTTP cases and 5 PostgreSQL tests pass; the focused run of 144 tests and the catalog golden pass; frontend 64 tests, type, lint and format checks pass.
 - **Verification:** VERIFIED 2026-12-02 on its stated evidence (HTTP tests), **offline: Agent Identity doubled, throwaway databases**.
-- **Notes:** found still needed (an unknown draft outcome had no product exit; S6-T13 covers reply proposals, not the draft ledger). **Not done or not proven:** `dl2_0001` is NOT applied to the dev database (confirming there fails closed until it is); the screen was not run in a browser; no live mailbox lookup; `not_found` and `ambiguous` stay unresolved; pre-ledger drafts are not listed.
+- **Notes:** found still needed (an unknown draft outcome had no product exit; S6-T13 covers reply proposals, not the draft ledger). **Not done or not proven:** `dl2_0001` is NOT applied to the dev database (confirming there fails closed until it is); 2026-12-07: the screen WAS run in a browser on the local stack (throwaway PostgreSQL, scripted model, an in-memory Agent Identity stand-in, one seeded unresolved draft): listed, Check mailbox found one candidate, Record this draft recorded it, the list was empty after reload (not captured as a file; commit below); no live mailbox lookup; `not_found` and `ambiguous` stay unresolved; pre-ledger drafts are not listed.
 
 ### S4-T12 — Real-model email draft end to end
 - **Status:** VERIFIED
@@ -1315,6 +1315,12 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2026-12-07 — S4-T11 screen run in a browser (status unchanged)
+- **Affected tasks:** S4-T11 stays VERIFIED; its note no longer says the screen was never run. Counts unchanged (87 of 108).
+- **Change:** `tools/dev_stack.py` gained `--fake-mail` and `--demo-unresolved-draft`; `tools/fake_mail.py` gained an Agent Identity stand-in. Local only.
+- **Evidence:** run by hand in the built frontend as the seeded owner: the unresolved draft listed, the lookup found one candidate (read-only), the confirm recorded it with 'Nothing was sent', and the section was gone after reload. No console errors.
+- **Not proven:** a real Agent Identity lookup on a live mailbox; `dl2_0001` on the dev database; `not_found` and `ambiguous` in the browser.
 
 ### 2026-12-07 — S8-T04 offline deployment artifacts prepared (status unchanged)
 - **Affected tasks:** S8-T04 stays IN PROGRESS; counts unchanged (87 of 108).
