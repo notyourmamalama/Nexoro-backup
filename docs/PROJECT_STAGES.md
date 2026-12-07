@@ -1253,7 +1253,7 @@ claimed as rerun.
 - **Completion criteria:**
   - [ ] Hardening items and accepted uncertainties are closed; secret scanning passes; no key reaches client code.
 - **Evidence required:** review and scan results.
-- **Current evidence:** E1: SCRAM enforcement, DDL-hook gate, secret-scan fixes, accepted uncertainties listed. No independent human review.
+- **Current evidence:** E1: SCRAM enforcement, DDL-hook gate, secret-scan fixes, accepted uncertainties listed. No independent human review. 2026-12-07 (`docs/evidence/S8-T06.md`, commit `a8ae72b`): secret scan of the whole git history (62 commits, all refs) PASS apart from the pinned synthetic test password; no server-only name or key shape in the client bundle of one local build; frontend reads only `NEXT_PUBLIC_*`; `npm audit --omit=dev` 0 vulnerabilities. Still open: Python dependency audit (no tool installed), CI or pre-commit scanning (M5), mandatory work M1 to M4 and M6, RR-1, RR-2 residuals, RR-4, the hosted bundle inspection, and the independent human review.
 - **Verification:** the closure list.
 - **Notes:** none.
 
@@ -1315,6 +1315,11 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2026-12-07 — S8-T06 security checks run and closure list written (status unchanged)
+- **Affected tasks:** S8-T06 stays IN PROGRESS; counts unchanged (87 of 108).
+- **Evidence:** `docs/evidence/S8-T06.md` (commit `a8ae72b`): history-wide secret scan, client-bundle check, frontend source and dependency audit (all PASS within their stated limits). Shapes-only scan, not an entropy scan; one local build; Python audit not run.
+- **Not done:** the closure list's open lines need owner decisions (close, accept with expiry, or schedule); no independent human review; RG1 and RG2 stay closed.
 
 ### 2026-12-07 — S8-T04 hosting choices approved (status unchanged)
 - **Affected tasks:** S8-T04 stays IN PROGRESS; counts unchanged (87 of 108).
