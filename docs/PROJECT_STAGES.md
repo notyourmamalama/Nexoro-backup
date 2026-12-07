@@ -14,7 +14,7 @@ Single central progress record. Last updated: **2026-12-06**. Branch `prototype/
 - **Done 2026-12-06:** S6-T07 (one real approved Gmail send) and S6-T10 (live Gmail connect, refused renewal, reconnect, disconnect): `docs/evidence/S6-T07-T10-live-run.md`.
 - **Pending approvals:** commit; apply `dl2_0001`, `ck1_0001`, `ph1_0001` and `rr1_0001` to the dev database; check the S4-T11 screen in a browser. The S4-T19a packet authorizes no live action.
 - **Not proven:** notifications from a real failing or pausing agent (S6-T02); callback logging in any hosting or proxy layer (S6-T10); cost calculation (no price list); live-model attachment use (S6-T11).
-- **Also open:** S1-T15, D1, D2, D5, D6.
+- **Also open:** S1-T15, D1, D2, D5. (D6 resolved 2026-12-07.)
 
 **Current development focus:** completing the existing customer application. Parked: S4-T17 (including the proposed approver-screen design, not approved) and S4-T19a/b (paused indefinitely by the owner, 2026-12-05).
 
@@ -27,7 +27,7 @@ Single central progress record. Last updated: **2026-12-06**. Branch `prototype/
 | D3 | **Leftover files.** Nine untracked files (SQL-editor captures and `migrate.py.recovery-copy`) are in `backend/`; none is used by code or tests. Commit, move to `docs/evidence`, or delete. | Owner | none | No |
 | D4 | **Live evidence is not protected.** The offline tests write their results and event logs to the same temp-folder names as live runs (about 287 event files on 2026-11-24 alone). The real run's results JSON was overwritten that way. Offline runs should write under a pytest temp directory, and a live run's results should be copied into `docs/evidence`. | Owner | S3-T15 confirmation | No |
 | D5 | **Model differentiation (product/configuration decision, not a runtime defect).** All three tier aliases (`nano`, `worker`, `boss`) currently resolve to `nvidia/nemotron-3.5-lightning-30b-a3b` in live runs (the dev stack uses `dev-scripted`). Nexoro routes by tier and enforces the permission boundaries; the tiers do not use different underlying models. Decide later: keep one model for all tiers initially, or configure distinct models and define the intended capability, cost, latency and escalation relationship. Nothing is configured now. A separate entry here is enough; no new Stage 2 task is needed. | Owner | S2-T03, S2-T09 (interpretation only) | No |
-| D6 | **Maintenance: stale migration-order test.** `tests/test_usage_budgets_repo.py::test_the_revision_follows_the_current_head_and_is_the_new_head` pins the budget migration at `REVISIONS[-7]` and the head at `bg2_0001`; later migrations follow, so it fails. It shows no Stage 2 budget or runtime defect. Correct it in a separate maintenance change; it was not modified, skipped or deleted. | Maintenance | none | No |
+| D6 | **Maintenance: stale migration-order test.** RESOLVED 2026-12-07 (commit `05f8137`): `tests/test_usage_budgets_repo.py::test_the_revision_follows_the_current_head_and_is_the_new_head` no longer pins list positions; it checks that `bg1_0001` directly follows `cv1_0001` and that the head is the last revision. It was never a Stage 2 budget or runtime defect. | Maintenance | none | No |
 
 ---
 
@@ -1315,6 +1315,12 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2026-12-07 — Full test suites green; trigger-tag model and stale tests fixed
+- **Affected tasks:** none change status (87 of 108); D6 resolved. Supports S1-T06 and S1-T15 evidence.
+- **Change:** `rl1_0001` emits `CREATE TRIGGER` and `DROP TRIGGER`, which the T9 firing-tag model did not cover; both added to `MIGRATION_TAGS_BY_MAJOR[17]` and `DROP_TAGS` (commit `bdb7939`). Fifteen stale test expectations corrected in eight test files (commit `05f8137`); no product code changed.
+- **Evidence:** full backend suite 6,428 passed, 72 skipped, 0 failed (57m44s; the skips are live PostgreSQL tests that need `NEXORO_LOCAL_PG_URL`); frontend `vitest run` 20 files, 169 tests passed. Lint, typecheck and build were not run for the frontend.
+- **Not done:** nothing pushed; scratch files in `backend/` still untracked (D3).
 
 ### 2026-12-06 — S5-T02 verified at local scope
 - **Affected tasks:** S5-T02 VERIFIED; Stage 5 now 2 of 11, total 68 of 108.
