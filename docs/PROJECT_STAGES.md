@@ -10,9 +10,9 @@ Single central progress record. Last updated: **2026-12-06**. Branch `prototype/
 ### Decide the pending approvals below (owner): Stage 6 is complete
 
 - **State:** Stage 6: all 13 tasks S6-T01 to T13 VERIFIED (S6-T07 and T10 on 2026-12-06 with a real Gmail account).
-- **Action:** choose which pending approval to take first (commit, then the dev-database migrations); each needs its own approval.
+- **Action:** choose which pending approval to take first (the dev-database migrations, or the S8-T04 hosting decisions in `docs/S8-T04_DEPLOYMENT_GUIDE.md`); each needs its own approval.
 - **Done 2026-12-06:** S6-T07 (one real approved Gmail send) and S6-T10 (live Gmail connect, refused renewal, reconnect, disconnect): `docs/evidence/S6-T07-T10-live-run.md`.
-- **Pending approvals:** commit; apply `dl2_0001`, `ck1_0001`, `ph1_0001` and `rr1_0001` to the dev database; check the S4-T11 screen in a browser. The S4-T19a packet authorizes no live action.
+- **Pending approvals:** apply `dl2_0001`, `ck1_0001`, `ph1_0001` and `rr1_0001` to the dev database; the S8-T04 hosting decisions (public reachability, plan and cost, region, frontend host, model provider). The S4-T19a packet authorizes no live action. Done: commits (the work is committed through `7cc8a2e`), the push to the backup remote (2026-12-07), and the S4-T11 browser check.
 - **Not proven:** notifications from a real failing or pausing agent (S6-T02); callback logging in any hosting or proxy layer (S6-T10); cost calculation (no price list); live-model attachment use (S6-T11).
 - **Also open:** S1-T15, D1, D2, D5. (D6 resolved 2026-12-07.)
 
@@ -1315,6 +1315,12 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2026-12-07 — Branch pushed to a backup remote (status unchanged)
+- **Affected tasks:** none; counts unchanged (87 of 108).
+- **Change:** `prototype/investor-preview` was pushed by the owner to a private GitHub repository (`origin`, named `Nexoro-backup`), tip `7cc8a2e`. Local and remote are identical (0 ahead, 0 behind). Only that branch is on the remote.
+- **Note:** a first attempt to a different GitHub repository failed ("the receiving end does not support this repository's hash algorithm"): that repository used the SHA-256 object format and this project uses SHA-1. Nothing was sent. The tracker and evidence files cite SHA-1 commit ids, so the project was not converted.
+- **Not done:** no CI, no branch protection, no deployment; the remote is a backup only.
 
 ### 2026-12-07 — S4-T11 screen run in a browser (status unchanged)
 - **Affected tasks:** S4-T11 stays VERIFIED; its note no longer says the screen was never run. Counts unchanged (87 of 108).
