@@ -1319,7 +1319,7 @@ When asked to update Nexoro's progress:
 ### 2026-12-07 — Full test suites green; trigger-tag model and stale tests fixed
 - **Affected tasks:** none change status (87 of 108); D6 resolved. Supports S1-T06 and S1-T15 evidence.
 - **Change:** `rl1_0001` emits `CREATE TRIGGER` and `DROP TRIGGER`, which the T9 firing-tag model did not cover; both added to `MIGRATION_TAGS_BY_MAJOR[17]` and `DROP_TAGS` (commit `bdb7939`). Fifteen stale test expectations corrected in eight test files (commit `05f8137`); no product code changed.
-- **Evidence:** full backend suite 6,428 passed, 72 skipped, 0 failed (57m44s; the skips are live PostgreSQL tests that need `NEXORO_LOCAL_PG_URL`); frontend `vitest run` 20 files, 169 tests passed. Lint, typecheck and build were not run for the frontend.
+- **Evidence:** full backend suite 6,428 passed, 72 skipped, 0 failed (57m44s; the skips are live PostgreSQL tests that need `NEXORO_LOCAL_PG_URL`); frontend `vitest run` 20 files, 169 tests passed. Frontend lint, typecheck, `format:check` and production build also passed (exit 0; the build generated 19 static pages); the build was local only, not deployed.
 - **Not done:** nothing pushed; scratch files in `backend/` still untracked (D3).
 
 ### 2026-12-06 — S5-T02 verified at local scope
