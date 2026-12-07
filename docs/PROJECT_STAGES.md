@@ -10,9 +10,9 @@ Single central progress record. Last updated: **2026-12-06**. Branch `prototype/
 ### Decide the pending approvals below (owner): Stage 6 is complete
 
 - **State:** Stage 6: all 13 tasks S6-T01 to T13 VERIFIED (S6-T07 and T10 on 2026-12-06 with a real Gmail account).
-- **Action:** choose which pending approval to take first (the dev-database migrations, or the S8-T04 hosting decisions in `docs/S8-T04_DEPLOYMENT_GUIDE.md`); each needs its own approval.
+- **Action:** choose which pending approval to take first (the dev-database migrations, or the owner-run S8-T04 Render setup in `docs/S8-T04_DEPLOYMENT_GUIDE.md`); each needs its own approval.
 - **Done 2026-12-06:** S6-T07 (one real approved Gmail send) and S6-T10 (live Gmail connect, refused renewal, reconnect, disconnect): `docs/evidence/S6-T07-T10-live-run.md`.
-- **Pending approvals:** apply `dl2_0001`, `ck1_0001`, `ph1_0001` and `rr1_0001` to the dev database; the S8-T04 hosting decisions (public reachability, plan and cost, region, frontend host, model provider). The S4-T19a packet authorizes no live action. Done: commits (the work is committed through `7cc8a2e`), the push to the backup remote (2026-12-07), and the S4-T11 browser check.
+- **Pending approvals:** apply `dl2_0001`, `ck1_0001`, `ph1_0001` and `rr1_0001` to the dev database. The S4-T19a packet authorizes no live action. Done: commits (the work is committed through `7cc8a2e`), the push to the backup remote (2026-12-07), the S4-T11 browser check, and the five S8-T04 hosting decisions (2026-12-07).
 - **Not proven:** notifications from a real failing or pausing agent (S6-T02); callback logging in any hosting or proxy layer (S6-T10); cost calculation (no price list); live-model attachment use (S6-T11).
 - **Also open:** S1-T15, D1, D2, D5. (D6 resolved 2026-12-07.)
 
@@ -1233,7 +1233,7 @@ claimed as rerun.
 - **Completion criteria:**
   - [ ] API, worker and frontend run hosted with managed secrets; a smoke workflow passes.
 - **Evidence required:** hosted run.
-- **Current evidence:** a staging smoke tool and staging workflow test exist; no recorded hosted run. 2026-12-07 (commit `32fb746`): offline artifacts prepared and NOT applied: `backend/Dockerfile`, `backend/.dockerignore`, `render.yaml` (API and worker, Singapore, `starter` placeholder, every secret `sync: false`), `docs/S8-T04_DEPLOYMENT_GUIDE.md`, and 5 offline tests (`tests/test_deploy_artifacts.py`). The image has never been built (no Docker here); the frontend host is not chosen; the owner's decisions (public reachability, plan and cost, region, model provider) are open.
+- **Current evidence:** a staging smoke tool and staging workflow test exist; no recorded hosted run. 2026-12-07 (commit `32fb746`): offline artifacts prepared and NOT applied: `backend/Dockerfile`, `backend/.dockerignore`, `render.yaml` (API and worker, Singapore, `starter` placeholder, every secret `sync: false`), `docs/S8-T04_DEPLOYMENT_GUIDE.md`, and 5 offline tests (`tests/test_deploy_artifacts.py`). The image has never been built (no Docker here); the five hosting decisions were APPROVED by the owner on 2026-12-07 (public reachability for staging only with synthetic data; Render `starter` for the API, worker and frontend; Singapore, latency to be measured; the frontend on Render as `nexoro-staging-web`; no model provider for the first run), recorded in `docs/DECISIONS.md` (commit `564b766`). Still not done: the owner creating the three Render services and entering the secrets, the hosted read-only `check` smoke run, the latency measurement, and the two open staging checks.
 - **Verification:** hosted smoke run.
 - **Notes:** do this only when it blocks a product milestone.
 
@@ -1315,6 +1315,12 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2026-12-07 — S8-T04 hosting choices approved (status unchanged)
+- **Affected tasks:** S8-T04 stays IN PROGRESS; counts unchanged (87 of 108).
+- **Decisions (owner, all five as recommended):** public reachability for STAGING only with synthetic data; Render `starter` for three services; region Singapore with the latency to Mumbai measured; the frontend on Render; no model provider for the first run. Recorded in `docs/DECISIONS.md`; commit `564b766`.
+- **Change:** `render.yaml` gained `nexoro-staging-web` (Node 24, public `NEXT_PUBLIC_*` values only); a test keeps the frontend service free of non-public values and of the local-development sign-in mode.
+- **Not authorised or done:** applying the blueprint, entering any secret, any billable model call (one `task` run needs its own approval), production deployment. Unconfirmed: Render's Singapore price, the worker fitting in 512 MB, and Supabase staging accepting Render's connections.
 
 ### 2026-12-07 — Branch pushed to a backup remote (status unchanged)
 - **Affected tasks:** none; counts unchanged (87 of 108).
