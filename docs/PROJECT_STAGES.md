@@ -1263,9 +1263,9 @@ claimed as rerun.
 - **Completion criteria:**
   - [ ] A new client goes from invite to a first completed task without staff running scripts.
 - **Evidence required:** end-to-end run.
-- **Current evidence:** none for the criterion. Offline pieces only (commit `6aafae4`): staff-only invite route, Supabase invite client, Studio email field, `/accept-invite` page; design in `docs/S8-T07_ONBOARDING_DESIGN.md`.
+- **Current evidence:** none for the criterion. Offline only: invite route and client, Studio email field, `/accept-invite` (`6aafae4`); migration `dp1_0001` with worker discovery and per-client service user (`e3f5dfe`); a throwaway-PostgreSQL run from invitation to a completed task (`docs/evidence/S8-T07.md`). Designs: `docs/S8-T07_ONBOARDING_DESIGN.md`, `docs/S8-T07_DISPATCH_DB_DESIGN.md`.
 - **Verification:** onboard a test client.
-- **Notes:** owner approved (2026-12-08): Supabase invite email, service-role key in the API only, custom SMTP, staff-managed dispatch-targets table. Not built: that table and a function creating each tenant's `member` service user (both need a migration and an approval). Redirect URL waits on the S8-T04 frontend address.
+- **Notes:** owner approved (2026-12-08): Supabase invite email, service-role key in the API only, custom SMTP, staff-managed dispatch-targets table. Built offline: the table and the service-user function (D1-D4 approved). Gap F closed offline with `NEXORO_MODEL_DEFAULT_ALLOWED` (owner chose the platform default). Still open: real Supabase and SMTP, the redirect URL (waits on the S8-T04 frontend address), applying `dp1_0001` beyond throwaway databases.
 
 ### S8-T08 — Product reliability: backup, recovery and load
 - **Status:** NOT STARTED
@@ -1315,6 +1315,13 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2026-12-08 — S8-T07 worker discovery built and run end to end offline (status stays IN PROGRESS)
+- **Affected tasks:** S8-T07 stays IN PROGRESS; counts unchanged (87 of 108).
+- **Change:** migration `dp1_0001` (commit `e3f5dfe`), worker source `NEXORO_DISPATCH_SOURCE=database`, both create routes enrol the client, retry route; route-list test fixed (`978ce95`). Owner approved D1-D4.
+- **Evidence:** `docs/evidence/S8-T07.md`: on a throwaway PostgreSQL, an invited client's task completes on a worker that was never restarted. Full backend suite 6473 passed.
+- **Found and fixed offline:** gap F, a client's model allowance was configuration. Owner chose a platform default: `NEXORO_MODEL_DEFAULT_ALLOWED` (an explicit per-client entry still wins; unset keeps default deny; not set in `render.yaml`). The end-to-end run now grants nothing by hand.
+- **Not done:** real Supabase or email, applying `dp1_0001` to any real database, the redirect URL, the criterion itself.
 
 ### 2026-12-08 — S8-T07 started: invite by email built offline (status IN PROGRESS)
 - **Affected tasks:** S8-T07 moves NOT STARTED to IN PROGRESS; counts unchanged (87 of 108).

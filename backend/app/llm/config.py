@@ -5,7 +5,11 @@ Nothing is hardcoded: which providers, models, tenants and tiers exist is entire
 Only the list of provider ADAPTERS this code can speak (``SUPPORTED_PROVIDERS``) is code.
 
 - ``NEXORO_MODEL_ROUTES``: JSON ``{"<alias>": [{"provider", "model", "tier"}, ...]}``
-- ``NEXORO_MODEL_ALLOWED``: JSON ``{"<tenant-uuid>": ["<alias>"]}``; unlisted = no model.
+- ``NEXORO_MODEL_ALLOWED``: JSON ``{"<tenant-uuid>": ["<alias>"]}``. An explicit entry (even an
+  empty list) always wins. A tenant with no entry gets the default below, or no model.
+- ``NEXORO_MODEL_DEFAULT_ALLOWED`` (optional): JSON ``["<alias>"]``, the aliases a tenant WITHOUT
+  an entry may use (S8-T07: a new client needs no restart). Only the worker calls models and it
+  serves enrolled clients only; token limits and the platform limit still apply.
 - ``NEXORO_PROVIDER_KEY_VARIABLES``: JSON ``{"<provider>": "<ENV_VAR_NAME>"}``: names the variable
   that holds the key; the key itself is read from the environment at call time (``EnvKeyStore``), so
   it is never in this configuration, a route, a log line or a health response.
@@ -31,6 +35,7 @@ from app.usage.models import PriceBook
 
 ROUTES_VARIABLE = "NEXORO_MODEL_ROUTES"
 ALLOWED_VARIABLE = "NEXORO_MODEL_ALLOWED"
+DEFAULT_ALLOWED_VARIABLE = "NEXORO_MODEL_DEFAULT_ALLOWED"
 KEY_VARIABLES_VARIABLE = "NEXORO_PROVIDER_KEY_VARIABLES"
 ESCALATION_VARIABLE = "NEXORO_ESCALATION"
 TIER_ALIASES_VARIABLE = "NEXORO_TIER_ALIASES"
@@ -114,9 +119,11 @@ class ModelSettings:
         token_budget: int | None = None,
         price_book: PriceBook | None = None,
         platform_token_limit: int | None = None,
+        default_allowed: frozenset[str] = frozenset(),
     ) -> None:
         self.routes = routes
         self.allowed = allowed
+        self.default_allowed = default_allowed  # for a tenant with no entry in ``allowed``
         self.key_variables = key_variables
         self.escalation = escalation
         # tier -> gateway alias a conversation turn asks for (empty: turns create no task)
@@ -155,6 +162,9 @@ def load_model_settings(environ: Mapping[str, str]) -> ModelSettings | None:
         if not isinstance(aliases, list) or not set(aliases) <= routes.keys():
             raise ModelConfigError(f"{ALLOWED_VARIABLE} names an alias that has no route")
         allowed[_uuid(str(tenant), ALLOWED_VARIABLE)] = frozenset(map(str, aliases))
+    default_raw = _json(environ, DEFAULT_ALLOWED_VARIABLE) or []
+    if not isinstance(default_raw, list) or not set(default_raw) <= routes.keys():
+        raise ModelConfigError(f"{DEFAULT_ALLOWED_VARIABLE} must list aliases that have a route")
     key_variables = _json(environ, KEY_VARIABLES_VARIABLE) or {}
     if not isinstance(key_variables, dict) or not all(
         isinstance(k, str) and isinstance(v, str) and v for k, v in key_variables.items()
@@ -183,6 +193,7 @@ def load_model_settings(environ: Mapping[str, str]) -> ModelSettings | None:
         _token_budget(environ),
         _price_book(environ),
         _token_budget(environ, PLATFORM_LIMIT_VARIABLE),
+        frozenset(map(str, default_raw)),
     )
 
 
@@ -229,12 +240,13 @@ def build_gateway(
     settings: ModelSettings, environ: Mapping[str, str], keys: KeyStore | None = None
 ) -> ModelGateway:
     store = keys or EnvKeyStore(settings.key_variables, environ)
-    allowed = settings.allowed
+    allowed, default = settings.allowed, settings.default_allowed
     return ModelGateway(
         settings.routes,
         store,
         SUPPORTED_PROVIDERS,
-        lambda tenant: allowed.get(tenant),  # default deny: an unlisted tenant gets nothing
+        # default deny: no entry means the platform default, which is empty unless set
+        lambda tenant: allowed.get(tenant, default or None),
     )
 
 

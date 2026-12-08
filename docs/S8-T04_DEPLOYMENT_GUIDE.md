@@ -29,7 +29,7 @@ Frontend (`nexoro-staging-web`): `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_SUPABASE_UR
 Fixed in the file: `ENVIRONMENT=staging`, `LOG_LEVEL`, `DATABASE_SSL_ROOT_CERT=/app/certs/supabase-staging-ca.crt`.
 API only: `CORS_ORIGINS`. Worker only: `NEXORO_DISPATCHER_KEY_ID`, `NEXORO_DISPATCHER_KEY`. The worker's clients come from the database (`NEXORO_DISPATCH_SOURCE=database`, needs migration `dp1_0001`), not from an environment list.
 
-**Not yet listed (add when the feature is wanted):** `NEXORO_MODEL_ROUTES`, `NEXORO_MODEL_ALLOWED`,
+**Not yet listed (add when the feature is wanted):** `NEXORO_MODEL_ROUTES`, `NEXORO_MODEL_ALLOWED`, `NEXORO_MODEL_DEFAULT_ALLOWED` (the aliases every client without its own entry may use; set it with the routes so a new client can use a model without a restart),
 `NEXORO_PROVIDER_KEY_VARIABLES` and the provider key variable it names (model tasks); `NEXORO_SANDBOX_BACKEND`,
 `NEXORO_E2B_API_KEY` (sandboxes; the E2B provision limit is exhausted, D2); the Gmail variables. The API and
 worker refuse to start on a missing or half-set value, and the refusal names the variable, never its value,
