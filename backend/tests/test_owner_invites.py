@@ -22,12 +22,17 @@ class Repo:
     def __init__(self) -> None:
         self.calls: list[tuple[UUID, UUID, str, int | None]] = []
         self.tenant, self.fail = uuid4(), False
+        self.enrolled: list[UUID] = []
 
     def create_tenant(self, staff: UUID, owner: UUID, status: str, limit: int | None) -> UUID:
         if self.fail:
             raise RuntimeError(f"database says no ({KEY})")
         self.calls.append((staff, owner, status, limit))
         return self.tenant
+
+    def enroll_dispatch(self, staff: UUID, tenant: UUID) -> UUID:
+        self.enrolled.append(tenant)
+        return uuid4()
 
 
 class Inviter:
@@ -74,6 +79,7 @@ def test_staff_invites_then_the_client_is_created_for_the_new_account(world: Wor
     assert response.json() == {"tenant_id": str(repo.tenant), "owner_user_id": str(inviter.user)}
     assert inviter.emails == ["owner@client.example"]  # trimmed and lower-cased
     assert repo.calls == [(ADMIN_ID, inviter.user, "suspended", 9)]
+    assert repo.enrolled == [repo.tenant]  # the worker is told about the new client
 
 
 @pytest.mark.parametrize(

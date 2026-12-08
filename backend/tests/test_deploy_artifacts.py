@@ -13,7 +13,13 @@ BACKEND = ROOT / "backend"
 BLUEPRINT = (ROOT / "render.yaml").read_text(encoding="utf-8")
 DOCKERFILE = (BACKEND / "Dockerfile").read_text(encoding="utf-8")
 DOCKERIGNORE = (BACKEND / ".dockerignore").read_text(encoding="utf-8")
-LITERAL_OK = {"ENVIRONMENT", "LOG_LEVEL", "DATABASE_SSL_ROOT_CERT", "NODE_VERSION"}  # not secrets
+LITERAL_OK = {
+    "ENVIRONMENT",
+    "LOG_LEVEL",
+    "DATABASE_SSL_ROOT_CERT",
+    "NODE_VERSION",
+    "NEXORO_DISPATCH_SOURCE",
+}  # not secrets
 ALIASES = DATABASE_SETTING_KEYS | {(f.alias or n).upper() for n, f in Settings.model_fields.items()}
 
 

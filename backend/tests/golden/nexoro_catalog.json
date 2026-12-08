@@ -784,6 +784,27 @@
    ]
   ],
   [
+   "nexoro.dispatch_targets",
+   "nexoro_admin_definer",
+   "INSERT",
+   false,
+   [
+    "service_user_id",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.dispatch_targets",
+   "nexoro_admin_definer",
+   "SELECT",
+   false,
+   [
+    "created_at",
+    "service_user_id",
+    "tenant_id"
+   ]
+  ],
+  [
    "nexoro.file_extractions",
    "nexoro_app",
    "INSERT",
@@ -2460,6 +2481,26 @@
    "nexoro.conversations",
    "conversations_title_check",
    "CHECK (((title IS NULL) OR ((char_length(title) >= 1) AND (char_length(title) <= 200))))"
+  ],
+  [
+   "nexoro.dispatch_targets",
+   "dispatch_targets_pkey",
+   "PRIMARY KEY (tenant_id)"
+  ],
+  [
+   "nexoro.dispatch_targets",
+   "dispatch_targets_service_user_id_fkey",
+   "FOREIGN KEY (service_user_id) REFERENCES nexoro.users(id)"
+  ],
+  [
+   "nexoro.dispatch_targets",
+   "dispatch_targets_tenant_id_fkey",
+   "FOREIGN KEY (tenant_id) REFERENCES nexoro.tenants(id)"
+  ],
+  [
+   "nexoro.dispatch_targets",
+   "dispatch_targets_user_key",
+   "UNIQUE (service_user_id)"
   ],
   [
    "nexoro.file_extractions",
@@ -4185,6 +4226,20 @@
    "nexoro_app"
   ],
   [
+   "nexoro_admin.dispatch_targets()",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.enroll_dispatch(p_tenant uuid, p_service_user uuid)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
    "nexoro_admin.execution_stopped()",
    "nexoro_admin_definer",
    true,
@@ -4655,6 +4710,16 @@
    "nexoro.conversations",
    "conversations_subject_idx",
    "CREATE INDEX conversations_subject_idx ON nexoro.conversations USING btree (tenant_id, subject_ref, created_at)"
+  ],
+  [
+   "nexoro.dispatch_targets",
+   "dispatch_targets_pkey",
+   "CREATE UNIQUE INDEX dispatch_targets_pkey ON nexoro.dispatch_targets USING btree (tenant_id)"
+  ],
+  [
+   "nexoro.dispatch_targets",
+   "dispatch_targets_user_key",
+   "CREATE UNIQUE INDEX dispatch_targets_user_key ON nexoro.dispatch_targets USING btree (service_user_id)"
   ],
   [
    "nexoro.file_extractions",
@@ -6031,6 +6096,24 @@
    "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))"
   ],
   [
+   "nexoro.dispatch_targets",
+   "dp1_targets_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))"
+  ],
+  [
+   "nexoro.dispatch_targets",
+   "dp1_targets_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "true",
+   null
+  ],
+  [
    "nexoro.file_extractions",
    "fl1_extractions_insert",
    "PERMISSIVE",
@@ -6209,6 +6292,15 @@
    "INSERT",
    null,
    "((tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))) AND (role = 'owner'::text) AND (status = 'active'::text))"
+  ],
+  [
+   "nexoro.memberships",
+   "dp1_memberships_insert_member",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "((tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))) AND (role = 'member'::text) AND (status = 'active'::text))"
   ],
   [
    "nexoro.memberships",
@@ -7146,6 +7238,13 @@
   ],
   [
    "nexoro.conversations",
+   "r",
+   "nexoro_owner",
+   true,
+   true
+  ],
+  [
+   "nexoro.dispatch_targets",
    "r",
    "nexoro_owner",
    true,

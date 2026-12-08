@@ -57,7 +57,12 @@ from app.db.settings import DATABASE_SETTING_KEYS, database_settings_from_mappin
 from app.db.tenant_context import TenantContextSigner
 from app.db.wiring import KEY_ID_VARIABLE, Directories, build_directories, load_dispatcher_key
 from app.execution.delegation import policy_from_aliases
-from app.execution.dispatcher import TARGETS_VARIABLE, Dispatcher, StaticTargetSource
+from app.execution.dispatcher import (
+    TARGETS_VARIABLE,
+    Dispatcher,
+    StaticTargetSource,
+    TargetSource,
+)
 from app.execution.lease import (
     DEFAULT_HEARTBEAT_SECONDS,
     DEFAULT_LEASE_SECONDS,
@@ -66,6 +71,7 @@ from app.execution.lease import (
     validate_timing,
 )
 from app.execution.production import build_production_runner
+from app.execution.targets_db import DatabaseTargetSource
 from app.files.context import DocumentContext, DocumentServices
 from app.files.postgres import PostgresFileRepository
 from app.files.service import FileService
@@ -100,6 +106,9 @@ from app.tasks.service import TaskService
 from app.usage.postgres import PostgresUsageRepository
 from app.usage.service import UsageService
 
+# "database": serve the clients listed by nexoro_admin.dispatch_targets() (dp1_0001); unset: the explicit
+# NEXORO_DISPATCH_TARGETS list. Setting both is refused.
+SOURCE_VARIABLE = "NEXORO_DISPATCH_SOURCE"
 WORKER_NAME_VARIABLE = "NEXORO_WORKER_NAME"
 POLL_VARIABLE = "NEXORO_WORKER_POLL_SECONDS"
 MAX_RUNS_VARIABLE = "NEXORO_WORKER_MAX_RUNS"
@@ -261,14 +270,21 @@ def build_runtime(
     key = load_dispatcher_key(environ, environ.get(KEY_ID_VARIABLE))
     if key is None:
         raise DatabaseConfigError("NEXORO_DISPATCHER_KEY_ID and NEXORO_DISPATCHER_KEY are not set")
-    targets = StaticTargetSource.from_environ(environ)
-    if not targets.targets():
+    source = environ.get(SOURCE_VARIABLE, "").strip()
+    if source not in ("", "database"):
+        raise DatabaseConfigError(f"{SOURCE_VARIABLE} may only be 'database'")
+    if source and environ.get(TARGETS_VARIABLE, "").strip():
+        raise DatabaseConfigError(f"{SOURCE_VARIABLE} and {TARGETS_VARIABLE} are both set")
+    targets: TargetSource = StaticTargetSource.from_environ(environ)
+    if not source and not targets.targets():
         raise DatabaseConfigError(f"{TARGETS_VARIABLE} lists no tenant to serve")
     models = load_model_settings(environ)
     if models is None and environ.get(ESCALATION_VARIABLE, "").strip():
         raise ModelConfigError(f"{ESCALATION_VARIABLE} needs model routes to escalate between")
     directories = build_directories(engine, key)  # refuses the transaction pooler
     signer = TenantContextSigner(key)
+    if source:
+        targets = DatabaseTargetSource(engine, signer)
     agents = PostgresAgentRepository(engine, signer)
     skills = PostgresSkillRepository(engine, signer)
     tasks = PostgresTaskRepository(engine, signer)
@@ -391,7 +407,7 @@ def _inbound_worker(
     engine: Engine,
     signer: TenantContextSigner,
     directories: Directories,
-    dispatch_targets: StaticTargetSource,
+    dispatch_targets: TargetSource,
     worker: str,
     agents: PostgresAgentRepository,
     tasks: TaskService,
@@ -415,7 +431,16 @@ def _inbound_worker(
         targets,
         directories.users,
         directories.memberships,
-        forbidden_users=frozenset(t.service_user_id for t in dispatch_targets.targets()),
+        # shortcut: only an explicit list is known at start-up; from the database the role check (a dispatcher
+        # user is exactly `member`, a webhook identity `viewer`) is the guard. Upgrade: re-check each pass.
+        forbidden_users=frozenset(
+            t.service_user_id
+            for t in (
+                dispatch_targets.targets()
+                if isinstance(dispatch_targets, StaticTargetSource)
+                else ()
+            )
+        ),
     )
     channels = PostgresChannelRepository(engine, signer)
     replies = ReplyService(

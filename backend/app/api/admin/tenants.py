@@ -196,6 +196,20 @@ def get_admin_tenants(request: Request) -> AdminTenantRepository:
     return installed
 
 
+def _enrol(repository: AdminTenantRepository, staff: UUID, tenant: UUID) -> None:
+    """List the new client for the worker. A failure leaves a client the worker does not serve
+    yet, so staff are told how to retry (the route below)."""
+    try:
+        repository.enroll_dispatch(staff, tenant)
+    except Exception:
+        logging.getLogger("nexoro.admin").warning("worker enrolment failed for a new client")
+        raise HTTPException(
+            502,
+            f"Client {tenant} was created but is not served by the worker yet. "
+            f"Retry POST /api/v1/admin/tenants/{tenant}/dispatch.",
+        ) from None
+
+
 def get_owner_inviter(request: Request) -> SupabaseInviter:
     installed: SupabaseInviter | None = getattr(request.app.state, "owner_inviter", None)
     if installed is None:
@@ -228,6 +242,7 @@ def invite_tenant(
             502,
             f"The invitation was sent but the client was not created. Retry with user id {owner}.",
         ) from None
+    _enrol(repository, principal.user_id, tenant)
     return InviteTenantResponse(tenant_id=tenant, owner_user_id=owner)
 
 
@@ -240,7 +255,18 @@ def create_tenant(
     tenant = repository.create_tenant(
         principal.user_id, body.owner_user_id, body.status, body.token_limit
     )
+    _enrol(repository, principal.user_id, tenant)
     return CreateTenantResponse(tenant_id=tenant)
+
+
+@router.post("/tenants/{tenant_id}/dispatch", status_code=204)
+def enroll_dispatch(
+    tenant_id: UUID,
+    principal: Annotated[AdminPrincipal, Depends(require_platform_admin)],
+    repository: Annotated[AdminTenantRepository, Depends(get_admin_tenants)],
+) -> None:
+    """Give a client its worker service user and list it for the worker (refused if it has one)."""
+    repository.enroll_dispatch(principal.user_id, tenant_id)
 
 
 @router.post("/tenants/{tenant_id}/status", status_code=204)

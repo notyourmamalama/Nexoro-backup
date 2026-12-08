@@ -53,6 +53,7 @@ from sqlalchemy.engine import Connection
 
 from app.admin import agent_stop_sql as admin_agent_stop_sql
 from app.admin import configure_sql as admin_configure_sql
+from app.admin import dispatch_sql as admin_dispatch_sql
 from app.admin import entitlement_sql as admin_entitlement_sql
 from app.admin import global_stop_sql as admin_global_stop_sql
 from app.admin import integrations_sql as admin_integrations_sql
@@ -285,6 +286,11 @@ REVISIONS: tuple[Revision, ...] = (
         role_write_sql.REVISION,
         role_write_sql.upgrade_statements,
         role_write_sql.downgrade_statements,
+    ),
+    Revision(
+        admin_dispatch_sql.REVISION,
+        admin_dispatch_sql.upgrade_statements,
+        admin_dispatch_sql.downgrade_statements,
     ),
 )
 BASE = "base"  # no revision applied

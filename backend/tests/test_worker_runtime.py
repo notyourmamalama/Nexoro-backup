@@ -514,6 +514,8 @@ def test_the_dispatch_identity_check_fails_on_a_target_listed_twice_and_on_a_dat
         ({"NEXORO_DISPATCHER_KEY": ""}, "NEXORO_DISPATCHER_KEY"),
         ({"NEXORO_DISPATCH_TARGETS": ""}, "lists no tenant"),
         ({"NEXORO_DISPATCH_TARGETS": "garbage"}, "malformed"),
+        ({"NEXORO_DISPATCH_SOURCE": "file"}, "may only be"),
+        ({"NEXORO_DISPATCH_SOURCE": "database"}, "are both set"),  # the explicit list is also set
         ({"NEXORO_PRINCIPAL_KEY_ID": "disp-1"}, "must differ"),
         ({ROUTES_VARIABLE: ""}, "needs model routes"),  # an escalation policy with nothing to route
     ],
@@ -551,3 +553,13 @@ def test_the_task_lease_and_heartbeat_are_configurable_and_validated() -> None:
         with pytest.raises(DatabaseConfigError) as refused:
             build_runtime(wiring_env(**bad), unreachable_engine())
         assert "NEXORO_TASK_" in str(refused.value)  # names a variable, never a value
+
+
+def test_the_database_source_needs_no_explicit_list_and_reads_no_database_to_start() -> None:
+    from app.execution.runtime import build_runtime
+    from app.execution.targets_db import DatabaseTargetSource
+
+    env = wiring_env(NEXORO_DISPATCH_SOURCE="database")
+    del env["NEXORO_DISPATCH_TARGETS"]
+    runtime = build_runtime(env, unreachable_engine())  # builds without connecting
+    assert isinstance(runtime.dispatcher._source, DatabaseTargetSource)

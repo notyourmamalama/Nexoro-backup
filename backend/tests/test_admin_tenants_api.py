@@ -14,13 +14,20 @@ URL = "/api/v1/admin/tenants"
 class Recorder:
     def __init__(self) -> None:
         self.calls: list[tuple[UUID, UUID, str, int | None]] = []
-        self.tenant, self.fail = uuid4(), None
+        self.tenant, self.fail, self.fail_enrol = uuid4(), None, False
+        self.enrolled: list[tuple[UUID, UUID]] = []
 
     def create_tenant(self, staff: UUID, owner: UUID, status: str, limit: int | None) -> UUID:
         if self.fail:
             raise self.fail
         self.calls.append((staff, owner, status, limit))
         return self.tenant
+
+    def enroll_dispatch(self, staff: UUID, tenant: UUID) -> UUID:
+        if self.fail_enrol:
+            raise RuntimeError("no")
+        self.enrolled.append((staff, tenant))
+        return uuid4()
 
 
 @pytest.fixture
@@ -519,3 +526,43 @@ def test_only_staff_read_monitoring_and_only_metadata_is_returned(world: World) 
     assert trace.status_code == 200 and "title" not in trace.json()["task"]
     assert get(f"{URL}/{tenant}/tasks/not-a-uuid", admin) == 422
     assert [c for _, c in repo.calls] == [("tenant", tenant, 50), ("task", tenant, task)]  # type: ignore[misc]
+
+
+def test_a_new_client_is_listed_for_the_worker_and_a_failed_listing_says_how_to_retry(
+    world: World,
+) -> None:
+    repo = Recorder()
+    world.app.state.admin_tenants = repo
+    assert post(world, world.tokens["admin"], {"owner_user_id": str(uuid4())}) == 201
+    assert repo.enrolled == [(ADMIN_ID, repo.tenant)]
+    repo.fail_enrol = True
+    response = world.client.post(
+        URL,
+        json={"owner_user_id": str(uuid4())},
+        headers={"Authorization": f"Bearer {world.tokens['admin']}"},
+    )
+    assert (
+        response.status_code == 502 and f"{URL}/{repo.tenant}/dispatch" in response.json()["detail"]
+    )
+
+
+def test_only_staff_may_retry_the_listing(world: World) -> None:
+    repo, tenant = Recorder(), uuid4()
+    world.app.state.admin_tenants = repo
+    url = f"{URL}/{tenant}/dispatch"
+    assert world.client.post(url).status_code == 401
+    for user in ("owner_a", "member_a", "outsider"):
+        assert (
+            world.client.post(
+                url, headers={"Authorization": f"Bearer {world.tokens[user]}"}
+            ).status_code
+            == 403
+        )
+    assert repo.enrolled == []
+    assert (
+        world.client.post(
+            url, headers={"Authorization": f"Bearer {world.tokens['admin']}"}
+        ).status_code
+        == 204
+    )
+    assert repo.enrolled == [(ADMIN_ID, tenant)]

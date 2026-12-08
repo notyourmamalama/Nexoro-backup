@@ -64,8 +64,9 @@ services:
         sync: false
       - key: NEXORO_DISPATCHER_KEY
         sync: false
-      - key: NEXORO_DISPATCH_TARGETS
-        sync: false
+      # Clients come from the database (dp1_0001): no list to edit and no restart for a new client.
+      - key: NEXORO_DISPATCH_SOURCE
+        value: database
   - type: web
     name: nexoro-staging-web
     runtime: node

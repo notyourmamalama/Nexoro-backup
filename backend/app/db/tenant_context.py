@@ -125,6 +125,32 @@ class GlobalStopChange:
 
 
 @dataclass(frozen=True)
+class DispatchEnrollment:
+    """The one service user a signed context may enrol for ONE workspace (``dp1_0001``)."""
+
+    tenant_id: UUID
+    service_user_id: UUID
+    nonce: UUID = field(default_factory=uuid4)
+
+    def claim(self) -> dict[str, object]:
+        return {
+            "v": 1,
+            "purpose": "platform_enroll_dispatch",
+            "tenant": str(self.tenant_id),
+            "service_user": str(self.service_user_id),
+            "nonce": str(self.nonce),
+        }
+
+
+@dataclass(frozen=True)
+class DispatchDiscovery:
+    """The worker's read of the clients to serve (``dp1_0001``): read-only, so no nonce."""
+
+    def claim(self) -> dict[str, object]:
+        return {"v": 1, "purpose": "dispatch_discovery"}
+
+
+@dataclass(frozen=True)
 class AgentStopChange:
     """The one stop or resume of ONE agent a signed context may authorise (``ad3_0001``); the
     reason is signed too, so the audit row cannot say anything else."""
@@ -415,6 +441,7 @@ class TenantContextSigner:
         permission: PermissionChange | None = None,
         entitlements: EntitlementChange | None = None,
         monitor: MonitorRead | None = None,
+        dispatch: DispatchEnrollment | DispatchDiscovery | None = None,
     ) -> str:
         """``move`` authorises one mailbox move in this transaction (``rl1_0001``): the database
         role cannot make such a claim, it needs the signing key."""
@@ -445,6 +472,7 @@ class TenantContextSigner:
                     permission,
                     entitlements,
                     monitor,
+                    dispatch,
                 )
             )
             > 1
@@ -462,6 +490,7 @@ class TenantContextSigner:
             or permission
             or entitlements
             or monitor
+            or dispatch
         ) is not None:
             payload["admin"] = admin.claim()
         body = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")

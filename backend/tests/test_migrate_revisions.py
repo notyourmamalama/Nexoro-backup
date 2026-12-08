@@ -87,6 +87,7 @@ pytestmark = pytest.mark.registry
     AD11,
     AD12,
     RW1,
+    DP1,
 ) = (
     "ds1_0001",
     "tc1_0001",
@@ -134,6 +135,7 @@ pytestmark = pytest.mark.registry
     "ad11_0001",
     "ad12_0001",
     "rw1_0001",
+    "dp1_0001",
 )
 
 
@@ -199,9 +201,10 @@ def test_the_runner_knows_exactly_the_alembic_revisions_in_their_order() -> None
             AD11,
             AD12,
             RW1,
+            DP1,
         ]
     )
-    assert script.get_heads() == [HEAD] == [RW1]
+    assert script.get_heads() == [HEAD] == [DP1]
     previous: str | None = None
     for revision in REVISIONS:  # each file's down_revision is the one before it
         assert script.get_revision(revision.id).down_revision == previous
@@ -282,6 +285,7 @@ def test_every_revision_has_its_own_nonempty_reviewed_statements() -> None:
                 AD11,
                 AD12,
                 RW1,
+                DP1,
             ],
         ),
         (BASE, DS1, [DS1]),
@@ -334,6 +338,7 @@ def test_every_revision_has_its_own_nonempty_reviewed_statements() -> None:
                 AD11,
                 AD12,
                 RW1,
+                DP1,
             ],
         ),
         (
@@ -383,6 +388,7 @@ def test_every_revision_has_its_own_nonempty_reviewed_statements() -> None:
                 AD11,
                 AD12,
                 RW1,
+                DP1,
             ],
         ),
         (
@@ -431,6 +437,7 @@ def test_every_revision_has_its_own_nonempty_reviewed_statements() -> None:
                 AD11,
                 AD12,
                 RW1,
+                DP1,
             ],
         ),
         (
@@ -478,6 +485,7 @@ def test_every_revision_has_its_own_nonempty_reviewed_statements() -> None:
                 AD11,
                 AD12,
                 RW1,
+                DP1,
             ],
         ),
         (
@@ -524,6 +532,7 @@ def test_every_revision_has_its_own_nonempty_reviewed_statements() -> None:
                 AD11,
                 AD12,
                 RW1,
+                DP1,
             ],
         ),
         (
@@ -569,6 +578,7 @@ def test_every_revision_has_its_own_nonempty_reviewed_statements() -> None:
                 AD11,
                 AD12,
                 RW1,
+                DP1,
             ],
         ),
         (
@@ -613,6 +623,7 @@ def test_every_revision_has_its_own_nonempty_reviewed_statements() -> None:
                 AD11,
                 AD12,
                 RW1,
+                DP1,
             ],  # fmt: skip
         ),
         (
@@ -656,6 +667,7 @@ def test_every_revision_has_its_own_nonempty_reviewed_statements() -> None:
                 AD11,
                 AD12,
                 RW1,
+                DP1,
             ],
         ),
         (
@@ -698,6 +710,7 @@ def test_every_revision_has_its_own_nonempty_reviewed_statements() -> None:
                 AD11,
                 AD12,
                 RW1,
+                DP1,
             ],
         ),
         (
@@ -739,6 +752,7 @@ def test_every_revision_has_its_own_nonempty_reviewed_statements() -> None:
                 AD11,
                 AD12,
                 RW1,
+                DP1,
             ],
         ),
         (DS1, TC1, [TC1]),
@@ -763,7 +777,7 @@ def test_upgrade_refuses_an_unknown_same_or_backwards_selection(start: str, end:
 @pytest.mark.parametrize(
     ("start", "end", "expected"),
     [
-        (HEAD, None, [RW1]),
+        (HEAD, None, [DP1]),
         (EV1, None, [EV1]),
         (AP1, None, [AP1]),  # the default is one step
         (TSK2, None, [TSK2]),
@@ -779,6 +793,7 @@ def test_upgrade_refuses_an_unknown_same_or_backwards_selection(start: str, end:
             HEAD,
             TC1,
             [
+                DP1,
                 RW1,
                 AD12,
                 AD11,
@@ -829,6 +844,7 @@ def test_upgrade_refuses_an_unknown_same_or_backwards_selection(start: str, end:
             HEAD,
             DS1,
             [
+                DP1,
                 RW1,
                 AD12,
                 AD11,
@@ -880,6 +896,7 @@ def test_upgrade_refuses_an_unknown_same_or_backwards_selection(start: str, end:
             HEAD,
             BASE,
             [
+                DP1,
                 RW1,
                 AD12,
                 AD11,
@@ -1018,7 +1035,7 @@ def test_a_fresh_apply_runs_all_three_in_order_and_records_the_head() -> None:
         < first_index(sql, "CREATE TABLE nexoro.files")
     )
     assert (
-        sql[-2] == f"INSERT INTO nexoro_migrations.alembic_version (version_num) VALUES ('{RW1}')"
+        sql[-2] == f"INSERT INTO nexoro_migrations.alembic_version (version_num) VALUES ('{DP1}')"
     )
     assert sum("CREATE TABLE nexoro_migrations.alembic_version" in s for s in sql) == 1
 
@@ -1033,7 +1050,7 @@ def test_an_upgrade_from_ds1_runs_only_the_new_revisions_and_moves_the_version_r
     assert not creates(statements) & creates(REVISIONS[0].upgrade())  # nothing of DS-1 is re-run
     assert sql[len(reviewed) :] == [
         "SET LOCAL ROLE nexoro_owner",
-        f"UPDATE nexoro_migrations.alembic_version SET version_num = '{RW1}' "
+        f"UPDATE nexoro_migrations.alembic_version SET version_num = '{DP1}' "
         f"WHERE version_num = '{DS1}'",
         "RESET ROLE",
     ]
@@ -1044,7 +1061,7 @@ def test_the_default_rollback_is_one_step_and_keeps_the_version_table() -> None:
     sql = [s.sql for s in rollback_statements()]
     assert sql[0] == "SET LOCAL search_path = pg_catalog, pg_temp"  # M2 pin, then the revision
     assert sql[1:][: len(REVISIONS[-1].downgrade())] == [s.sql for s in REVISIONS[-1].downgrade()]
-    assert f"SET version_num = '{AD12}' WHERE version_num = '{RW1}'" in sql[-2]
+    assert f"SET version_num = '{RW1}' WHERE version_num = '{DP1}'" in sql[-2]
     assert not any("DROP TABLE nexoro_migrations" in s for s in sql)
 
 
@@ -1146,13 +1163,13 @@ def test_a_fresh_apply_still_requires_empty_schemas(backend_dir: Path) -> None:
 
 
 def test_a_rollback_checks_the_recorded_revision_it_starts_from(backend_dir: Path) -> None:
-    conn = FakeConn(rollback_answers(versions=[RW1]))
+    conn = FakeConn(rollback_answers(versions=[DP1]))
     count = rollback(
         confirm_ref=TEST_REF, backend_dir=backend_dir, engine_factory=_factory(FakeEngine(conn))
     )
-    assert count == len(rollback_statements(RW1)) and conn.events == ["begin", "commit"]
+    assert count == len(rollback_statements(DP1)) and conn.events == ["begin", "commit"]
     stale = FakeConn(rollback_answers(versions=[DS1]))  # database is at ds1, we claim head
-    with pytest.raises(BootstrapError, match=f"not exactly {RW1}"):
+    with pytest.raises(BootstrapError, match=f"not exactly {DP1}"):
         rollback(
             confirm_ref=TEST_REF,
             backend_dir=backend_dir,

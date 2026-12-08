@@ -23,6 +23,7 @@ from app.db.tenant_context import (
     ChannelCreate,
     ConnectionCreate,
     CredentialRead,
+    DispatchEnrollment,
     EntitlementChange,
     GlobalStopChange,
     MonitorRead,
@@ -60,6 +61,7 @@ _PERMISSION_SQL = {
 _ADD_SPECIALIST = "SELECT nexoro_admin.add_specialist(%s, %s, %s, %s, %s, %s, %s)"
 _SET_EXECUTION_STOP = "SELECT nexoro_admin.set_execution_stop(%s, %s)"
 _EXECUTION_STOPPED = "SELECT nexoro_admin.execution_stopped()"
+_ENROLL_DISPATCH = "SELECT nexoro_admin.enroll_dispatch(%s, %s)"
 NIL_TENANT = UUID(int=0)  # a global change belongs to no workspace
 _ERRORS: dict[str, type[Exception]] = {
     "42501": PermissionDeniedError,
@@ -144,6 +146,8 @@ class AdminTenantRepository(Protocol):
     def set_execution_stop(self, staff_user_id: UUID, stopped: bool, reason: str) -> None: ...
 
     def execution_stopped(self, staff_user_id: UUID) -> bool: ...
+
+    def enroll_dispatch(self, staff_user_id: UUID, tenant_id: UUID) -> UUID: ...
 
 
 class PostgresAdminTenantRepository:
@@ -398,3 +402,18 @@ class PostgresAdminTenantRepository:
                 return bool(c.exec_driver_sql(_EXECUTION_STOPPED).scalar_one())
         except (psycopg.Error, sqlalchemy.exc.SQLAlchemyError) as error:
             raise _mapped(error) from None
+
+    def enroll_dispatch(self, staff_user_id: UUID, tenant_id: UUID) -> UUID:
+        """Give the client its worker service user (a fresh id, no sign-in account) and list it for
+        the worker. Refused (422) when the client already has one."""
+        service_user = uuid4()
+        enrolment = DispatchEnrollment(tenant_id, service_user)
+        try:
+            with self._engine.begin() as c:
+                txid = c.exec_driver_sql(_TXID).scalar_one()
+                token = self._signer.sign(staff_user_id, tenant_id, int(txid), dispatch=enrolment)
+                c.exec_driver_sql(_SET_CONTEXT, (token,))
+                c.exec_driver_sql(_ENROLL_DISPATCH, (tenant_id, service_user))
+        except (psycopg.Error, sqlalchemy.exc.SQLAlchemyError) as error:
+            raise _mapped(error) from None
+        return service_user

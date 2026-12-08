@@ -27,7 +27,7 @@ Shared by API and worker (`nexoro-staging` group): `SUPABASE_PROJECT_REF`, `SUPA
 `AUTH_JWT_ISSUER`, `AUTH_JWT_AUDIENCE`, `NEXORO_CREDENTIAL_KEY_ID`, `NEXORO_CREDENTIAL_KEY`.
 Frontend (`nexoro-staging-web`): `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (all public), `NODE_VERSION=24`.
 Fixed in the file: `ENVIRONMENT=staging`, `LOG_LEVEL`, `DATABASE_SSL_ROOT_CERT=/app/certs/supabase-staging-ca.crt`.
-API only: `CORS_ORIGINS`. Worker only: `NEXORO_DISPATCHER_KEY_ID`, `NEXORO_DISPATCHER_KEY`, `NEXORO_DISPATCH_TARGETS`.
+API only: `CORS_ORIGINS`. Worker only: `NEXORO_DISPATCHER_KEY_ID`, `NEXORO_DISPATCHER_KEY`. The worker's clients come from the database (`NEXORO_DISPATCH_SOURCE=database`, needs migration `dp1_0001`), not from an environment list.
 
 **Not yet listed (add when the feature is wanted):** `NEXORO_MODEL_ROUTES`, `NEXORO_MODEL_ALLOWED`,
 `NEXORO_PROVIDER_KEY_VARIABLES` and the provider key variable it names (model tasks); `NEXORO_SANDBOX_BACKEND`,
