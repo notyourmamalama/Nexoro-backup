@@ -1,12 +1,14 @@
 """``POST /api/v1/admin/tenants``: platform staff create a client workspace with its owner."""
 
+import logging
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 from app.admin.integrations import AdminIntegrations
+from app.admin.invites import InviteError, SupabaseInviter
 from app.admin.monitoring import TaskMonitor, TenantMonitor
 from app.admin.postgres import MAX_TOKEN_LIMIT, AdminTenantRepository
 from app.agents.models import Description, Instructions, Name, Role
@@ -28,6 +30,28 @@ class CreateTenantRequest(BaseModel):
     owner_user_id: UUID
     status: Literal["active", "suspended"] = "active"
     token_limit: int | None = Field(default=None, ge=1, le=MAX_TOKEN_LIMIT)
+
+
+class InviteTenantRequest(BaseModel):
+    """A client from its owner's EMAIL: Supabase invites the owner, then the client is created."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(max_length=254, pattern=r"^[^@\s]{1,64}@[^@\s]{1,189}\.[^@\s.]{2,}$")
+    status: Literal["active", "suspended"] = "active"
+    token_limit: int | None = Field(default=None, ge=1, le=MAX_TOKEN_LIMIT)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _normalise(cls, value: object) -> object:
+        return value.strip().lower() if isinstance(value, str) else value
+
+
+class InviteTenantResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tenant_id: UUID
+    owner_user_id: UUID
 
 
 class CreateTenantResponse(BaseModel):
@@ -170,6 +194,41 @@ def get_admin_tenants(request: Request) -> AdminTenantRepository:
     if installed is None:
         raise InfrastructureUnavailableError(InfrastructureReason.DATABASE)
     return installed
+
+
+def get_owner_inviter(request: Request) -> SupabaseInviter:
+    installed: SupabaseInviter | None = getattr(request.app.state, "owner_inviter", None)
+    if installed is None:
+        raise HTTPException(503, "Invitations are not configured.")
+    return installed
+
+
+@router.post("/tenants/invite", status_code=201, response_model=InviteTenantResponse)
+def invite_tenant(
+    body: InviteTenantRequest,
+    principal: Annotated[AdminPrincipal, Depends(require_platform_admin)],
+    repository: Annotated[AdminTenantRepository, Depends(get_admin_tenants)],
+    inviter: Annotated[SupabaseInviter, Depends(get_owner_inviter)],
+) -> InviteTenantResponse:
+    """Invite the owner by email, then create the client for the new account. A failed invitation
+    creates nothing; a failed creation names the new user so staff can retry with that id."""
+    try:
+        owner = inviter.invite(body.email)
+    except InviteError as error:
+        if error.reason == "exists":
+            raise HTTPException(
+                409, "That address already has an account: create the client with its user id."
+            ) from None
+        raise HTTPException(502, "The invitation was not sent. Nothing was created.") from None
+    try:
+        tenant = repository.create_tenant(principal.user_id, owner, body.status, body.token_limit)
+    except Exception:
+        logging.getLogger("nexoro.admin").warning("client creation failed after an invitation")
+        raise HTTPException(
+            502,
+            f"The invitation was sent but the client was not created. Retry with user id {owner}.",
+        ) from None
+    return InviteTenantResponse(tenant_id=tenant, owner_user_id=owner)
 
 
 @router.post("/tenants", status_code=201, response_model=CreateTenantResponse)

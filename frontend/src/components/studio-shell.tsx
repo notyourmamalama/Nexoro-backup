@@ -74,7 +74,7 @@ export function StudioShell() {
           <form onSubmit={(e) => void create(e)} className="flex flex-col gap-3">
             <h2 className="text-lg font-medium">Create a client</h2>
             <label className="flex flex-col gap-1 text-sm">
-              Owner&apos;s user id
+              Owner&apos;s email (sends an invitation) or user id
               <input
                 name="owner"
                 required

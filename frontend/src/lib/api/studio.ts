@@ -7,27 +7,34 @@ export type StudioAccess = { kind: "staff" } | { kind: "refused" } | { kind: "er
 
 export const getAdminMe = () => apiFetch<AdminMe>("/api/v1/admin/me");
 
-export type NewClient = {
-  owner_user_id: string;
-  status: "active" | "suspended";
-  token_limit: number | null;
-};
+type ClientTerms = { status: "active" | "suspended"; token_limit: number | null };
+/** An owner who already has an account (by user id), or one to invite by email. */
+export type NewClient = ClientTerms & ({ owner_user_id: string } | { email: string });
 
 export const createClient = (client: NewClient) =>
-  apiFetch<{ tenant_id: string }>("/api/v1/admin/tenants", { method: "POST", body: client });
+  apiFetch<{ tenant_id: string }>(
+    "email" in client ? "/api/v1/admin/tenants/invite" : "/api/v1/admin/tenants",
+    { method: "POST", body: client },
+  );
+
+const EMAIL = /^[^@\s]{1,64}@[^@\s]{1,189}\.[^@\s.]{2,}$/;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The form's text as the request body, or why it cannot be sent. The server checks everything again. */
 export function newClient(owner: string, status: string, limit: string): NewClient | string {
   const id = owner.trim();
-  if (!UUID.test(id)) return "The owner's user id must be a UUID.";
+  const invite = id.includes("@");
+  if (invite ? !EMAIL.test(id) : !UUID.test(id))
+    return "Give the owner's email address, or the user id (a UUID) of an existing account.";
   if (status !== "active" && status !== "suspended") return "Choose a status.";
   const text = limit.trim();
   const token_limit = text === "" ? null : Number(text);
   if (token_limit !== null && !(Number.isInteger(token_limit) && token_limit >= 1))
     return "The token limit must be a whole number of at least 1, or empty for none.";
-  return { owner_user_id: id.toLowerCase(), status, token_limit };
+  return invite
+    ? { email: id.toLowerCase(), status, token_limit }
+    : { owner_user_id: id.toLowerCase(), status, token_limit };
 }
 
 /** Only an answer that says staff opens the shell. The server's refusal (403) is shown as a refusal; any other

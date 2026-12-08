@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from app.core.env_files import DISABLE_DOTENV_VAR, env_file_path
@@ -68,6 +68,11 @@ class Settings(BaseSettings):
     # project's signing keys has NOT been verified, and token verification stays switched off
     # (fail closed) until it is set. See ``app.core.security.signature.build_token_verifier``.
     auth_jwt_algorithms: str | None = None
+    # Client invitations (S8-T07). The service-role key can create and delete any sign-in user: the
+    # API holds it (never the worker or the browser), and only app/admin/invites.py reads it.
+    supabase_service_role_key: SecretStr | None = None
+    # Where the invitation link returns: the frontend's accept-invite page (https, no query).
+    invite_redirect_url: str | None = None
 
     @field_validator("auth_jwt_algorithms", mode="before")
     @classmethod
@@ -81,7 +86,13 @@ class Settings(BaseSettings):
             raise ValueError("auth_jwt_algorithms may only list ES256 and RS256")
         return ",".join(dict.fromkeys(names))
 
-    @field_validator("supabase_url", "auth_jwt_issuer", mode="before")
+    @field_validator(
+        "supabase_url",
+        "auth_jwt_issuer",
+        "supabase_service_role_key",
+        "invite_redirect_url",
+        mode="before",
+    )
     @classmethod
     def _blank_url_is_unset(cls, value: object) -> object:
         # An empty ``SUPABASE_URL=`` line means "not configured", never an empty issuer.
@@ -110,6 +121,10 @@ class Settings(BaseSettings):
         if self.auth_jwt_issuer is not None:
             self.auth_jwt_issuer = _checked_https_url(
                 "auth_jwt_issuer", self.auth_jwt_issuer, secure_only
+            )
+        if self.invite_redirect_url is not None:
+            self.invite_redirect_url = _checked_https_url(
+                "invite_redirect_url", self.invite_redirect_url, secure_only
             )
         return self
 

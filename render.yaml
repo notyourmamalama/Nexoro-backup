@@ -44,6 +44,12 @@ services:
       - fromGroup: nexoro-staging
       - key: CORS_ORIGINS
         sync: false
+      # Client invitations (S8-T07). The key can create and delete any sign-in user: the API service only,
+      # never the shared group, never the worker.
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: INVITE_REDIRECT_URL
+        sync: false
   - type: worker
     name: nexoro-staging-worker
     runtime: docker

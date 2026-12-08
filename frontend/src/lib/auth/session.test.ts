@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { inviteTokens } from "./session";
 
 const URL_BASE = "https://project.example";
 
@@ -129,5 +130,20 @@ describe("requests still running at sign-out or account switch", () => {
     expect(calls).toHaveBeenCalledTimes(1);
     goToSignIn();
     expect(replace).toHaveBeenCalledWith("/login");
+  });
+});
+
+describe("inviteTokens", () => {
+  it("reads the tokens of an invitation link", () => {
+    expect(inviteTokens("#access_token=a.b.c&refresh_token=r&type=invite")).toEqual({
+      accessToken: "a.b.c",
+      refreshToken: "r",
+    });
+  });
+
+  it("calls an error link expired and anything else nothing", () => {
+    expect(inviteTokens("#error=access_denied&error_code=otp_expired")).toBe("expired");
+    expect(inviteTokens("#access_token=a&type=recovery")).toBeNull();
+    expect(inviteTokens("")).toBeNull();
   });
 });

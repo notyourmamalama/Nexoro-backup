@@ -45,9 +45,19 @@ describe("newClient", () => {
     expect(newClient(owner, "active", "5000")).toMatchObject({ token_limit: 5000 });
   });
 
+  it("treats an address as an invitation: trimmed, lower-cased, the invite body", () => {
+    expect(newClient(" Owner@Client.Example ", "active", "")).toEqual({
+      email: "owner@client.example",
+      status: "active",
+      token_limit: null,
+    });
+  });
+
   it("explains what is wrong instead of sending it", () => {
     for (const bad of [
       newClient("x", "active", ""),
+      newClient("a b@c.example", "active", ""),
+      newClient("a@b", "active", ""),
       newClient(owner, "gone", ""),
       newClient(owner, "active", "0"),
       newClient(owner, "active", "1.5"),

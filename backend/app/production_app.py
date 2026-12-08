@@ -30,6 +30,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from sqlalchemy.engine import Engine
 
+from app.admin.invites import SupabaseInviter
 from app.admin.postgres import PostgresAdminTenantRepository
 from app.agents.postgres import PostgresAgentRepository
 from app.api.deps import get_token_verifier
@@ -130,6 +131,13 @@ def build_api(environ: Mapping[str, str], engine: Engine, settings: Settings) ->
             t.service_user_id for t in StaticTargetSource.from_environ(environ).targets()
         ),
     )
+    inviter = (
+        SupabaseInviter(
+            settings.supabase_url, settings.supabase_service_role_key, settings.invite_redirect_url
+        )
+        if settings.supabase_url and settings.supabase_service_role_key
+        else None
+    )
     app = create_app(
         settings,
         directories=directories,
@@ -148,6 +156,7 @@ def build_api(environ: Mapping[str, str], engine: Engine, settings: Settings) ->
         files=PostgresFileRepository(engine, signer),
         channels=PostgresChannelRepository(engine, signer),
         admin_tenants=PostgresAdminTenantRepository(engine, signer),
+        owner_inviter=inviter,
         replies=PostgresReplyRepository(engine, signer),
         draft_ledger=PostgresDraftLedger(engine, signer),
         file_storage=storage_from_environ(environ),

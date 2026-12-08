@@ -131,6 +131,44 @@ async function supabaseToken(
   return [data.access_token, data.refresh_token ?? null];
 }
 
+/** The tokens Supabase puts in the address fragment of an invitation link, or why there are none. */
+export function inviteTokens(
+  hash: string,
+): { accessToken: string; refreshToken: string | null } | "expired" | null {
+  const fragment = new URLSearchParams(hash.replace(/^#/, ""));
+  if (fragment.get("error")) return "expired";
+  const accessToken = fragment.get("access_token");
+  return accessToken && fragment.get("type") === "invite"
+    ? { accessToken, refreshToken: fragment.get("refresh_token") }
+    : null;
+}
+
+/** The invited owner chooses a password (with the invitation's own token), then is signed in. */
+export async function acceptInvite(
+  accessToken: string,
+  refreshToken: string | null,
+  password: string,
+): Promise<Session> {
+  if (!supabaseUrl || !supabaseAnonKey) throw new SignInError("Sign-in is not configured.");
+  let response: Response;
+  try {
+    response = await fetch(`${supabaseUrl}/auth/v1/user`, {
+      method: "PUT",
+      headers: {
+        apikey: supabaseAnonKey,
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ password }),
+    });
+  } catch {
+    throw new SignInError("Could not reach the sign-in service. Please try again.");
+  }
+  if (!response.ok)
+    throw new SignInError("The password was not accepted, or the link has expired.");
+  return fromTokens(accessToken, refreshToken);
+}
+
 export async function signInWithPassword(email: string, password: string): Promise<Session> {
   return fromTokens(...(await supabaseToken("password", { email, password })));
 }

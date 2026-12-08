@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
+from app.admin.invites import SupabaseInviter
 from app.admin.postgres import AdminTenantRepository
 from app.agents.postgres import PostgresAgentRepository
 from app.agents.repository import AgentRepository
@@ -84,6 +85,7 @@ def create_app(
     webhook_identities: Callable[[UUID], ServicePrincipal | None] | None = None,
     gmail_push: tuple[PushConfig, KeySource] | None = None,
     admin_tenants: AdminTenantRepository | None = None,
+    owner_inviter: SupabaseInviter | None = None,
 ) -> FastAPI:
     """Build the API application. Tests pass explicit ``Settings``.
 
@@ -159,6 +161,7 @@ def create_app(
     app.state.credential_cipher = credential_cipher
     app.state.channel_repository = channels
     app.state.admin_tenants = admin_tenants  # none: staff cannot create clients (503)
+    app.state.owner_inviter = owner_inviter  # none: inviting an owner by email answers 503
     app.state.reply_repository = replies
     app.state.draft_ledger = draft_ledger  # owner reconciliation; none: those routes answer 503
     app.state.webhook_identities = webhook_identities  # who a verified delivery acts as, per tenant
