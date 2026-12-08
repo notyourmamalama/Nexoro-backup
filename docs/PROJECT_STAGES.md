@@ -1258,14 +1258,14 @@ claimed as rerun.
 - **Notes:** none.
 
 ### S8-T07 — Customer onboarding
-- **Status:** NOT STARTED
+- **Status:** IN PROGRESS
 - **Dependencies:** S5-T03, S6-T01
 - **Completion criteria:**
   - [ ] A new client goes from invite to a first completed task without staff running scripts.
 - **Evidence required:** end-to-end run.
-- **Current evidence:** none.
+- **Current evidence:** none for the criterion. Offline pieces only (commit `6aafae4`): staff-only invite route, Supabase invite client, Studio email field, `/accept-invite` page; design in `docs/S8-T07_ONBOARDING_DESIGN.md`.
 - **Verification:** onboard a test client.
-- **Notes:** none.
+- **Notes:** owner approved (2026-12-08): Supabase invite email, service-role key in the API only, custom SMTP, staff-managed dispatch-targets table. Not built: that table and a function creating each tenant's `member` service user (both need a migration and an approval). Redirect URL waits on the S8-T04 frontend address.
 
 ### S8-T08 — Product reliability: backup, recovery and load
 - **Status:** NOT STARTED
@@ -1315,6 +1315,13 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2026-12-08 — S8-T07 started: invite by email built offline (status IN PROGRESS)
+- **Affected tasks:** S8-T07 moves NOT STARTED to IN PROGRESS; counts unchanged (87 of 108).
+- **Decisions (owner):** invitations through Supabase's invite email; the service-role key held by the API only; custom SMTP (owner picks the vendor); worker discovery through a staff-managed table.
+- **Change (commit `6aafae4`):** `POST /api/v1/admin/tenants/invite`, `app/admin/invites.py`, `SUPABASE_SERVICE_ROLE_KEY` and `INVITE_REDIRECT_URL` on the API service only, Studio email field, `/accept-invite`.
+- **Evidence:** 51 focused backend tests (stand-in Supabase transport) and 172 frontend tests, lint, typecheck, format and build pass. The full backend suite was not re-run.
+- **Not proven or done:** no real Supabase call (endpoint and `email_exists` answer unverified); no SMTP set up; no key created; the dispatch-targets table and service-user function are unbuilt; no end-to-end run; per-address invite rate limit skipped.
 
 ### 2026-12-07 — S8-T06 security checks run and closure list written (status unchanged)
 - **Affected tasks:** S8-T06 stays IN PROGRESS; counts unchanged (87 of 108).
