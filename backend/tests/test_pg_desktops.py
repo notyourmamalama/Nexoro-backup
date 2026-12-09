@@ -137,3 +137,27 @@ def test_the_manager_runs_the_whole_lifecycle_on_real_postgres(stack: Stack) -> 
         who, "SELECT state, close_reason FROM nexoro.agent_desktops ORDER BY created_at"
     )
     assert sorted(states) == [("closed", "tenant_suspended"), ("failed", "health_failed")]
+
+
+def test_the_manager_reads_the_plan_limit_from_the_entitlements_on_real_postgres(
+    stack: Stack,
+) -> None:
+    from app.admin.postgres import PostgresAdminTenantRepository
+    from app.db.tenant_context import PlanDefinition, SubscriptionChange
+    from app.sandbox.desktop import DesktopError, DesktopManager, FakeDesktopBackend
+    from app.sandbox.desktop_postgres import PostgresDesktopRepository
+    from tests.test_pg_admin_tenant import Staff
+    from tests.test_pg_integration import principal_of
+
+    who = stack.member()
+    p, staff = principal_of(who), Staff(stack.cluster)
+    repo = PostgresDesktopRepository(stack.engine, stack.signer)
+    assert repo.max_desktops(p) is None  # no entitlements row: no plan limit
+    admin = PostgresAdminTenantRepository(stack.engine, stack.signer)
+    admin.set_plan(staff.user, PlanDefinition("one-desk", "One", True, None, 1, True))
+    admin.set_subscription(staff.user, SubscriptionChange(who.tenant, "one-desk", "active"))
+    assert repo.max_desktops(p) == 1
+    manager = DesktopManager(repo, FakeDesktopBackend())
+    manager.ensure(p, stack.agent(who))
+    with pytest.raises(DesktopError):
+        manager.ensure(p, stack.agent(who))

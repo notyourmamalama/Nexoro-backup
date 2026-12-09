@@ -142,3 +142,19 @@ def test_the_sweep_ends_stopped_idle_and_overage_desktops_but_not_busy_or_fresh_
     assert repo.get_live(p, idle) is None and repo.get_live(p, working) is not None
     now[0] += timedelta(hours=2)
     assert manager.sweep(p) == 1 and backend.live == {}  # max lifetime ends even a busy one
+
+
+def test_the_clients_plan_limit_lowers_the_cap_and_zero_means_none(rig) -> None:  # type: ignore[no-untyped-def]
+    manager, _, repo = rig  # platform cap is 2
+    p = principal()
+    repo.limits[p.tenant.tenant_id] = 1
+    manager.ensure(p, uuid4())
+    with pytest.raises(DesktopError) as capped:
+        manager.ensure(p, uuid4())
+    assert capped.value.code == "desktop_cap_reached"
+    repo.limits[p.tenant.tenant_id] = None  # no plan limit: only the platform cap applies
+    manager.ensure(p, uuid4())
+    repo.limits[p.tenant.tenant_id] = 0
+    manager.shutdown_tenant(p, "x")
+    with pytest.raises(DesktopError):
+        manager.ensure(p, uuid4())

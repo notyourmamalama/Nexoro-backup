@@ -51,6 +51,13 @@ class PostgresDesktopRepository:
         rows: list[Row] = self._run(principal, lambda c: _rows(c, sql, (tenant,)))
         return [_build(Desktop, _COLUMNS, r, tenant) for r in rows]
 
+    def max_desktops(self, principal: TenantPrincipal) -> int | None:
+        sql = "SELECT max_desktops FROM nexoro.tenant_entitlements WHERE tenant_id = %s"
+        rows: list[Row] = self._run(
+            principal, lambda c: _rows(c, sql, (principal.tenant.tenant_id,))
+        )
+        return rows[0][0] if rows else None
+
     def get_live(self, principal: TenantPrincipal, agent_id: UUID) -> Desktop | None:
         return next((d for d in self.list_live(principal) if d.agent_id == agent_id), None)
 

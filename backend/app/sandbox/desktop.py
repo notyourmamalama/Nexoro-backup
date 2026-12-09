@@ -81,6 +81,10 @@ class DesktopRepository(Protocol):
     def get_live(self, principal: TenantPrincipal, agent_id: UUID) -> Desktop | None: ...
     def list_live(self, principal: TenantPrincipal) -> list[Desktop]: ...
 
+    def max_desktops(self, principal: TenantPrincipal) -> int | None:
+        """The client's plan limit (``tenant_entitlements.max_desktops``); None: no limit."""
+        ...
+
     def move(
         self,
         principal: TenantPrincipal,
@@ -102,6 +106,12 @@ class InMemoryDesktops:
         self._clock = clock
         self._lock = threading.Lock()
         self._rows: dict[UUID, Desktop] = {}
+        self.limits: dict[
+            UUID, int | None
+        ] = {}  # tenant -> max_desktops, as the entitlements would say
+
+    def max_desktops(self, principal: TenantPrincipal) -> int | None:
+        return self.limits.get(principal.tenant.tenant_id)
 
     def create(self, principal: TenantPrincipal, agent_id: UUID, backend: str) -> Desktop:
         tenant = principal.tenant.tenant_id
@@ -197,7 +207,7 @@ class FakeDesktopBackend:
 
 
 class DesktopManager:
-    """``max_live`` is the platform cap; a per-client cap waits for the plans model (S8-T01)."""
+    """The cap is the lower of ``max_live`` (the platform) and the client's plan limit ``max_desktops``."""
 
     def __init__(
         self,
@@ -221,7 +231,9 @@ class DesktopManager:
         """The agent's live desktop, making one if there is none."""
         if (live := self._repo.get_live(principal, agent_id)) is not None:
             return live
-        if len(self._repo.list_live(principal)) >= self._max:
+        client = self._repo.max_desktops(principal)
+        cap = self._max if client is None else min(self._max, client)
+        if len(self._repo.list_live(principal)) >= cap:
             raise DesktopError("desktop_cap_reached")
         try:
             row = self._repo.create(principal, agent_id, self._backend.name)
