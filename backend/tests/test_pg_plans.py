@@ -32,9 +32,11 @@ class Rig:
         desktops: int | None = 1,
         mailboxes: bool = True,
         active: bool = True,
+        concurrent: int | None = None,
     ) -> None:
         self.repo.set_plan(
-            self.staff.user, PlanDefinition(code, code.title(), mailboxes, agents, desktops, active)
+            self.staff.user,
+            PlanDefinition(code, code.title(), mailboxes, agents, desktops, concurrent, active),
         )
 
     def subscribe(self, state: str = "active", plan: str = "duo", grace: int = 7) -> None:
@@ -76,7 +78,7 @@ def test_a_plan_is_stored_changed_and_audited(rig: Rig) -> None:
         == 2
     )
     with pytest.raises(InvalidReferenceError):
-        rig.repo.set_plan(rig.staff.user, PlanDefinition("Bad Code", "x", True, 1, 1, True))
+        rig.repo.set_plan(rig.staff.user, PlanDefinition("Bad Code", "x", True, 1, 1, None, True))
 
 
 def test_a_subscription_copies_the_plan_limits_and_the_api_enforces_them(rig: Rig) -> None:
@@ -169,7 +171,7 @@ def test_only_an_active_platform_admin_may_write_and_a_client_only_reads_its_own
         with pytest.raises(PermissionDeniedError):
             rig.repo.set_subscription(who.user, SubscriptionChange(rig.tenant, "duo", "canceled"))
         with pytest.raises(PermissionDeniedError):
-            rig.repo.set_plan(who.user, PlanDefinition("evil", "x", True, None, None, True))
+            rig.repo.set_plan(who.user, PlanDefinition("evil", "x", True, None, None, None, True))
     with pytest.raises(InvalidReferenceError):
         rig.subscribe("active", "no-such-plan")
     with pytest.raises(InvalidReferenceError):
@@ -189,3 +191,91 @@ def test_only_an_active_platform_admin_may_write_and_a_client_only_reads_its_own
         with pytest.raises(DbError) as denied:
             stack.sql(rig.who, statement)
         assert denied.value.code == "42501"
+
+
+def test_a_concurrency_limit_makes_the_next_task_wait_and_a_plan_change_applies_at_once(
+    rig: Rig,
+) -> None:
+    rig.plan(agents=None, concurrent=1)
+    rig.subscribe("active")
+    agent = rig.new_agent()
+    first, second = rig.stack.task(rig.who, agent.id), rig.stack.task(rig.who, agent.id)  # type: ignore[attr-defined]
+    one = rig.stack.claim(rig.who, "w1")
+    assert (
+        one is not None and rig.stack.claim(rig.who, "w2") is None
+    )  # at the limit: it waits, it is not failed
+    assert (
+        rig.stack.cluster_scalar(
+            "SELECT count(*) FROM nexoro.tasks WHERE tenant_id = %s AND status = 'queued'",
+            rig.tenant,
+        )
+        == 1
+    )
+    other = Rig(rig.stack)  # another client is never delayed by this one's limit
+    other.plan("duo")
+    other.subscribe("active")
+    other_agent = other.new_agent()
+    other.stack.task(other.who, other_agent.id)  # type: ignore[attr-defined]
+    assert other.stack.claim(other.who, "w3") is not None
+    rig.plan(
+        agents=None, concurrent=2
+    )  # a bigger plan, applied to the client: the very next claim uses it
+    rig.subscribe("active")
+    assert rig.stack.claim(rig.who, "w2") is not None
+    assert {first.id, second.id} == {
+        one.id,
+        rig.stack.cluster_scalar(
+            "SELECT id FROM nexoro.tasks WHERE tenant_id = %s AND id <> %s AND status = 'running'",
+            rig.tenant,
+            one.id,
+        ),
+    }
+
+
+def test_a_downgrade_stops_the_extra_agents_work_but_keeps_the_oldest_agents_running(
+    rig: Rig,
+) -> None:
+    rig.plan("big", agents=None)
+    rig.subscribe("active", "big")
+    old, middle, newest = rig.new_agent(), rig.new_agent(), rig.new_agent()
+    for agent in (newest, middle, old):
+        rig.stack.task(rig.who, agent.id)  # type: ignore[attr-defined]
+    rig.plan("small", agents=2)
+    rig.subscribe("active", "small")
+    claimed = [rig.stack.claim(rig.who, f"w{i}") for i in range(3)]
+    assert sorted(t.agent_id for t in claimed if t is not None) == sorted([old.id, middle.id])  # type: ignore[attr-defined]
+    code = rig.stack.cluster_scalar(
+        "SELECT error_code FROM nexoro.tasks WHERE tenant_id = %s AND agent_id = %s",
+        rig.tenant,
+        newest.id,
+    )  # type: ignore[attr-defined]
+    assert code == "agent_limit_reached"
+    assert (
+        rig.stack.cluster_scalar(
+            "SELECT count(*) FROM nexoro.task_events WHERE tenant_id = %s AND type = 'task.failed'",
+            rig.tenant,
+        )
+        == 1
+    )
+
+
+def test_a_plan_without_mailboxes_stops_an_existing_mailbox_tool_with_the_fixed_code(
+    rig: Rig,
+) -> None:
+    from app.comms.postgres import PostgresChannelRepository
+    from app.connectors.executor import ResourceDenied
+    from app.entitlements import MAILBOXES_OFF
+
+    repo = PostgresChannelRepository(rig.stack.engine, rig.stack.signer)
+    rig.plan("nomail", mailboxes=False, agents=None)
+    rig.subscribe("active", "nomail")
+    from app.entitlements import EntitlementError
+
+    with pytest.raises(EntitlementError) as refused:
+        repo.require_mailboxes(principal_of(rig.who))
+    assert (
+        refused.value.code == MAILBOXES_OFF and ResourceDenied(MAILBOXES_OFF).code == MAILBOXES_OFF
+    )
+    rig.plan("mail", mailboxes=True, agents=None)
+    rig.subscribe("active", "mail")
+    repo.require_mailboxes(principal_of(rig.who))  # turned back on: allowed again

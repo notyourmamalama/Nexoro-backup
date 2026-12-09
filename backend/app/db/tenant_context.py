@@ -401,6 +401,7 @@ class PlanDefinition:
     mailboxes_enabled: bool
     max_agents: int | None
     max_desktops: int | None
+    max_concurrent_tasks: int | None
     active: bool
     token: UUID = field(default_factory=uuid4)
 
@@ -418,6 +419,8 @@ class PlanDefinition:
             claim["max_agents"] = self.max_agents
         if self.max_desktops is not None:
             claim["max_desktops"] = self.max_desktops
+        if self.max_concurrent_tasks is not None:
+            claim["max_concurrent_tasks"] = self.max_concurrent_tasks
         return claim
 
 

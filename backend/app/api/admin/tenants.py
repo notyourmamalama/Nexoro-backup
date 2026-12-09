@@ -187,6 +187,7 @@ class PlanRequest(BaseModel):
     mailboxes_enabled: bool
     max_agents: int | None = Field(default=None, ge=0, le=1_000_000)
     max_desktops: int | None = Field(default=None, ge=0, le=1_000_000)
+    max_concurrent_tasks: int | None = Field(default=None, ge=1, le=1_000_000)
     active: bool = True
 
 
@@ -448,7 +449,13 @@ def set_plan(
     repository.set_plan(
         principal.user_id,
         PlanDefinition(
-            code, body.name, body.mailboxes_enabled, body.max_agents, body.max_desktops, body.active
+            code,
+            body.name,
+            body.mailboxes_enabled,
+            body.max_agents,
+            body.max_desktops,
+            body.max_concurrent_tasks,
+            body.active,
         ),
     )
 

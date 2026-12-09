@@ -154,7 +154,7 @@ def test_the_manager_reads_the_plan_limit_from_the_entitlements_on_real_postgres
     repo = PostgresDesktopRepository(stack.engine, stack.signer)
     assert repo.max_desktops(p) is None  # no entitlements row: no plan limit
     admin = PostgresAdminTenantRepository(stack.engine, stack.signer)
-    admin.set_plan(staff.user, PlanDefinition("one-desk", "One", True, None, 1, True))
+    admin.set_plan(staff.user, PlanDefinition("one-desk", "One", True, None, 1, None, True))
     admin.set_subscription(staff.user, SubscriptionChange(who.tenant, "one-desk", "active"))
     assert repo.max_desktops(p) == 1
     manager = DesktopManager(repo, FakeDesktopBackend())

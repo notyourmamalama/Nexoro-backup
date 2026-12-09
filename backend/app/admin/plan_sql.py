@@ -5,7 +5,8 @@
   by staff for the whole platform (a context naming the NIL workspace, as ``ad4_0001`` does). No prices, no provider ids.
 * ``nexoro.subscriptions``: one row per client: plan, state (``trialing``, ``active``, ``past_due``, ``canceled``), the
   grace days and the moment the grace ends. A client's own context may only READ its row.
-* ``nexoro.tenant_entitlements.max_desktops``: the third limit, copied from the plan like the other two.
+* ``nexoro.tenant_entitlements.max_desktops`` and ``max_concurrent_tasks``: two more limits, copied from the plan like
+  the others (S8-T03 amended this revision: it was applied nowhere but throwaway databases).
 * ``nexoro_admin.set_plan(...)``: create or change a plan. Changing a plan does NOT change clients already on it.
 * ``nexoro_admin.set_subscription(tenant, plan, state, grace_days)``: sets the subscription, COPIES the plan's limits into
   ``tenant_entitlements`` (so the existing enforcement keeps working), and lets the state drive the workspace: ``canceled``
@@ -48,7 +49,9 @@ SUBSCRIPTIONS: Final = f"{SCHEMA_APP}.subscriptions"
 PLAN_PURPOSE: Final = "platform_set_plan"
 SUBSCRIPTION_PURPOSE: Final = "platform_set_subscription"
 GRACE_PURPOSE: Final = "platform_enforce_grace"
-SET_PLAN_FN: Final = f"{SCHEMA_ADMIN}.set_plan(text, text, boolean, integer, integer, boolean)"
+SET_PLAN_FN: Final = (
+    f"{SCHEMA_ADMIN}.set_plan(text, text, boolean, integer, integer, integer, boolean)"
+)
 SET_SUB_FN: Final = f"{SCHEMA_ADMIN}.set_subscription(uuid, text, text, integer)"
 GRACE_FN: Final = f"{SCHEMA_ADMIN}.enforce_grace(uuid)"
 SUSPEND_FN: Final = f"{SCHEMA_ADMIN}.suspend_for_subscription(uuid, uuid)"
@@ -92,7 +95,7 @@ _DECLARE = """DECLARE
 
 _SET_PLAN_SQL = f"""CREATE FUNCTION {
     SET_PLAN_FN.split("(")[0]
-}(p_code text, p_name text, p_mailboxes boolean, p_max_agents integer, p_max_desktops integer, p_active boolean) RETURNS void
+}(p_code text, p_name text, p_mailboxes boolean, p_max_agents integer, p_max_desktops integer, p_max_concurrent integer, p_active boolean) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
 {_DECLARE}
   v_old jsonb;
@@ -107,6 +110,7 @@ BEGIN
      OR v_claim->'mailboxes' IS DISTINCT FROM pg_catalog.to_jsonb(p_mailboxes)
      OR v_claim->'max_agents' IS DISTINCT FROM pg_catalog.to_jsonb(p_max_agents)
      OR v_claim->'max_desktops' IS DISTINCT FROM pg_catalog.to_jsonb(p_max_desktops)
+     OR v_claim->'max_concurrent_tasks' IS DISTINCT FROM pg_catalog.to_jsonb(p_max_concurrent)
      OR v_claim->'active' IS DISTINCT FROM pg_catalog.to_jsonb(p_active)''',
     )
 }
@@ -115,18 +119,23 @@ BEGIN
 } OR p_name IS NULL OR pg_catalog.btrim(p_name) = '' OR pg_catalog.length(p_name) > 100
      OR p_mailboxes IS NULL OR p_active IS NULL
      OR (p_max_agents IS NOT NULL AND (p_max_agents < 0 OR p_max_agents > {MAX_LIMIT}))
-     OR (p_max_desktops IS NOT NULL AND (p_max_desktops < 0 OR p_max_desktops > {MAX_LIMIT})) THEN
+     OR (p_max_desktops IS NOT NULL AND (p_max_desktops < 0 OR p_max_desktops > {MAX_LIMIT}))
+     OR (p_max_concurrent IS NOT NULL AND (p_max_concurrent < 1 OR p_max_concurrent > {
+    MAX_LIMIT
+})) THEN
     {_refuse("22023", "invalid plan")}
   END IF;
   SELECT pg_catalog.to_jsonb(p) - 'updated_by' - 'updated_at' INTO v_old FROM {
     PLANS
 } AS p WHERE p.code = p_code;
-  INSERT INTO {PLANS} (code, name, mailboxes_enabled, max_agents, max_desktops, active, updated_by)
-  VALUES (p_code, p_name, p_mailboxes, p_max_agents, p_max_desktops, p_active, v_user)
+  INSERT INTO {
+    PLANS
+} (code, name, mailboxes_enabled, max_agents, max_desktops, max_concurrent_tasks, active, updated_by)
+  VALUES (p_code, p_name, p_mailboxes, p_max_agents, p_max_desktops, p_max_concurrent, p_active, v_user)
   ON CONFLICT (code) DO UPDATE SET name = p_name, mailboxes_enabled = p_mailboxes, max_agents = p_max_agents,
-    max_desktops = p_max_desktops, active = p_active, updated_by = v_user, updated_at = pg_catalog.now();
+    max_desktops = p_max_desktops, max_concurrent_tasks = p_max_concurrent, active = p_active, updated_by = v_user, updated_at = pg_catalog.now();
   INSERT INTO {AUDIT} (admin_user_id, function, detail, nonce)
-  VALUES (v_user, 'set_plan', pg_catalog.jsonb_build_object('code', p_code, 'from', v_old, 'name', p_name, 'mailboxes', p_mailboxes, 'max_agents', p_max_agents, 'max_desktops', p_max_desktops, 'active', p_active), v_nonce);
+  VALUES (v_user, 'set_plan', pg_catalog.jsonb_build_object('code', p_code, 'from', v_old, 'name', p_name, 'mailboxes', p_mailboxes, 'max_agents', p_max_agents, 'max_desktops', p_max_desktops, 'max_concurrent_tasks', p_max_concurrent, 'active', p_active), v_nonce);
 END
 $fn$"""
 
@@ -167,6 +176,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
   v_mailboxes boolean;
   v_agents integer;
   v_desktops integer;
+  v_concurrent integer;
   v_stopped integer := 0;
 BEGIN
   {
@@ -188,7 +198,7 @@ BEGIN
   IF NOT FOUND THEN
     {_refuse("22023", "no such workspace")}
   END IF;
-  SELECT p.mailboxes_enabled, p.max_agents, p.max_desktops INTO v_mailboxes, v_agents, v_desktops
+  SELECT p.mailboxes_enabled, p.max_agents, p.max_desktops, p.max_concurrent_tasks INTO v_mailboxes, v_agents, v_desktops, v_concurrent
   FROM {PLANS} AS p WHERE p.code = p_plan AND p.active;
   IF NOT FOUND THEN
     {_refuse("22023", "no such active plan")}
@@ -204,10 +214,12 @@ BEGIN
                        WHEN {SUBSCRIPTIONS}.state = 'past_due' THEN {SUBSCRIPTIONS}.grace_until
                        ELSE pg_catalog.now() + pg_catalog.make_interval(days => p_grace_days) END,
     changed_by = v_user, changed_at = pg_catalog.now();
-  INSERT INTO {ENTITLEMENTS} (tenant_id, mailboxes_enabled, max_agents, max_desktops, updated_by)
-  VALUES (p_tenant, v_mailboxes, v_agents, v_desktops, v_user)
+  INSERT INTO {
+    ENTITLEMENTS
+} (tenant_id, mailboxes_enabled, max_agents, max_desktops, max_concurrent_tasks, updated_by)
+  VALUES (p_tenant, v_mailboxes, v_agents, v_desktops, v_concurrent, v_user)
   ON CONFLICT (tenant_id) DO UPDATE SET mailboxes_enabled = v_mailboxes, max_agents = v_agents,
-    max_desktops = v_desktops, updated_by = v_user, updated_at = pg_catalog.now();
+    max_desktops = v_desktops, max_concurrent_tasks = v_concurrent, updated_by = v_user, updated_at = pg_catalog.now();
   IF p_state = 'canceled' THEN
     v_stopped := {SUSPEND_FN.split("(")[0]}(p_tenant, v_user);
   ELSIF v_old_state IN ('canceled', 'past_due') AND p_state IN ('active', 'trialing') THEN
@@ -308,6 +320,7 @@ def upgrade_statements() -> list[Statement]:
             "  mailboxes_enabled boolean NOT NULL,\n"
             f"  max_agents integer CONSTRAINT plans_agents_check CHECK (max_agents BETWEEN 0 AND {MAX_LIMIT}),\n"
             f"  max_desktops integer CONSTRAINT plans_desktops_check CHECK (max_desktops BETWEEN 0 AND {MAX_LIMIT}),\n"
+            f"  max_concurrent_tasks integer CONSTRAINT plans_concurrent_check CHECK (max_concurrent_tasks BETWEEN 1 AND {MAX_LIMIT}),\n"
             "  active boolean NOT NULL DEFAULT true,\n"
             "  updated_by uuid NOT NULL,\n"
             "  updated_at timestamptz NOT NULL DEFAULT pg_catalog.now()\n"
@@ -327,7 +340,7 @@ def upgrade_statements() -> list[Statement]:
             "  CONSTRAINT subscriptions_grace_rule CHECK ((state = 'past_due') = (grace_until IS NOT NULL))\n"
             ")",
         ),
-        _s("entitlements: the desktop limit", f"ALTER TABLE {ENTITLEMENTS} ADD COLUMN max_desktops integer CONSTRAINT tenant_entitlements_max_desktops CHECK (max_desktops BETWEEN 0 AND {MAX_LIMIT})"),
+        _s("entitlements: the desktop limit", f"ALTER TABLE {ENTITLEMENTS} ADD COLUMN max_desktops integer CONSTRAINT tenant_entitlements_max_desktops CHECK (max_desktops BETWEEN 0 AND {MAX_LIMIT}), ADD COLUMN max_concurrent_tasks integer CONSTRAINT tenant_entitlements_max_concurrent CHECK (max_concurrent_tasks BETWEEN 1 AND {MAX_LIMIT})"),
         *_protect(PLANS),
         *_protect(SUBSCRIPTIONS),
         _app_policy(SUBSCRIPTIONS, "su1_subscriptions_select", "SELECT"),
@@ -339,9 +352,9 @@ def upgrade_statements() -> list[Statement]:
         _admin_policy(SUBSCRIPTIONS, "pl1_subscriptions_admin_select", "SELECT", f"tenant_id = {_TENANT}", None),
         _admin_policy(SUBSCRIPTIONS, "pl1_subscriptions_admin_insert", "INSERT", None, f"tenant_id = {_TENANT}"),
         _admin_policy(SUBSCRIPTIONS, "pl1_subscriptions_admin_update", "UPDATE", f"tenant_id = {_TENANT}", f"tenant_id = {_TENANT}"),
-        _s("plans: grants to the staff function", f"GRANT SELECT (code, name, mailboxes_enabled, max_agents, max_desktops, active, updated_by, updated_at), INSERT (code, name, mailboxes_enabled, max_agents, max_desktops, active, updated_by), UPDATE (name, mailboxes_enabled, max_agents, max_desktops, active, updated_by, updated_at) ON TABLE {PLANS} TO {ADMIN_DEFINER_ROLE}"),
+        _s("plans: grants to the staff function", f"GRANT SELECT (code, name, mailboxes_enabled, max_agents, max_desktops, max_concurrent_tasks, active, updated_by, updated_at), INSERT (code, name, mailboxes_enabled, max_agents, max_desktops, max_concurrent_tasks, active, updated_by), UPDATE (name, mailboxes_enabled, max_agents, max_desktops, max_concurrent_tasks, active, updated_by, updated_at) ON TABLE {PLANS} TO {ADMIN_DEFINER_ROLE}"),
         _s("subscriptions: grants to the staff function", f"GRANT SELECT (tenant_id, plan_code, state, grace_days, grace_until), INSERT (tenant_id, plan_code, state, grace_days, grace_until, changed_by), UPDATE (plan_code, state, grace_days, grace_until, changed_by, changed_at) ON TABLE {SUBSCRIPTIONS} TO {ADMIN_DEFINER_ROLE}"),
-        _s("entitlements: the staff function also writes the desktop limit", f"GRANT SELECT (max_desktops), INSERT (max_desktops), UPDATE (max_desktops) ON TABLE {ENTITLEMENTS} TO {ADMIN_DEFINER_ROLE}"),
+        _s("entitlements: the staff function also writes the desktop limit", f"GRANT SELECT (max_desktops, max_concurrent_tasks), INSERT (max_desktops, max_concurrent_tasks), UPDATE (max_desktops, max_concurrent_tasks) ON TABLE {ENTITLEMENTS} TO {ADMIN_DEFINER_ROLE}"),
     )  # fmt: skip
     out += _as(
         SEC_OWNER_ROLE,
@@ -372,7 +385,10 @@ def downgrade_statements() -> list[Statement]:
         OWNER_ROLE,
         _s("drop subscriptions", f"DROP TABLE {SUBSCRIPTIONS}"),
         _s("drop plans", f"DROP TABLE {PLANS}"),
-        _s("drop the desktop limit", f"ALTER TABLE {ENTITLEMENTS} DROP COLUMN max_desktops"),
+        _s(
+            "drop the desktop limit",
+            f"ALTER TABLE {ENTITLEMENTS} DROP COLUMN max_desktops, DROP COLUMN max_concurrent_tasks",
+        ),
     )
     return out
 

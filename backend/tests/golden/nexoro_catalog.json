@@ -1156,6 +1156,7 @@
     "code",
     "mailboxes_enabled",
     "max_agents",
+    "max_concurrent_tasks",
     "max_desktops",
     "name",
     "updated_by"
@@ -1171,6 +1172,7 @@
     "code",
     "mailboxes_enabled",
     "max_agents",
+    "max_concurrent_tasks",
     "max_desktops",
     "name",
     "updated_at",
@@ -1186,6 +1188,7 @@
     "active",
     "mailboxes_enabled",
     "max_agents",
+    "max_concurrent_tasks",
     "max_desktops",
     "name",
     "updated_at",
@@ -1620,6 +1623,7 @@
    [
     "mailboxes_enabled",
     "max_agents",
+    "max_concurrent_tasks",
     "max_desktops",
     "tenant_id",
     "updated_by"
@@ -1633,6 +1637,7 @@
    [
     "mailboxes_enabled",
     "max_agents",
+    "max_concurrent_tasks",
     "max_desktops",
     "tenant_id"
    ]
@@ -1645,6 +1650,7 @@
    [
     "mailboxes_enabled",
     "max_agents",
+    "max_concurrent_tasks",
     "max_desktops",
     "updated_at",
     "updated_by"
@@ -3266,6 +3272,11 @@
   ],
   [
    "nexoro.plans",
+   "plans_concurrent_check",
+   "CHECK (((max_concurrent_tasks >= 1) AND (max_concurrent_tasks <= 1000000)))"
+  ],
+  [
+   "nexoro.plans",
    "plans_desktops_check",
    "CHECK (((max_desktops >= 0) AND (max_desktops <= 1000000)))"
   ],
@@ -3991,6 +4002,11 @@
   ],
   [
    "nexoro.tenant_entitlements",
+   "tenant_entitlements_max_concurrent",
+   "CHECK (((max_concurrent_tasks >= 1) AND (max_concurrent_tasks <= 1000000)))"
+  ],
+  [
+   "nexoro.tenant_entitlements",
    "tenant_entitlements_max_desktops",
    "CHECK (((max_desktops >= 0) AND (max_desktops <= 1000000)))"
   ],
@@ -4546,7 +4562,7 @@
    "nexoro_app"
   ],
   [
-   "nexoro_admin.set_plan(p_code text, p_name text, p_mailboxes boolean, p_max_agents integer, p_max_desktops integer, p_active boolean)",
+   "nexoro_admin.set_plan(p_code text, p_name text, p_mailboxes boolean, p_max_agents integer, p_max_desktops integer, p_max_concurrent integer, p_active boolean)",
    "nexoro_admin_definer",
    true,
    "{\"search_path=pg_catalog, pg_temp\"}",

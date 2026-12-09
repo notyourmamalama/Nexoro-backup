@@ -1218,14 +1218,14 @@ claimed as rerun.
 - **Notes:** provider not chosen.
 
 ### S8-T03 — Entitlement enforcement
-- **Status:** NOT STARTED
+- **Status:** IN PROGRESS
 - **Dependencies:** S5-T09, S8-T01
 - **Completion criteria:**
   - [ ] Limits and features follow the plan and are enforced by the API and workers.
 - **Evidence required:** end-to-end run.
-- **Current evidence:** none.
+- **Current evidence:** **Offline 2026-12-09 (design `docs/S8-T03_ENFORCEMENT_DESIGN.md`, D1-D5 approved):** one shared reader (`app.entitlements.current`); the worker's claim reads the plan every time: a client at `max_concurrent_tasks` has its next task wait (queued, with a per-client lock so two workers cannot both take the last place), and after a downgrade the tasks of agents beyond `max_agents` (oldest kept) fail with `agent_limit_reached`, steps cancelled and an event written; a mailbox tool call is denied with `mailboxes_not_enabled` (before any provider call) when the plan has no mailboxes. `max_concurrent_tasks` was added to `pl1_0001` (amended, not a new revision: applied only to throwaway databases). Tests: `tests/test_pg_plans.py` (8, real PostgreSQL 17), `tests/test_entitlement_enforcement.py`.
 - **Verification:** exceed a limit.
-- **Notes:** none.
+- **Notes:** NOT VERIFIED end to end: no hosted worker; inbound mail is still stored when mailboxes are off (the agent just cannot act on it); desktops are checked by the desktop manager but no worker builds one yet (S7-T01); over-limit running tasks finish normally; the token budget stays separate from plans (D5).
 
 ### S8-T04 — Hosted deployment
 - **Status:** IN PROGRESS

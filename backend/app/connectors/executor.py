@@ -168,7 +168,7 @@ DEFINITELY_NOT_SENT = frozenset(
         "insufficient_scopes", "skill_not_assigned", "task_mismatch", "task_scope_invalid",
         "task_scope_missing", "tool_disabled", "tool_not_required_by_skill",
         "tool_outside_task_scope", "resource_check_failed", "channel_required", "no_channel",
-        "send_not_permitted",
+        "send_not_permitted", "mailboxes_not_enabled",
     }
 )  # fmt: skip
 

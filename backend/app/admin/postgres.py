@@ -55,7 +55,7 @@ _CREATE_CHANNEL = "SELECT nexoro_admin.create_channel(%s, %s, %s, %s, %s, %s, %s
 _MONITOR_TENANT = "SELECT nexoro_admin.monitor_tenant(%s, %s)"
 _MONITOR_TASK = "SELECT nexoro_admin.monitor_task(%s, %s)"
 _SET_ENTITLEMENTS = "SELECT nexoro_admin.set_entitlements(%s, %s, %s)"
-_SET_PLAN = "SELECT nexoro_admin.set_plan(%s, %s, %s, %s, %s, %s)"
+_SET_PLAN = "SELECT nexoro_admin.set_plan(%s, %s, %s, %s, %s, %s, %s)"
 _SET_SUBSCRIPTION = "SELECT nexoro_admin.set_subscription(%s, %s, %s, %s)"
 _ENFORCE_GRACE = "SELECT nexoro_admin.enforce_grace(%s)"
 _PERMISSION_SQL = {
@@ -375,6 +375,7 @@ class PostgresAdminTenantRepository:
             plan.mailboxes_enabled,
             plan.max_agents,
             plan.max_desktops,
+            plan.max_concurrent_tasks,
             plan.active,
         )
         self._signed(staff_user_id, NIL_TENANT, _SET_PLAN, args, billing=plan)

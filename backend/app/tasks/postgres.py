@@ -1,4 +1,4 @@
-# ruff: noqa: S608 - every interpolation is a module constant or a fixed fragment, never input
+# ruff: noqa: E501, S608 - every interpolation is a module constant or a fixed fragment, never input
 """PostgreSQL task repository as ``nexoro_app`` (DECISIONS S3b, migration ``tsk1_0001``).
 
 Each call is ONE transaction under the signed tenant context (``app.db.tenant_tx``), so a state
@@ -25,6 +25,7 @@ from sqlalchemy.engine import Connection, Engine
 from app.core.security.contracts import TenantNotFoundError, TenantPrincipal
 from app.db.tenant_context import TenantContextSigner
 from app.db.tenant_tx import run_in_tenant_transaction
+from app.entitlements import AGENT_LIMIT, current, serialise
 from app.memory.postgres import Row, _build, _corrupt, _one, _rows  # shared row helpers
 from app.skills.errors import ConflictError
 from app.tasks.models import (
@@ -103,6 +104,21 @@ _CLAIM = (
     "AND (status = 'queued' OR (status = 'retrying' AND available_at <= pg_catalog.now())) "
     "ORDER BY priority DESC, created_at, id FOR UPDATE SKIP LOCKED LIMIT 1) "
     f"RETURNING {TASK}"
+)
+_RUNNING = "SELECT count(*) FROM nexoro.tasks WHERE tenant_id = %s AND status = 'running'"
+_OVER_LIMIT = (  # a downgrade left more active agents than the plan allows: the oldest keep working, the rest stop
+    "WITH allowed AS (SELECT a.id FROM nexoro.agents AS a WHERE a.tenant_id = %s AND a.lifecycle = 'active' "
+    "ORDER BY a.created_at, a.id LIMIT %s), "
+    "ended AS (UPDATE nexoro.tasks SET status = 'failed', "
+    f"error_code = '{AGENT_LIMIT}', error_message = 'the plan allows fewer active agents', "
+    "completed_at = pg_catalog.now(), claimed_by = NULL, claim_expires_at = NULL, available_at = NULL, "
+    "updated_at = pg_catalog.now() WHERE tenant_id = %s AND status IN ('queued', 'retrying') "
+    "AND agent_id IS NOT NULL AND agent_id NOT IN (SELECT id FROM allowed) RETURNING id, agent_id, attempts), "
+    "closed AS (UPDATE nexoro.task_steps SET status = 'cancelled', completed_at = pg_catalog.now() "
+    "WHERE tenant_id = %s AND status IN ('pending', 'running') AND task_id IN (SELECT id FROM ended) RETURNING 1) "
+    "INSERT INTO nexoro.task_events (tenant_id, task_id, type, agent_id, actor_id, data) "
+    "SELECT %s, e.id, 'task.failed', e.agent_id, %s, "
+    f"pg_catalog.jsonb_build_object('attempt', e.attempts::text, 'error_code', '{AGENT_LIMIT}') FROM ended AS e"
 )
 _STOP_HIT = "nexoro_admin.lease_stopped(claim_expires_at)"  # the lease ran out DURING a stop
 _RETRY_LEFT = f"(attempts < max_attempts AND NOT {_STOP_HIT})"
@@ -459,6 +475,16 @@ class PostgresTaskRepository:
                 c.exec_driver_sql("SELECT nexoro_admin.execution_stopped()").scalar_one()
             ):
                 return None  # a stopped tenant, or all execution, is refused cleanly
+            plan = current(c, tenant)  # the plan is read on every claim: a change applies at once
+            if plan.max_agents is not None:
+                c.exec_driver_sql(
+                    _OVER_LIMIT,
+                    (tenant, plan.max_agents, tenant, tenant, tenant, principal.user_id),
+                )
+            if plan.max_concurrent_tasks is not None:
+                serialise(c, f"claims:{tenant}")  # two workers cannot both take the last place
+                if c.exec_driver_sql(_RUNNING, (tenant,)).scalar_one() >= plan.max_concurrent_tasks:
+                    return None  # the task waits in the queue
             row = _one(_rows(c, _CLAIM, (worker, float(lease_seconds), tenant, tenant)))
             if row is None:
                 return None

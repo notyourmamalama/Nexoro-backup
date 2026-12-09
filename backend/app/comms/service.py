@@ -63,6 +63,7 @@ from app.core.security.contracts import (
     TenantRole,
 )
 from app.core.security.service_identity import ServicePrincipal
+from app.entitlements import MAILBOXES_OFF, EntitlementError
 from app.skills.errors import ConflictError, InvalidReferenceError, UpstreamError
 
 logger = logging.getLogger("nexoro.comms")
@@ -590,6 +591,12 @@ class ChannelService:
         the caller supplied for the inbox is discarded. Sending needs the assignment's send flag."""
         if not _usable(self._agents.get(principal, agent_id)):
             raise ResourceDenied("agent_inactive")
+        try:
+            self._repo.require_mailboxes(
+                principal
+            )  # a plan without mailboxes stops existing ones too
+        except EntitlementError:
+            raise ResourceDenied(MAILBOXES_OFF) from None
         mine: list[tuple[Channel, Assignment]] = []
         for assignment in self._repo.list_assignments(principal, agent_id=agent_id):
             channel = self._repo.get_channel(principal, assignment.channel_id)
