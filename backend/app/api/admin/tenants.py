@@ -4,7 +4,7 @@ import logging
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 from app.admin.integrations import AdminIntegrations
@@ -15,7 +15,12 @@ from app.agents.models import Description, Instructions, Name, Role
 from app.api.deps import no_store, require_platform_admin
 from app.core.security.contracts import AdminPrincipal
 from app.core.security.infrastructure import InfrastructureReason, InfrastructureUnavailableError
-from app.db.tenant_context import EntitlementChange, PermissionChange
+from app.db.tenant_context import (
+    EntitlementChange,
+    PermissionChange,
+    PlanDefinition,
+    SubscriptionChange,
+)
 
 router = APIRouter(
     prefix="/api/v1/admin",
@@ -171,6 +176,28 @@ class EntitlementsRequest(BaseModel):
 
     mailboxes_enabled: bool
     max_agents: int | None = Field(default=None, ge=0, le=1_000_000)
+
+
+class PlanRequest(BaseModel):
+    """A catalog plan (null limit: no limit). Changing it leaves clients already on it unchanged."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=100)
+    mailboxes_enabled: bool
+    max_agents: int | None = Field(default=None, ge=0, le=1_000_000)
+    max_desktops: int | None = Field(default=None, ge=0, le=1_000_000)
+    active: bool = True
+
+
+class SubscriptionRequest(BaseModel):
+    """A client's plan and state; the plan's limits are copied, and the state can suspend it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    plan: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,49}$")
+    state: Literal["trialing", "active", "past_due", "canceled"]
+    grace_days: int = Field(default=7, ge=0, le=90)
 
 
 class SetAgentStopRequest(BaseModel):
@@ -408,6 +435,45 @@ def set_entitlements(
     repository.set_entitlements(
         principal.user_id, EntitlementChange(tenant_id, body.mailboxes_enabled, body.max_agents)
     )
+
+
+@router.put("/plans/{code}", status_code=204)
+def set_plan(
+    code: Annotated[str, Path(pattern=r"^[a-z][a-z0-9_-]{0,49}$")],
+    body: PlanRequest,
+    principal: Annotated[AdminPrincipal, Depends(require_platform_admin)],
+    repository: Annotated[AdminTenantRepository, Depends(get_admin_tenants)],
+) -> None:
+    """Create or change a plan in the catalog."""
+    repository.set_plan(
+        principal.user_id,
+        PlanDefinition(
+            code, body.name, body.mailboxes_enabled, body.max_agents, body.max_desktops, body.active
+        ),
+    )
+
+
+@router.put("/tenants/{tenant_id}/subscription", status_code=204)
+def set_subscription(
+    tenant_id: UUID,
+    body: SubscriptionRequest,
+    principal: Annotated[AdminPrincipal, Depends(require_platform_admin)],
+    repository: Annotated[AdminTenantRepository, Depends(get_admin_tenants)],
+) -> None:
+    """Set a client's plan and state; limits follow the plan and a cancelled client is suspended."""
+    repository.set_subscription(
+        principal.user_id, SubscriptionChange(tenant_id, body.plan, body.state, body.grace_days)
+    )
+
+
+@router.post("/tenants/{tenant_id}/subscription/enforce-grace")
+def enforce_grace(
+    tenant_id: UUID,
+    principal: Annotated[AdminPrincipal, Depends(require_platform_admin)],
+    repository: Annotated[AdminTenantRepository, Depends(get_admin_tenants)],
+) -> dict[str, bool]:
+    """Suspend the client if its past-due grace has ended. Returns whether it did."""
+    return {"suspended": repository.enforce_grace(principal.user_id, tenant_id)}
 
 
 @router.put("/tenants/{tenant_id}/channels/{channel_id}/agents/{agent_id}", status_code=204)

@@ -1198,14 +1198,14 @@ claimed as rerun.
 # STAGE 8 — Commercial Readiness & Product Integration
 
 ### S8-T01 — Plans and subscriptions model
-- **Status:** NOT STARTED
+- **Status:** IN PROGRESS
 - **Dependencies:** S5-T02
 - **Completion criteria:**
   - [ ] Plans and a tenant's subscription state are stored and drive status.
 - **Evidence required:** end-to-end run.
-- **Current evidence:** none.
+- **Current evidence:** **Offline 2026-12-09 (design `docs/S8-T01_PLANS_DESIGN.md`, D1-D5 approved):** migration `pl1_0001` (`plans`, `subscriptions`, `tenant_entitlements.max_desktops`; staff functions `set_plan`, `set_subscription`, `enforce_grace`, each with a signed one-use claim, an active platform admin and an audit row; a plan's limits are copied into the entitlements; `canceled` suspends the workspace and ends running tasks, a return to active resumes it, `past_due` records when its grace ends). API: `PUT /plans/{code}`, `PUT /tenants/{id}/subscription`, `POST /tenants/{id}/subscription/enforce-grace`. `tests/test_pg_plans.py` (5, real PostgreSQL 17): plan stored and audited, limits copied and the API refuses past them, a plan change does not move existing clients until reapplied, cancel/resume, grace, authorisation and tenant isolation.
 - **Verification:** change a plan.
-- **Notes:** none.
+- **Notes:** NOT VERIFIED end to end: no Studio screen (D5, a later slice), nothing runs `enforce_grace` on a timer and nothing lists past-due clients for a sweeper, `max_desktops` is stored but the desktop manager does not read it yet, `pl1_0001` is applied only to throwaway databases, and no payment provider exists (S8-T02). The route list test and the full backend suite were not re-run after this slice.
 
 ### S8-T02 — Billing and payments
 - **Status:** NOT STARTED

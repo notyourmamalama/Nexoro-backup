@@ -26,10 +26,13 @@ from app.db.tenant_context import (
     DispatchEnrollment,
     EntitlementChange,
     GlobalStopChange,
+    GraceCheck,
     MonitorRead,
     PermissionChange,
+    PlanDefinition,
     SkillAssignment,
     SpecialistAdd,
+    SubscriptionChange,
     TenantContextSigner,
     TenantCreation,
     TenantStatusChange,
@@ -52,6 +55,9 @@ _CREATE_CHANNEL = "SELECT nexoro_admin.create_channel(%s, %s, %s, %s, %s, %s, %s
 _MONITOR_TENANT = "SELECT nexoro_admin.monitor_tenant(%s, %s)"
 _MONITOR_TASK = "SELECT nexoro_admin.monitor_task(%s, %s)"
 _SET_ENTITLEMENTS = "SELECT nexoro_admin.set_entitlements(%s, %s, %s)"
+_SET_PLAN = "SELECT nexoro_admin.set_plan(%s, %s, %s, %s, %s, %s)"
+_SET_SUBSCRIPTION = "SELECT nexoro_admin.set_subscription(%s, %s, %s, %s)"
+_ENFORCE_GRACE = "SELECT nexoro_admin.enforce_grace(%s)"
 _PERMISSION_SQL = {
     "set_channel_access": "SELECT nexoro_admin.set_channel_access(%s, %s, %s, %s)",
     "remove_channel_access": "SELECT nexoro_admin.remove_channel_access(%s, %s, %s)",
@@ -134,6 +140,9 @@ class AdminTenantRepository(Protocol):
     def change_permission(self, staff_user_id: UUID, change: PermissionChange) -> None: ...
 
     def set_entitlements(self, staff_user_id: UUID, change: EntitlementChange) -> None: ...
+    def set_plan(self, staff_user_id: UUID, plan: PlanDefinition) -> None: ...
+    def set_subscription(self, staff_user_id: UUID, change: SubscriptionChange) -> None: ...
+    def enforce_grace(self, staff_user_id: UUID, tenant_id: UUID) -> bool: ...
 
     def monitor_tenant(
         self, staff_user_id: UUID, tenant_id: UUID, window: int
@@ -356,6 +365,45 @@ class PostgresAdminTenantRepository:
                     _SET_ENTITLEMENTS,
                     (change.tenant_id, change.mailboxes_enabled, change.max_agents),
                 )
+        except (psycopg.Error, sqlalchemy.exc.SQLAlchemyError) as error:
+            raise _mapped(error) from None
+
+    def set_plan(self, staff_user_id: UUID, plan: PlanDefinition) -> None:
+        args = (
+            plan.code,
+            plan.name,
+            plan.mailboxes_enabled,
+            plan.max_agents,
+            plan.max_desktops,
+            plan.active,
+        )
+        self._signed(staff_user_id, NIL_TENANT, _SET_PLAN, args, billing=plan)
+
+    def set_subscription(self, staff_user_id: UUID, change: SubscriptionChange) -> None:
+        args = (change.tenant_id, change.plan_code, change.state, change.grace_days)
+        self._signed(staff_user_id, change.tenant_id, _SET_SUBSCRIPTION, args, billing=change)
+
+    def enforce_grace(self, staff_user_id: UUID, tenant_id: UUID) -> bool:
+        return bool(
+            self._signed(
+                staff_user_id,
+                tenant_id,
+                _ENFORCE_GRACE,
+                (tenant_id,),
+                billing=GraceCheck(tenant_id),
+            )
+        )
+
+    def _signed(
+        self, staff_user_id: UUID, scope: UUID, sql: str, args: tuple[Any, ...], **claim: Any
+    ) -> Any:
+        try:
+            with self._engine.begin() as c:
+                txid = c.exec_driver_sql(_TXID).scalar_one()
+                c.exec_driver_sql(
+                    _SET_CONTEXT, (self._signer.sign(staff_user_id, scope, int(txid), **claim),)
+                )
+                return c.exec_driver_sql(sql, args).scalar()
         except (psycopg.Error, sqlalchemy.exc.SQLAlchemyError) as error:
             raise _mapped(error) from None
 

@@ -1,0 +1,191 @@
+# ruff: noqa: E501, F811
+"""``pl1_0001`` on a real PostgreSQL 17 (skipped unless NEXORO_IT_PG_BIN is set): plans and subscriptions, the
+limits a plan copies into the client's entitlements, and the workspace status the subscription state drives."""
+
+import pytest
+
+from app.admin.postgres import PostgresAdminTenantRepository
+from app.agents.models import AgentCreate
+from app.core.security.contracts import PermissionDeniedError
+from app.db.tenant_context import PlanDefinition, SubscriptionChange
+from app.entitlements import AGENT_LIMIT, EntitlementError
+from app.skills.errors import InvalidReferenceError
+from tests.pg_support import principal_of
+from tests.test_pg_admin_tenant import Staff
+from tests.test_pg_integration import DbError, Stack, pg_cluster, stack  # noqa: F401
+
+pytestmark = pytest.mark.pgreal
+
+
+class Rig:
+    def __init__(self, stack: Stack) -> None:
+        self.stack = stack
+        self.staff = Staff(stack.cluster)
+        self.repo = PostgresAdminTenantRepository(stack.engine, stack.signer)
+        self.who = stack.member()
+        self.tenant = self.who.tenant
+
+    def plan(
+        self,
+        code: str = "duo",
+        agents: int | None = 2,
+        desktops: int | None = 1,
+        mailboxes: bool = True,
+        active: bool = True,
+    ) -> None:
+        self.repo.set_plan(
+            self.staff.user, PlanDefinition(code, code.title(), mailboxes, agents, desktops, active)
+        )
+
+    def subscribe(self, state: str = "active", plan: str = "duo", grace: int = 7) -> None:
+        self.repo.set_subscription(
+            self.staff.user, SubscriptionChange(self.tenant, plan, state, grace)
+        )
+
+    def status(self) -> str:
+        return str(
+            self.stack.cluster_scalar(
+                "SELECT status FROM nexoro.tenants WHERE id = %s", self.tenant
+            )
+        )
+
+    def new_agent(self) -> object:
+        return self.stack.agents.create(
+            principal_of(self.who), AgentCreate(name="a", instructions="work")
+        )
+
+
+@pytest.fixture
+def rig(stack: Stack) -> Rig:
+    from tests.pg_support import scalar
+
+    stack.cluster_scalar = lambda sql, *p: scalar(stack.cluster, sql, list(p))  # type: ignore[attr-defined]
+    return Rig(stack)
+
+
+def test_a_plan_is_stored_changed_and_audited(rig: Rig) -> None:
+    rig.plan("trio", agents=3)
+    rig.plan("trio", agents=5, desktops=None)
+    row = rig.stack.cluster_scalar("SELECT max_agents FROM nexoro.plans WHERE code = 'trio'")
+    assert row == 5
+    assert (
+        rig.stack.cluster_scalar(
+            "SELECT count(*) FROM nexoro.audit_logs WHERE function = 'set_plan' AND admin_user_id = %s",
+            rig.staff.user,
+        )
+        == 2
+    )
+    with pytest.raises(InvalidReferenceError):
+        rig.repo.set_plan(rig.staff.user, PlanDefinition("Bad Code", "x", True, 1, 1, True))
+
+
+def test_a_subscription_copies_the_plan_limits_and_the_api_enforces_them(rig: Rig) -> None:
+    rig.plan("duo", agents=2, desktops=1, mailboxes=False)
+    rig.subscribe("trialing")
+    assert (
+        rig.stack.cluster_scalar(
+            "SELECT max_agents FROM nexoro.tenant_entitlements WHERE tenant_id = %s", rig.tenant
+        )
+        == 2
+    )
+    assert (
+        rig.stack.cluster_scalar(
+            "SELECT max_desktops FROM nexoro.tenant_entitlements WHERE tenant_id = %s", rig.tenant
+        )
+        == 1
+    )
+    rig.new_agent()
+    rig.new_agent()
+    with pytest.raises(EntitlementError) as refused:
+        rig.new_agent()
+    assert refused.value.code == AGENT_LIMIT
+    # a later change of the plan does NOT change a client already on it ...
+    rig.plan("duo", agents=10)
+    assert (
+        rig.stack.cluster_scalar(
+            "SELECT max_agents FROM nexoro.tenant_entitlements WHERE tenant_id = %s", rig.tenant
+        )
+        == 2
+    )
+    # ... until staff apply the plan again, and "change a plan" changes what the client may do
+    rig.subscribe("active")
+    rig.new_agent()
+    rig.plan("solo", agents=1)
+    rig.subscribe("active", "solo")
+    with pytest.raises(EntitlementError):
+        rig.new_agent()
+
+
+def test_canceling_suspends_and_ends_running_tasks_and_reactivating_resumes(rig: Rig) -> None:
+    rig.plan()
+    rig.subscribe("active")
+    agent = rig.new_agent()
+    rig.stack.task(rig.who, agent.id)  # type: ignore[attr-defined]
+    running = rig.stack.claim(rig.who, "w1")
+    assert running is not None and rig.status() == "active"
+    rig.subscribe("canceled")
+    assert rig.status() == "suspended"
+    assert (
+        rig.stack.cluster_scalar("SELECT error_code FROM nexoro.tasks WHERE id = %s", running.id)
+        == "tenant_suspended"
+    )
+    rig.subscribe("active")
+    assert rig.status() == "active"
+
+
+def test_past_due_suspends_only_after_its_grace_ends(rig: Rig) -> None:
+    rig.plan()
+    rig.subscribe("past_due", grace=7)
+    assert rig.repo.enforce_grace(rig.staff.user, rig.tenant) is False and rig.status() == "active"
+    rig.subscribe("past_due", grace=7)  # a repeat does not extend the grace
+    until = rig.stack.cluster_scalar(
+        "SELECT grace_until FROM nexoro.subscriptions WHERE tenant_id = %s", rig.tenant
+    )
+    rig.subscribe("past_due", grace=0)
+    assert (
+        rig.stack.cluster_scalar(
+            "SELECT grace_until FROM nexoro.subscriptions WHERE tenant_id = %s", rig.tenant
+        )
+        == until
+    )
+    with rig.stack.cluster.admin() as conn:
+        conn.execute(
+            "UPDATE nexoro.subscriptions SET grace_until = now() - interval '1 minute' WHERE tenant_id = %s",
+            [rig.tenant],
+        )
+    assert (
+        rig.repo.enforce_grace(rig.staff.user, rig.tenant) is True and rig.status() == "suspended"
+    )
+    rig.subscribe("active")
+    assert rig.status() == "active"
+
+
+def test_only_an_active_platform_admin_may_write_and_a_client_only_reads_its_own_row(
+    rig: Rig, stack: Stack
+) -> None:
+    rig.plan()
+    rig.subscribe("active")
+    for who in (Staff(stack.cluster, admin=False), Staff(stack.cluster, active=False)):
+        with pytest.raises(PermissionDeniedError):
+            rig.repo.set_subscription(who.user, SubscriptionChange(rig.tenant, "duo", "canceled"))
+        with pytest.raises(PermissionDeniedError):
+            rig.repo.set_plan(who.user, PlanDefinition("evil", "x", True, None, None, True))
+    with pytest.raises(InvalidReferenceError):
+        rig.subscribe("active", "no-such-plan")
+    with pytest.raises(InvalidReferenceError):
+        rig.subscribe("nonsense")
+    assert rig.status() == "active"
+    assert stack.read(rig.who, "SELECT plan_code, state FROM nexoro.subscriptions") == [
+        ("duo", "active")
+    ]
+    other = stack.member()
+    assert stack.read(other, "SELECT 1 FROM nexoro.subscriptions") == []
+    for statement in (
+        "UPDATE nexoro.subscriptions SET state = 'active'",
+        "INSERT INTO nexoro.subscriptions (tenant_id, plan_code, state, changed_by) VALUES (gen_random_uuid(), 'duo', 'active', gen_random_uuid())",
+        "DELETE FROM nexoro.subscriptions",
+        "SELECT * FROM nexoro.plans",
+    ):
+        with pytest.raises(DbError) as denied:
+            stack.sql(rig.who, statement)
+        assert denied.value.code == "42501"

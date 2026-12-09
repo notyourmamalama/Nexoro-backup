@@ -133,5 +133,7 @@ def test_the_manager_runs_the_whole_lifecycle_on_real_postgres(stack: Stack) -> 
     backend.unhealthy.add(next(h for h, (_, a) in backend.live.items() if a == mine))
     assert manager.check(p, ready) is not None and manager.check(p, ready) is None  # two misses
     assert manager.shutdown_tenant(p, "tenant_suspended") == 1 and backend.live == {}
-    states = stack.read(who, "SELECT state, close_reason FROM nexoro.agent_desktops ORDER BY created_at")
+    states = stack.read(
+        who, "SELECT state, close_reason FROM nexoro.agent_desktops ORDER BY created_at"
+    )
     assert sorted(states) == [("closed", "tenant_suspended"), ("failed", "health_failed")]

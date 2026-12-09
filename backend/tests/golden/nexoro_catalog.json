@@ -1147,6 +1147,52 @@
    ]
   ],
   [
+   "nexoro.plans",
+   "nexoro_admin_definer",
+   "INSERT",
+   false,
+   [
+    "active",
+    "code",
+    "mailboxes_enabled",
+    "max_agents",
+    "max_desktops",
+    "name",
+    "updated_by"
+   ]
+  ],
+  [
+   "nexoro.plans",
+   "nexoro_admin_definer",
+   "SELECT",
+   false,
+   [
+    "active",
+    "code",
+    "mailboxes_enabled",
+    "max_agents",
+    "max_desktops",
+    "name",
+    "updated_at",
+    "updated_by"
+   ]
+  ],
+  [
+   "nexoro.plans",
+   "nexoro_admin_definer",
+   "UPDATE",
+   false,
+   [
+    "active",
+    "mailboxes_enabled",
+    "max_agents",
+    "max_desktops",
+    "name",
+    "updated_at",
+    "updated_by"
+   ]
+  ],
+  [
    "nexoro.platform_controls",
    "nexoro_admin_definer",
    "UPDATE",
@@ -1299,6 +1345,47 @@
     "latest_version",
     "name",
     "updated_at"
+   ]
+  ],
+  [
+   "nexoro.subscriptions",
+   "nexoro_admin_definer",
+   "INSERT",
+   false,
+   [
+    "changed_by",
+    "grace_days",
+    "grace_until",
+    "plan_code",
+    "state",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.subscriptions",
+   "nexoro_admin_definer",
+   "SELECT",
+   false,
+   [
+    "grace_days",
+    "grace_until",
+    "plan_code",
+    "state",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.subscriptions",
+   "nexoro_admin_definer",
+   "UPDATE",
+   false,
+   [
+    "changed_at",
+    "changed_by",
+    "grace_days",
+    "grace_until",
+    "plan_code",
+    "state"
    ]
   ],
   [
@@ -1533,6 +1620,7 @@
    [
     "mailboxes_enabled",
     "max_agents",
+    "max_desktops",
     "tenant_id",
     "updated_by"
    ]
@@ -1545,6 +1633,7 @@
    [
     "mailboxes_enabled",
     "max_agents",
+    "max_desktops",
     "tenant_id"
    ]
   ],
@@ -1556,6 +1645,7 @@
    [
     "mailboxes_enabled",
     "max_agents",
+    "max_desktops",
     "updated_at",
     "updated_by"
    ]
@@ -3165,6 +3255,31 @@
    "CHECK ((state = ANY (ARRAY['provisioning'::text, 'active'::text, 'unsafe'::text, 'uncertain'::text, 'failed'::text, 'released'::text])))"
   ],
   [
+   "nexoro.plans",
+   "plans_agents_check",
+   "CHECK (((max_agents >= 0) AND (max_agents <= 1000000)))"
+  ],
+  [
+   "nexoro.plans",
+   "plans_code_check",
+   "CHECK ((code ~ '^[a-z][a-z0-9_-]{0,49}$'::text))"
+  ],
+  [
+   "nexoro.plans",
+   "plans_desktops_check",
+   "CHECK (((max_desktops >= 0) AND (max_desktops <= 1000000)))"
+  ],
+  [
+   "nexoro.plans",
+   "plans_name_check",
+   "CHECK (((btrim(name) <> ''::text) AND (length(name) <= 100)))"
+  ],
+  [
+   "nexoro.plans",
+   "plans_pkey",
+   "PRIMARY KEY (code)"
+  ],
+  [
    "nexoro.platform_controls",
    "platform_controls_pkey",
    "PRIMARY KEY (id)"
@@ -3477,6 +3592,36 @@
   [
    "nexoro.skills",
    "skills_tenant_id_fkey",
+   "FOREIGN KEY (tenant_id) REFERENCES nexoro.tenants(id)"
+  ],
+  [
+   "nexoro.subscriptions",
+   "subscriptions_grace_check",
+   "CHECK (((grace_days >= 0) AND (grace_days <= 90)))"
+  ],
+  [
+   "nexoro.subscriptions",
+   "subscriptions_grace_rule",
+   "CHECK (((state = 'past_due'::text) = (grace_until IS NOT NULL)))"
+  ],
+  [
+   "nexoro.subscriptions",
+   "subscriptions_pkey",
+   "PRIMARY KEY (tenant_id)"
+  ],
+  [
+   "nexoro.subscriptions",
+   "subscriptions_plan_code_fkey",
+   "FOREIGN KEY (plan_code) REFERENCES nexoro.plans(code)"
+  ],
+  [
+   "nexoro.subscriptions",
+   "subscriptions_state_check",
+   "CHECK ((state = ANY (ARRAY['trialing'::text, 'active'::text, 'past_due'::text, 'canceled'::text])))"
+  ],
+  [
+   "nexoro.subscriptions",
+   "subscriptions_tenant_id_fkey",
    "FOREIGN KEY (tenant_id) REFERENCES nexoro.tenants(id)"
   ],
   [
@@ -3843,6 +3988,11 @@
    "nexoro.tenant_entitlements",
    "tenant_entitlements_max_agents",
    "CHECK (((max_agents >= 0) AND (max_agents <= 1000000)))"
+  ],
+  [
+   "nexoro.tenant_entitlements",
+   "tenant_entitlements_max_desktops",
+   "CHECK (((max_desktops >= 0) AND (max_desktops <= 1000000)))"
   ],
   [
    "nexoro.tenant_entitlements",
@@ -4305,6 +4455,13 @@
    "nexoro_app"
   ],
   [
+   "nexoro_admin.enforce_grace(p_tenant uuid)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
    "nexoro_admin.enroll_dispatch(p_tenant uuid, p_service_user uuid)",
    "nexoro_admin_definer",
    true,
@@ -4389,11 +4546,32 @@
    "nexoro_app"
   ],
   [
+   "nexoro_admin.set_plan(p_code text, p_name text, p_mailboxes boolean, p_max_agents integer, p_max_desktops integer, p_active boolean)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.set_subscription(p_tenant uuid, p_plan text, p_state text, p_grace_days integer)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
    "nexoro_admin.set_tenant_status(p_tenant uuid, p_status text, p_reason text)",
    "nexoro_admin_definer",
    true,
    "{\"search_path=pg_catalog, pg_temp\"}",
    "nexoro_app"
+  ],
+  [
+   "nexoro_admin.suspend_for_subscription(p_tenant uuid, p_actor uuid)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   ""
   ],
   [
    "nexoro_admin.unassign_skill(p_tenant uuid, p_agent uuid, p_skill uuid)",
@@ -4969,6 +5147,11 @@
    "CREATE UNIQUE INDEX phone_numbers_pkey ON nexoro.phone_numbers USING btree (id)"
   ],
   [
+   "nexoro.plans",
+   "plans_pkey",
+   "CREATE UNIQUE INDEX plans_pkey ON nexoro.plans USING btree (code)"
+  ],
+  [
    "nexoro.platform_controls",
    "platform_controls_pkey",
    "CREATE UNIQUE INDEX platform_controls_pkey ON nexoro.platform_controls USING btree (id)"
@@ -5042,6 +5225,11 @@
    "nexoro.skills",
    "skills_tenant_idx",
    "CREATE INDEX skills_tenant_idx ON nexoro.skills USING btree (tenant_id)"
+  ],
+  [
+   "nexoro.subscriptions",
+   "subscriptions_pkey",
+   "CREATE UNIQUE INDEX subscriptions_pkey ON nexoro.subscriptions USING btree (tenant_id)"
   ],
   [
    "nexoro.task_evaluations",
@@ -6552,6 +6740,33 @@
    "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))"
   ],
   [
+   "nexoro.plans",
+   "pl1_plans_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "true"
+  ],
+  [
+   "nexoro.plans",
+   "pl1_plans_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "true",
+   null
+  ],
+  [
+   "nexoro.plans",
+   "pl1_plans_update",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "UPDATE",
+   "true",
+   "true"
+  ],
+  [
    "nexoro.platform_controls",
    "ad4_platform_controls_select",
    "PERMISSIVE",
@@ -6685,6 +6900,42 @@
    "UPDATE",
    "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))",
    "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))"
+  ],
+  [
+   "nexoro.subscriptions",
+   "pl1_subscriptions_admin_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))"
+  ],
+  [
+   "nexoro.subscriptions",
+   "pl1_subscriptions_admin_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   null
+  ],
+  [
+   "nexoro.subscriptions",
+   "pl1_subscriptions_admin_update",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "UPDATE",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))"
+  ],
+  [
+   "nexoro.subscriptions",
+   "su1_subscriptions_select",
+   "PERMISSIVE",
+   "{nexoro_app}",
+   "SELECT",
+   "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))",
+   null
   ],
   [
    "nexoro.task_evaluations",
@@ -7449,6 +7700,13 @@
    true
   ],
   [
+   "nexoro.plans",
+   "r",
+   "nexoro_owner",
+   true,
+   true
+  ],
+  [
    "nexoro.platform_controls",
    "r",
    "nexoro_owner",
@@ -7485,6 +7743,13 @@
   ],
   [
    "nexoro.skills",
+   "r",
+   "nexoro_owner",
+   true,
+   true
+  ],
+  [
+   "nexoro.subscriptions",
    "r",
    "nexoro_owner",
    true,
@@ -7959,6 +8224,12 @@
   ],
   [
    "nexoro.skills",
+   "nexoro_app",
+   "SELECT",
+   false
+  ],
+  [
+   "nexoro.subscriptions",
    "nexoro_app",
    "SELECT",
    false

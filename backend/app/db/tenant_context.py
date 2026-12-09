@@ -393,6 +393,73 @@ class EntitlementChange:
 
 
 @dataclass(frozen=True)
+class PlanDefinition:
+    """One plan a signed context may create or change for the whole platform (``pl1_0001``)."""
+
+    code: str
+    name: str
+    mailboxes_enabled: bool
+    max_agents: int | None
+    max_desktops: int | None
+    active: bool
+    token: UUID = field(default_factory=uuid4)
+
+    def claim(self) -> dict[str, object]:
+        claim: dict[str, object] = {
+            "v": 1,
+            "purpose": "platform_set_plan",
+            "code": self.code,
+            "name": self.name,
+            "mailboxes": self.mailboxes_enabled,
+            "active": self.active,
+            "nonce": str(self.token),
+        }
+        if self.max_agents is not None:
+            claim["max_agents"] = self.max_agents
+        if self.max_desktops is not None:
+            claim["max_desktops"] = self.max_desktops
+        return claim
+
+
+@dataclass(frozen=True)
+class SubscriptionChange:
+    """The plan and state of ONE client's subscription (``pl1_0001``)."""
+
+    tenant_id: UUID
+    plan_code: str
+    state: str
+    grace_days: int = 7
+    token: UUID = field(default_factory=uuid4)
+
+    def claim(self) -> dict[str, object]:
+        return {
+            "v": 1,
+            "purpose": "platform_set_subscription",
+            "tenant": str(self.tenant_id),
+            "plan": self.plan_code,
+            "state": self.state,
+            "grace_days": self.grace_days,
+            "nonce": str(self.token),
+        }
+
+
+@dataclass(frozen=True)
+class GraceCheck:
+    """Suspend ONE client whose past-due grace has ended (``pl1_0001``)."""
+
+    tenant_id: UUID
+    token: UUID = field(default_factory=uuid4)
+
+    def claim(self) -> dict[str, object]:
+        return {
+            "v": 1,
+            "purpose": "platform_enforce_grace",
+            "tenant": str(self.tenant_id),
+            "nonce": str(self.token),
+        }
+
+
+@dataclass(frozen=True)
 class MonitorRead:
     """One metadata read of a client: the overview (``window`` newest tasks) or one task."""
 
@@ -442,6 +509,7 @@ class TenantContextSigner:
         entitlements: EntitlementChange | None = None,
         monitor: MonitorRead | None = None,
         dispatch: DispatchEnrollment | DispatchDiscovery | None = None,
+        billing: PlanDefinition | SubscriptionChange | GraceCheck | None = None,
     ) -> str:
         """``move`` authorises one mailbox move in this transaction (``rl1_0001``): the database
         role cannot make such a claim, it needs the signing key."""
@@ -473,6 +541,7 @@ class TenantContextSigner:
                     entitlements,
                     monitor,
                     dispatch,
+                    billing,
                 )
             )
             > 1
@@ -491,6 +560,7 @@ class TenantContextSigner:
             or entitlements
             or monitor
             or dispatch
+            or billing
         ) is not None:
             payload["admin"] = admin.claim()
         body = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")

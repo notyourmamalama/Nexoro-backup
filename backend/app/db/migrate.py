@@ -60,6 +60,7 @@ from app.admin import integrations_sql as admin_integrations_sql
 from app.admin import lead_sql as admin_lead_sql
 from app.admin import monitor_sql as admin_monitor_sql
 from app.admin import permission_sql as admin_permission_sql
+from app.admin import plan_sql as admin_plan_sql
 from app.admin import skill_sql as admin_skill_sql
 from app.admin import specialist_sql as admin_specialist_sql
 from app.admin import status_sql as admin_status_sql
@@ -297,6 +298,11 @@ REVISIONS: tuple[Revision, ...] = (
         sandbox_desktop_sql.REVISION,
         sandbox_desktop_sql.upgrade_statements,
         sandbox_desktop_sql.downgrade_statements,
+    ),
+    Revision(
+        admin_plan_sql.REVISION,
+        admin_plan_sql.upgrade_statements,
+        admin_plan_sql.downgrade_statements,
     ),
 )
 BASE = "base"  # no revision applied
