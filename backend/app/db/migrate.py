@@ -117,6 +117,7 @@ from app.files import sql as files_sql
 from app.knowledge import sql as knowledge_sql
 from app.memory import conversation_sql as conversation_sql
 from app.memory import sql as memory_sql
+from app.sandbox import desktop_sql as sandbox_desktop_sql
 from app.sandbox import sql as sandbox_sql
 from app.skills import sql as skills_sql
 from app.tasks import approval_sql as approval_sql
@@ -291,6 +292,11 @@ REVISIONS: tuple[Revision, ...] = (
         admin_dispatch_sql.REVISION,
         admin_dispatch_sql.upgrade_statements,
         admin_dispatch_sql.downgrade_statements,
+    ),
+    Revision(
+        sandbox_desktop_sql.REVISION,
+        sandbox_desktop_sql.upgrade_statements,
+        sandbox_desktop_sql.downgrade_statements,
     ),
 )
 BASE = "base"  # no revision applied

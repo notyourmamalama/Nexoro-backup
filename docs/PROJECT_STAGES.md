@@ -1109,9 +1109,9 @@ claimed as rerun.
 - **Completion criteria:**
   - [ ] Each agent gets its own graphical desktop bound to it alone, with ownership, health check, reset and shutdown; two agents never share one.
 - **Evidence required:** live run with two agents.
-- **Current evidence:** the E2B template is a headless browser sandbox bound to a task (E4); no graphical desktop or per-agent binding.
+- **Current evidence:** the E2B template is a headless browser sandbox bound to a task (E4); no graphical desktop. **Offline 2026-12-09 (design `docs/S7-T01_DESKTOP_DESIGN.md`, D1-D5 approved):** migration `dk1_0001` (`agent_desktops`: one live desktop per agent by a partial unique index, only the agent's own task attachable by a composite key, forced RLS, frozen closed rows, no delete) and `app/sandbox/desktop.py` (ensure, attach with queueing, release with reset, health check with replacement, shutdown, tenant shutdown, platform cap) with a fake backend and a PostgreSQL repository. Tests: `tests/test_desktop_manager.py` (8), `tests/test_pg_desktops.py` (5, real PostgreSQL 17), plus revision/catalog tests (110 passed in the focused run).
 - **Verification:** two concurrent agent desktops.
-- **Notes:** the largest open item in the product vision.
+- **Notes:** the largest open item in the product vision. NOT VERIFIED: no real desktop exists. Open: the template with a virtual display and headed browser (a live-gated build), the live run with two agents (needs E2B approval, spending limit, provisions), wiring into the worker, agent-stop and global-stop propagation, an idle timer, a per-client cap (waits for S8-T01), `dk1_0001` not applied beyond throwaway databases.
 
 ### S7-T02 — Browser interaction inside the sandbox
 - **Status:** VERIFIED

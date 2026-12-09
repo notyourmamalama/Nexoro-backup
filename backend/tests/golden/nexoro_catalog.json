@@ -1,6 +1,33 @@
 {
  "column_grants": [
   [
+   "nexoro.agent_desktops",
+   "nexoro_app",
+   "INSERT",
+   false,
+   [
+    "agent_id",
+    "backend",
+    "created_by",
+    "id",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.agent_desktops",
+   "nexoro_app",
+   "UPDATE",
+   false,
+   [
+    "attached_task_id",
+    "close_reason",
+    "closed_at",
+    "health_misses",
+    "last_health_at",
+    "state"
+   ]
+  ],
+  [
    "nexoro.agent_publications",
    "nexoro_admin_definer",
    "INSERT",
@@ -1792,6 +1819,51 @@
   ]
  ],
  "constraints": [
+  [
+   "nexoro.agent_desktops",
+   "agent_desktops_pkey",
+   "PRIMARY KEY (id)"
+  ],
+  [
+   "nexoro.agent_desktops",
+   "desktop_agent_fk",
+   "FOREIGN KEY (agent_id, tenant_id) REFERENCES nexoro.agents(id, tenant_id)"
+  ],
+  [
+   "nexoro.agent_desktops",
+   "desktop_attach_rule",
+   "CHECK (((attached_task_id IS NOT NULL) = (state = 'busy'::text)))"
+  ],
+  [
+   "nexoro.agent_desktops",
+   "desktop_backend_check",
+   "CHECK ((backend ~ '^[a-z][a-z0-9_.:-]{0,99}$'::text))"
+  ],
+  [
+   "nexoro.agent_desktops",
+   "desktop_closed_rule",
+   "CHECK (((state = ANY (ARRAY['closed'::text, 'failed'::text])) = (closed_at IS NOT NULL)))"
+  ],
+  [
+   "nexoro.agent_desktops",
+   "desktop_misses_check",
+   "CHECK ((health_misses >= 0))"
+  ],
+  [
+   "nexoro.agent_desktops",
+   "desktop_reason_check",
+   "CHECK (((close_reason IS NULL) OR (close_reason ~ '^[a-z][a-z0-9_.:-]{0,99}$'::text)))"
+  ],
+  [
+   "nexoro.agent_desktops",
+   "desktop_state_check",
+   "CHECK ((state = ANY (ARRAY['provisioning'::text, 'ready'::text, 'busy'::text, 'resetting'::text, 'closing'::text, 'closed'::text, 'failed'::text])))"
+  ],
+  [
+   "nexoro.agent_desktops",
+   "desktop_task_fk",
+   "FOREIGN KEY (attached_task_id, agent_id, tenant_id) REFERENCES nexoro.tasks(id, agent_id, tenant_id)"
+  ],
   [
    "nexoro.agent_publications",
    "agent_publications_pkey",
@@ -4452,6 +4524,16 @@
  ],
  "indexes": [
   [
+   "nexoro.agent_desktops",
+   "agent_desktops_pkey",
+   "CREATE UNIQUE INDEX agent_desktops_pkey ON nexoro.agent_desktops USING btree (id)"
+  ],
+  [
+   "nexoro.agent_desktops",
+   "desktop_one_live_per_agent",
+   "CREATE UNIQUE INDEX desktop_one_live_per_agent ON nexoro.agent_desktops USING btree (tenant_id, agent_id) WHERE (state = ANY (ARRAY['provisioning'::text, 'ready'::text, 'busy'::text, 'resetting'::text, 'closing'::text]))"
+  ],
+  [
    "nexoro.agent_publications",
    "agent_publications_current_idx",
    "CREATE INDEX agent_publications_current_idx ON nexoro.agent_publications USING btree (tenant_id, agent_id, seq DESC)"
@@ -5018,6 +5100,11 @@
   ],
   [
    "nexoro.tasks",
+   "tasks_id_agent_tenant_key",
+   "CREATE UNIQUE INDEX tasks_id_agent_tenant_key ON nexoro.tasks USING btree (id, agent_id, tenant_id)"
+  ],
+  [
+   "nexoro.tasks",
    "tasks_id_tenant_key",
    "CREATE UNIQUE INDEX tasks_id_tenant_key ON nexoro.tasks USING btree (id, tenant_id)"
   ],
@@ -5168,6 +5255,33 @@
   ]
  ],
  "policies": [
+  [
+   "nexoro.agent_desktops",
+   "dk1_desktops_insert",
+   "PERMISSIVE",
+   "{nexoro_app}",
+   "INSERT",
+   null,
+   "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))"
+  ],
+  [
+   "nexoro.agent_desktops",
+   "dk1_desktops_select",
+   "PERMISSIVE",
+   "{nexoro_app}",
+   "SELECT",
+   "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))",
+   null
+  ],
+  [
+   "nexoro.agent_desktops",
+   "dk1_desktops_update",
+   "PERMISSIVE",
+   "{nexoro_app}",
+   "UPDATE",
+   "((tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id)) AND (state = ANY (ARRAY['provisioning'::text, 'ready'::text, 'busy'::text, 'resetting'::text, 'closing'::text])))",
+   "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))"
+  ],
   [
    "nexoro.agent_publications",
    "ad5_agent_publications_insert",
@@ -7097,6 +7211,13 @@
  ],
  "relations": [
   [
+   "nexoro.agent_desktops",
+   "r",
+   "nexoro_owner",
+   true,
+   true
+  ],
+  [
    "nexoro.agent_publications",
    "r",
    "nexoro_owner",
@@ -7566,6 +7687,12 @@
   ]
  ],
  "table_grants": [
+  [
+   "nexoro.agent_desktops",
+   "nexoro_app",
+   "SELECT",
+   false
+  ],
   [
    "nexoro.agent_publications",
    "nexoro_app",
