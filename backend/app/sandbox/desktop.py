@@ -8,7 +8,7 @@ Nothing in it is live: no real desktop, display or provider call exists yet."""
 
 import threading
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Protocol
 from uuid import UUID, uuid4
@@ -200,9 +200,20 @@ class DesktopManager:
     """``max_live`` is the platform cap; a per-client cap waits for the plans model (S8-T01)."""
 
     def __init__(
-        self, repo: DesktopRepository, backend: DesktopBackend, *, max_live: int = 20
+        self,
+        repo: DesktopRepository,
+        backend: DesktopBackend,
+        *,
+        max_live: int = 20,
+        idle: timedelta = timedelta(minutes=5),
+        max_age: timedelta = timedelta(hours=4),
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._repo, self._backend, self._max = repo, backend, max_live
+        self._idle, self._max_age, self._clock = idle, max_age, clock
+        self._idle_since: dict[
+            UUID, datetime
+        ] = {}  # per process; a desktop first seen here starts its grace now
         self._handles: dict[UUID, str] = {}
         self._lock = threading.Lock()
 
@@ -272,6 +283,28 @@ class DesktopManager:
     def shutdown(self, principal: TenantPrincipal, agent_id: UUID, reason: str) -> bool:
         """Every end path: agent stopped, tenant suspended, global stop, idle, lifetime. Idempotent."""
         return self._end(principal, agent_id, reason, DesktopState.CLOSED)
+
+    def sweep(
+        self, principal: TenantPrincipal, stopped: Callable[[UUID], str | None] = lambda _a: None
+    ) -> int:
+        """Run periodically by the worker. Ends desktops whose agent is stopped or disabled (``stopped`` returns the
+        reason, e.g. agent_stopped, tenant_suspended, execution_stopped), that outlived ``max_age``, or that sat
+        ready and unused for ``idle``. Returns how many ended."""
+        now, ended = self._clock(), 0
+        for d in self._repo.list_live(principal):
+            reason = stopped(d.agent_id)
+            if reason is None and now - d.created_at > self._max_age:
+                reason = "max_lifetime"
+            if d.state is DesktopState.READY:
+                since = self._idle_since.setdefault(d.id, now)
+                if reason is None and now - since > self._idle:
+                    reason = "idle"
+            else:
+                self._idle_since.pop(d.id, None)
+            if reason is not None and self.shutdown(principal, d.agent_id, reason):
+                self._idle_since.pop(d.id, None)
+                ended += 1
+        return ended
 
     def shutdown_tenant(self, principal: TenantPrincipal, reason: str) -> int:
         return sum(

@@ -121,3 +121,24 @@ def test_the_repository_refuses_a_second_live_desktop_and_other_tenants_cannot_m
         repo.create(mine, agent, "fake")
     assert repo.move(other, row.id, (DesktopState.PROVISIONING,), DesktopState.READY) is None
     assert datetime.now(UTC) >= row.created_at
+
+
+def test_the_sweep_ends_stopped_idle_and_overage_desktops_but_not_busy_or_fresh_ones() -> None:
+    from datetime import timedelta
+
+    now = [datetime(2026, 12, 9, tzinfo=UTC)]
+    backend, repo = FakeDesktopBackend(), InMemoryDesktops(clock=lambda: now[0])
+    manager = DesktopManager(
+        repo, backend, idle=timedelta(minutes=5), max_age=timedelta(hours=1), clock=lambda: now[0]
+    )
+    p, stopped, idle, working = principal(), uuid4(), uuid4(), uuid4()
+    for agent in (stopped, idle, working):
+        manager.ensure(p, agent)
+    manager.attach(p, manager.ensure(p, working), uuid4())
+    assert manager.sweep(p) == 0  # nothing is old yet; the idle grace starts here
+    assert manager.sweep(p, lambda a: "agent_stopped" if a == stopped else None) == 1
+    now[0] += timedelta(minutes=6)
+    assert manager.sweep(p) == 1  # the unused one is idle; the busy one is not
+    assert repo.get_live(p, idle) is None and repo.get_live(p, working) is not None
+    now[0] += timedelta(hours=2)
+    assert manager.sweep(p) == 1 and backend.live == {}  # max lifetime ends even a busy one
