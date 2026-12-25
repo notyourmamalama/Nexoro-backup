@@ -14,7 +14,7 @@ hosted step; secrets are typed into the host's dashboard, never into chat or the
 
 ## Decisions (all five APPROVED by the owner, 2026-12-07; recorded in `DECISIONS.md`)
 1. **Public reachability.** APPROVED for STAGING only, with synthetic data (the demo workspace) and no real customer data.
-2. **Plan and cost.** APPROVED: `starter` for each of the three services (about $7 a month each on Render's public pricing; the Singapore price and whether the worker fits in 512 MB are unconfirmed).
+2. **Plan and cost.** Changed 2026-12-25 (docs/DECISIONS.md): `free` for the API and the frontend (they sleep after about 15 minutes idle), `starter` for the worker (about $7 a month; whether it fits in 512 MB is unconfirmed).
 3. **Region.** APPROVED: Singapore, then measure the Singapore-to-Mumbai latency during the hosted run. If it is too slow, move the database, not the API.
 4. **Frontend host.** APPROVED: Render, as `nexoro-staging-web`. It needs `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_SUPABASE_URL` and
    `NEXT_PUBLIC_SUPABASE_ANON_KEY` at BUILD time (public values, inlined into the bundle); set `CORS_ORIGINS` on the API to the

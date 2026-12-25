@@ -38,7 +38,7 @@ services:
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
     region: singapore # provisional (docs/DECISIONS.md, 2026-11-09); the database is in Mumbai
-    plan: starter # owner's cost decision; change before applying if another plan is wanted
+    plan: free # 2026-12-25: owner chose free API and web, paid worker (docs/DECISIONS.md); sleeps after ~15 min idle
     healthCheckPath: /health
     envVars:
       - fromGroup: nexoro-staging
@@ -74,7 +74,7 @@ services:
     buildCommand: npm ci && npm run build
     startCommand: npm start
     region: singapore
-    plan: starter
+    plan: free # 2026-12-25: owner chose free API and web, paid worker (docs/DECISIONS.md); sleeps after ~15 min idle
     # Only public values here: NEXT_PUBLIC_* is inlined into the browser bundle. Sign-in is Supabase mode (the
     # default); the local-development sign-in mode must never be configured on a hosted service.
     envVars:
