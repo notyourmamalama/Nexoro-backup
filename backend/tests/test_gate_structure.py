@@ -173,7 +173,7 @@ def test_a_gate_failure_rolls_back_and_runs_no_statement(
     executed: list[str] = []
     monkeypatch.setattr(bootstrap, "execute_statements", lambda conn, s: executed.append("ddl"))
 
-    def gate(conn: Any) -> str | None:
+    def gate(conn: Any, env: str = "test") -> str | None:
         if failure == "crash":
             raise RuntimeError("gate crashed")
         return "Refusing (T9 DDL-hook gate): BLOCKED"
@@ -245,7 +245,7 @@ def _drive(
     monkeypatch.setattr("app.db.engine.create_admin_engine", lambda *a, **k: Connectable())
     monkeypatch.setattr("app.db.settings.load_database_settings", lambda kind: object())
 
-    def gate(conn: object) -> str | None:
+    def gate(conn: object, env: str = "test") -> str | None:
         events.append("gate")
         return refusal
 

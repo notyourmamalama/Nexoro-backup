@@ -287,10 +287,10 @@ def render_records(result: Capture) -> list[str]:
     return lines
 
 
-def render_json(result: Capture) -> str:
+def render_json(result: Capture, target: str = "nexoro-test") -> str:
     document = {
         "format": JSON_FORMAT_VERSION,
-        "target": "nexoro-test" if result.source == SOURCE_LIVE else "nexoro-test (declared)",
+        "target": target if result.source == SOURCE_LIVE else f"{target} (declared)",
         "source": result.source,
         "approval": False,
         "records": [

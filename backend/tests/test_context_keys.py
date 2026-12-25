@@ -48,7 +48,7 @@ def _answers(**overrides: Any) -> dict[str, Any]:
 
 
 def _gate(monkeypatch: pytest.MonkeyPatch, seen: list[str] | None = None) -> None:
-    def refusal(conn: Any) -> None:
+    def refusal(conn: Any, env: str = "test") -> None:
         if seen is not None:
             seen.append(conn.executed[-1][0])  # the last statement before the gate runs
 
@@ -213,7 +213,9 @@ def test_the_hook_gate_is_enforced_and_nothing_is_written_when_it_refuses(
     with pytest.raises(BootstrapError, match="T9"):  # real gate: the fake has no driver connection
         _load(backend_dir, conn)
     assert _writes(conn) == []
-    monkeypatch.setattr(bootstrap, "hook_gate_refusal", lambda c: "Refusing (T9 DDL-hook gate): X")
+    monkeypatch.setattr(
+        bootstrap, "hook_gate_refusal", lambda c, env="test": "Refusing (T9 DDL-hook gate): X"
+    )
     conn = FakeConn(_answers())
     with pytest.raises(BootstrapError, match="T9"):
         context_keys.revoke(

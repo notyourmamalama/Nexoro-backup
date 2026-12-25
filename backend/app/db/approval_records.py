@@ -21,9 +21,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from types import ModuleType
+from typing import Final, Literal
 
 from app.core.env_files import BACKEND_DIR
 from app.db import ddl_hook_policy as policy
+from app.db import ddl_hook_policy_staging as staging_policy
 from app.db.ddl_hook_policy import (
     ACCEPTABLE_FINDING_TYPES,
     ACCEPTED_RISK,
@@ -465,13 +468,28 @@ def validate(
     )
 
 
-def validated_policy() -> ValidatedPolicy:
-    """The current policy, validated against the repository's own ``docs/DECISIONS.md``."""
+PolicyEnv = Literal["test", "staging"]
+POLICY_ENVS: Final[tuple[str, ...]] = ("test", "staging")
+
+
+def validated_policy(env: PolicyEnv = "test") -> ValidatedPolicy:
+    """The environment's policy, validated against the repository's own ``docs/DECISIONS.md``.
+
+    ``env`` is explicit and never inferred; any other value is refused. Each environment has its
+    own approvals and its own ``staging-`` record anchors; the default stays ``test``.
+    """
+    module: ModuleType
+    if env == "test":
+        module = policy
+    elif env == "staging":
+        module = staging_policy
+    else:
+        raise ValueError(f"unknown hook policy environment: {env!r}")
     return validate(
-        policy.APPROVED_EVENT_TRIGGERS,
-        policy.APPROVED_RLS_AUTO_ENABLE,
-        policy.SUPABASE_EVENT_TRIGGER_FACTS,
+        module.APPROVED_EVENT_TRIGGERS,
+        module.APPROVED_RLS_AUTO_ENABLE,
+        module.SUPABASE_EVENT_TRIGGER_FACTS,
         DECISIONS_PATH,
         REPOSITORY_ROOT,
-        policy.APPROVED_FINDING_DISPOSITIONS,
+        module.APPROVED_FINDING_DISPOSITIONS,
     )

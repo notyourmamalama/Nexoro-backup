@@ -462,7 +462,7 @@ def test_the_inspection_applies_dispositions_to_its_own_results(
     monkeypatch.setattr(
         inspection,
         "validated_policy",
-        lambda: ValidatedPolicy((), None, None, (), True, (RECORDED,)),
+        lambda env="test": ValidatedPolicy((), None, None, (), True, (RECORDED,)),
     )
     session = inspection.ReadOnlySession(RawConn())
     session.info = dict(SESSION_ROW)

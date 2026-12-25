@@ -63,7 +63,7 @@ def run(*, backend_dir: Path | None = None, connect: Connect | None = None) -> l
                 ),
                 s.query(Q_EXISTING_SCHEMAS, (list(ALL_NEXORO_SCHEMAS),)),
             )
-            findings += inspect_event_triggers(s)
+            findings += inspect_event_triggers(s, "staging")
     except psycopg.Error as exc:
         failure = exc.sqlstate or type(exc).__name__
     if failure is not None:

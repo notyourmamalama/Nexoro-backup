@@ -37,9 +37,11 @@ import hashlib
 import json
 import re
 from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
+from app.db import ddl_hook_policy_staging as staging_policy
 from app.db.ddl_hook_policy import RLS_AUTO_ENABLE
 from app.db.hook_records import (
     FORMATS,
@@ -82,6 +84,31 @@ EXPECTED_TRIGGERS: Final = frozenset(
         "pgrst_drop_watch",
     }
 )
+
+
+@dataclass(frozen=True)
+class Target:
+    """Which project's hook set the evidence describes. Chosen explicitly, never inferred."""
+
+    name: str
+    expected: frozenset[str]
+    # Functions that may legitimately be absent (zero stage B rows). One that IS present is checked
+    # like any other, and without an approval it blocks.
+    optional_functions: frozenset[tuple[str, str]]
+    anchor_prefix: str
+    label: str
+
+
+TARGETS: Final[dict[str, Target]] = {
+    "test": Target("test", EXPECTED_TRIGGERS, frozenset(), "", "nexoro-test"),
+    "staging": Target(
+        "staging",
+        staging_policy.EXPECTED_TRIGGERS,
+        frozenset({RLS_AUTO_ENABLE}),
+        staging_policy.ANCHOR_PREFIX,
+        "staging",
+    ),
+}
 
 STAGE_A: Final = (
     ("session", Q_SESSION),
@@ -332,7 +359,10 @@ class ReplaySession(ReadOnlySession):
 
 
 def replay_session(
-    stage_a: bytes, stage_b: bytes, expected: Collection[str] = EXPECTED_TRIGGERS
+    stage_a: bytes,
+    stage_b: bytes,
+    expected: Collection[str] = EXPECTED_TRIGGERS,
+    optional: Collection[tuple[str, str]] = (),
 ) -> ReplaySession:
     """Validate both stages and return the replay of their rows (no interpretation yet)."""
     a = _validated_stage_a(stage_a, expected)
@@ -342,16 +372,20 @@ def replay_session(
     if any(first.get(k) != second.get(k) for k in _SESSION_KEYS):
         raise EvidenceError("the two stages come from different sessions")
     for schema, name in functions:
-        if len(b[f"{schema}.{name}:details"]) != 1:
+        rows = len(b[f"{schema}.{name}:details"])
+        if rows != 1 and not (rows == 0 and (schema, name) in optional):
             raise EvidenceError(f"{schema}.{name}: exactly one function row is required")
     return ReplaySession(a, b)
 
 
 def import_evidence(
-    stage_a: bytes, stage_b: bytes, expected: Collection[str] = EXPECTED_TRIGGERS
+    stage_a: bytes,
+    stage_b: bytes,
+    expected: Collection[str] = EXPECTED_TRIGGERS,
+    optional: Collection[tuple[str, str]] = (),
 ) -> Capture:
     """Validate both stages and run the one capture interpretation over them."""
-    return capture(replay_session(stage_a, stage_b, expected), SOURCE_SUPPLIED)
+    return capture(replay_session(stage_a, stage_b, expected, optional), SOURCE_SUPPLIED)
 
 
 # ---------------------------------------------------------------- definitions (full text)
@@ -372,7 +406,11 @@ _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 def verify_definitions(
-    raw: bytes, stage_a: bytes, stage_b: bytes, expected: Collection[str] = EXPECTED_TRIGGERS
+    raw: bytes,
+    stage_a: bytes,
+    stage_b: bytes,
+    expected: Collection[str] = EXPECTED_TRIGGERS,
+    optional: Collection[tuple[str, str]] = (),
 ) -> list[tuple[str, str]]:
     """``[(schema.name, definition text)]`` only if every hash agrees three ways, else raise.
 
@@ -403,7 +441,7 @@ def verify_definitions(
         if label in by_name:
             raise EvidenceError(f"{label}: appears twice")
         by_name[label] = row
-    wanted = {f"{s}.{n}" for s, n in functions}
+    wanted = {f"{s}.{n}" for s, n in functions if (s, n) not in optional or b[f"{s}.{n}:details"]}
     if set(by_name) != wanted:
         raise EvidenceError(
             f"definitions: missing {sorted(wanted - set(by_name))}, "
@@ -465,34 +503,43 @@ def _parser() -> argparse.ArgumentParser:
     replay.add_argument("--stage-a", required=True)
     replay.add_argument("--stage-b", required=True)
     replay.add_argument("--format", choices=FORMATS, default="records")
+    for command in (check, export_b, replay):
+        command.add_argument("--target", choices=sorted(TARGETS), default="test")
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    target = TARGETS[getattr(args, "target", "test")]
     try:
         if args.command == "export-a":
             print(export_stage_a())
             return 0
         if args.command == "export-b":
-            print(export_stage_b(_read(args.stage_a)))
+            print(export_stage_b(_read(args.stage_a), target.expected))
             return 0
         if args.command == "definitions-sql":
             print(DEFINITIONS_SQL)
             return 0
         if args.command == "definitions":
             for label, text in verify_definitions(
-                _read(args.input), _read(args.stage_a), _read(args.stage_b)
+                _read(args.input),
+                _read(args.stage_a),
+                _read(args.stage_b),
+                target.expected,
+                target.optional_functions,
             ):
                 print(f"-- {label}: hashes agree (supplied, recomputed, stage A, stage B)")
                 print(text)
             return 0
-        result = import_evidence(_read(args.stage_a), _read(args.stage_b))
+        result = import_evidence(
+            _read(args.stage_a), _read(args.stage_b), target.expected, target.optional_functions
+        )
     except EvidenceError as exc:
         print(f"ERROR: {exc}")
         return 2
     if args.format == "json":
-        print(render_json(result))
+        print(render_json(result, target.label))
     else:
         for line in render_records(result):
             print(line)

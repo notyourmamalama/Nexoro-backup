@@ -62,7 +62,7 @@ def _run(backend_dir: Path, conn: FakeConn) -> canary.CanaryTerms:
 
 
 def _gate(monkeypatch: pytest.MonkeyPatch, refusal: str | None) -> None:
-    monkeypatch.setattr(bootstrap, "hook_gate_refusal", lambda conn: refusal)
+    monkeypatch.setattr(bootstrap, "hook_gate_refusal", lambda conn, env="test": refusal)
 
 
 # ---------------------------------------------------------------- T9 stays enforced

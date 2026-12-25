@@ -44,7 +44,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from app.core.env_files import BACKEND_DIR, EnvFileMissingError
-from app.db.approval_records import validated_policy
+from app.db.approval_records import PolicyEnv, validated_policy
 from app.db.ddl_hook_policy import (
     BOOTSTRAP_PINNED_SEARCH_PATH,
     RLS_AUTO_ENABLE,
@@ -342,7 +342,7 @@ def _role_name(value: object) -> str | None:
     return None
 
 
-def inspect_event_triggers(session: ReadOnlySession) -> list[Finding]:
+def inspect_event_triggers(session: ReadOnlySession, env: PolicyEnv = "test") -> list[Finding]:
     """Event triggers, their functions, ``public.rls_auto_enable`` and the owners' role authority
     (finding M-3), then the BLOCKED/OK summary.
 
@@ -390,7 +390,7 @@ def inspect_event_triggers(session: ReadOnlySession) -> list[Finding]:
     schemas = sorted({name for config in configs for name in search_path_schemas(config)})
     privileges = session.query(Q_SCHEMA_CREATE_PRIVILEGES, (schemas,)) if schemas else None
     role_findings, roles = evaluate_hook_roles(evidence, version, targets)
-    validated = validated_policy()  # M3: only approvals backed by valid DECISIONS.md records
+    validated = validated_policy(env)  # M3: only approvals backed by valid DECISIONS.md records
     findings = evaluate_event_triggers(
         triggers,
         version,

@@ -196,7 +196,7 @@ def _hook_gate_passes(monkeypatch: pytest.MonkeyPatch) -> None:
     """These tests cover the runners' own pre-checks. The T9 hook gate needs a real driver
     connection, so it is stubbed to pass HERE ONLY; ``tests/test_hook_gate.py`` tests the real gate
     and that every runner is wired to it."""
-    monkeypatch.setattr(bootstrap, "hook_gate_refusal", lambda conn: None)
+    monkeypatch.setattr(bootstrap, "hook_gate_refusal", lambda conn, env="test": None)
 
 
 @pytest.fixture

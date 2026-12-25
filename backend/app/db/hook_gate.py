@@ -26,6 +26,7 @@ from typing import Any
 import psycopg
 from sqlalchemy.engine import Connection
 
+from app.db.approval_records import PolicyEnv
 from app.db.inspection import ReadOnlySession, inspect_event_triggers
 from app.db.inspection_checks import DDL_HOOKS_SECTION, Unavailable
 from app.db.inspection_sql import Q_SESSION
@@ -54,7 +55,7 @@ def _driver_connection(conn: Connection) -> Any | None:
     return getattr(getattr(conn, "connection", None), "driver_connection", None)
 
 
-def hook_gate_refusal(conn: Connection) -> str | None:
+def hook_gate_refusal(conn: Connection, env: PolicyEnv = "test") -> str | None:
     """None if the hook re-check passes; otherwise a value-free reason the caller must raise."""
     raw = _driver_connection(conn)
     if raw is None or not hasattr(raw, "cursor"):
@@ -65,7 +66,7 @@ def hook_gate_refusal(conn: Connection) -> str | None:
         session = _TransactionSession(raw)
         if not session.load_info():
             return REFUSAL_PREFIX + "the re-check could not read the session"
-        findings = inspect_event_triggers(session)
+        findings = inspect_event_triggers(session, env)
     except psycopg.Error as exc:
         failure = f"the re-check failed (sqlstate={exc.sqlstate or type(exc).__name__})"
     except Exception as exc:  # noqa: BLE001 - fail closed: any crash is a refusal, class name only

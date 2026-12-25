@@ -117,7 +117,7 @@ def _clean_libpq_env(monkeypatch: pytest.MonkeyPatch) -> None:
 def _hook_gate_passes(monkeypatch: pytest.MonkeyPatch) -> None:
     """This file tests the driver path of the statements (logs, disconnect text) over a mocked
     driver connection that cannot answer catalog queries; the gate is tested in test_hook_gate."""
-    monkeypatch.setattr("app.db.bootstrap.hook_gate_refusal", lambda conn: None)
+    monkeypatch.setattr("app.db.bootstrap.hook_gate_refusal", lambda conn, env="test": None)
 
 
 @pytest.fixture

@@ -527,7 +527,7 @@ def apply(
     engine = (engine_factory or create_admin_engine)(
         settings, bdir, **_engine_kwargs(settings, engine_factory, resolve)
     )
-    _run_in_transaction(engine, precheck_for_apply(from_revision), statements)
+    _run_in_transaction(engine, precheck_for_apply(from_revision), statements, env)
     return len(statements)
 
 
@@ -547,7 +547,9 @@ def rollback(
     engine = (engine_factory or create_admin_engine)(
         settings, bdir, **_engine_kwargs(settings, engine_factory, resolve)
     )
-    _run_in_transaction(engine, lambda conn: precheck_rollback(conn, from_revision), statements)
+    _run_in_transaction(
+        engine, lambda conn: precheck_rollback(conn, from_revision), statements, env
+    )
     return len(statements)
 
 

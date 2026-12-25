@@ -392,11 +392,16 @@ def _argv(tmp_path: Path, command: str, **extra: str | None) -> list[str]:
     return argv
 
 
+def _use_synthetic_profile(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The CLI reads the test profile; give it the synthetic hook set of this module's evidence."""
+    synthetic = gen.Target("test", EXPECTED, frozenset(), "", "nexoro-test")
+    monkeypatch.setitem(gen.TARGETS, "test", synthetic)
+
+
 def test_the_cli_refuses_without_identities_and_creates_nothing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(gen, "EXPECTED_TRIGGERS", EXPECTED)
-    monkeypatch.setattr(gen.generate, "__defaults__", (EXPECTED,))
+    _use_synthetic_profile(monkeypatch)
     out = tmp_path / "out"
     code = gen.main(_argv(tmp_path, "generate", out_dir=str(out)))
     assert code == 2 and not out.exists()
@@ -409,7 +414,7 @@ def test_the_cli_refuses_without_identities_and_creates_nothing(
 def test_the_cli_writes_two_files_and_never_overwrites(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(gen.generate, "__defaults__", (EXPECTED,))
+    _use_synthetic_profile(monkeypatch)
     out = tmp_path / "out"
     argv = _argv(
         tmp_path,

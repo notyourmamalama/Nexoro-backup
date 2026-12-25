@@ -124,20 +124,20 @@ def test_gate_failure_is_value_free() -> None:
 @pytest.mark.parametrize("status", ["ATTENTION", "UNKNOWN", "INFO"])
 def test_only_an_ok_summary_passes(monkeypatch: pytest.MonkeyPatch, status: str) -> None:
     summary = Finding(DDL_HOOKS_SECTION, "bootstrap DDL hooks", status, "summary text")  # type: ignore[arg-type]
-    monkeypatch.setattr(hook_gate, "inspect_event_triggers", lambda session: [summary])
+    monkeypatch.setattr(hook_gate, "inspect_event_triggers", lambda session, env="test": [summary])
     refusal = hook_gate_refusal(_sqlalchemy_like(RawConn()))
     assert refusal == REFUSAL_PREFIX + "summary text"
 
 
 def test_ok_summary_passes_and_a_missing_summary_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
     ok = Finding(DDL_HOOKS_SECTION, "bootstrap DDL hooks", "OK", "matches")
-    monkeypatch.setattr(hook_gate, "inspect_event_triggers", lambda session: [ok])
+    monkeypatch.setattr(hook_gate, "inspect_event_triggers", lambda session, env="test": [ok])
     assert hook_gate_refusal(_sqlalchemy_like(RawConn())) is None
-    monkeypatch.setattr(hook_gate, "inspect_event_triggers", lambda session: [])
+    monkeypatch.setattr(hook_gate, "inspect_event_triggers", lambda session, env="test": [])
     refusal = hook_gate_refusal(_sqlalchemy_like(RawConn()))
     assert refusal is not None
     assert "no single summary" in refusal
-    monkeypatch.setattr(hook_gate, "inspect_event_triggers", lambda session: [ok, ok])
+    monkeypatch.setattr(hook_gate, "inspect_event_triggers", lambda session, env="test": [ok, ok])
     assert hook_gate_refusal(_sqlalchemy_like(RawConn())) is not None
 
 
@@ -150,7 +150,7 @@ def test_the_transaction_runner_orders_precheck_then_gate_then_statements(
     """The gate lives in ``_run_in_transaction`` itself, so no caller can leave it out."""
     calls: list[str] = []
 
-    def gate(conn: Any) -> None:
+    def gate(conn: Any, env: str = "test") -> None:
         calls.append("gate")
 
     def precheck(conn: Any) -> None:
@@ -168,7 +168,9 @@ def test_a_failing_precheck_skips_the_gate_and_the_statements(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[str] = []
-    monkeypatch.setattr(bootstrap, "hook_gate_refusal", lambda conn: calls.append("gate"))
+    monkeypatch.setattr(
+        bootstrap, "hook_gate_refusal", lambda conn, env="test": calls.append("gate")
+    )
     monkeypatch.setattr(
         bootstrap, "execute_statements", lambda conn, statements: calls.append("statements")
     )
@@ -197,7 +199,9 @@ def test_every_mutating_caller_reaches_the_runner_and_nothing_else_executes_ddl(
 
 
 def _blocked(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(bootstrap, "hook_gate_refusal", lambda conn: REFUSAL_PREFIX + "BLOCKED")
+    monkeypatch.setattr(
+        bootstrap, "hook_gate_refusal", lambda conn, env="test": REFUSAL_PREFIX + "BLOCKED"
+    )
 
 
 def _assert_nothing_changed(conn: FakeConn, ddl_marker: str) -> None:

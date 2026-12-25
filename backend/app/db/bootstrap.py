@@ -41,6 +41,7 @@ from app.core.env_files import (
     EnvKind,
     read_env_file,
 )
+from app.db.approval_records import PolicyEnv
 from app.db.bootstrap_config import (
     AppRoleSettings,
     BootstrapConfig,
@@ -316,7 +317,10 @@ def quiet_driver_logs() -> Iterator[None]:
 
 
 def _run_in_transaction(
-    engine: Engine, precheck: Callable[[Connection], None], statements: Sequence[Statement]
+    engine: Engine,
+    precheck: Callable[[Connection], None],
+    statements: Sequence[Statement],
+    env: PolicyEnv = "test",
 ) -> None:
     """Pre-checks, the T9 DDL-hook gate and statements in one transaction; any failure rolls back.
 
@@ -333,7 +337,7 @@ def _run_in_transaction(
     try:
         with quiet_driver_logs(), engine.connect() as conn, conn.begin():
             precheck(conn)
-            refusal = hook_gate_refusal(conn)
+            refusal = hook_gate_refusal(conn, env)
             if refusal is not None:
                 raise BootstrapError(refusal)
             execute_statements(conn, statements)
