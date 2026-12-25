@@ -54,13 +54,16 @@ def staging_files() -> tuple[bytes, bytes, bytes]:
 # ---------------------------------------------------------------- the policy selector
 
 
-def test_the_test_policy_is_unchanged_and_staging_starts_empty() -> None:
+def test_the_test_policy_is_unchanged_and_staging_has_its_own_entries() -> None:
     test = validated_policy()
     assert test == validated_policy("test")
     assert len(test.triggers) == 7 and test.function is not None
     assert len(test.dispositions) == 6
     staging = validated_policy("staging")
-    assert staging.triggers == () and staging.function is None and staging.dispositions == ()
+    assert {t.name for t in staging.triggers} == staging_policy.EXPECTED_TRIGGERS | {"ensure_rls"}
+    assert all(t.record.decisions_anchor.startswith("staging-") for t in staging.triggers)
+    assert staging.dispositions == ()  # staging needs none: its six pin a safe search_path
+    assert {t.name for t in staging.triggers if t.optional_if_absent} == {"ensure_rls"}
     assert staging.facts == policy.SUPABASE_EVENT_TRIGGER_FACTS  # reused by reference
     assert staging.problems == ()
 
