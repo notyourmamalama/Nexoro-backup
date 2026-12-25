@@ -74,6 +74,27 @@ describe("approval inbox", () => {
     );
   });
 
+  it("shows an email from chat as text, with its decision buttons", () => {
+    const payload = {
+      to: ["jane@x.example"],
+      subject: "Plan",
+      text: "Line 1\nLine 2",
+      inbox_id: "i",
+    };
+    const html = render({
+      pending: [approval({ tool_id: "agentidentity.send_message", payload })],
+    });
+    expect(html).toContain("Email from Support: Plan");
+    expect(html).toContain("To: jane@x.example\nSubject: Plan\n\nLine 1\nLine 2");
+    expect(html).toContain(">Approve</button>");
+    const extra = render({
+      pending: [
+        approval({ tool_id: "agentidentity.send_message", payload: { ...payload, bcc: "HIDDEN" } }),
+      ],
+    });
+    expect(extra).toContain("HIDDEN");
+  });
+
   it("sends an email to its review page instead of deciding it here", () => {
     const html = render({
       replies: [

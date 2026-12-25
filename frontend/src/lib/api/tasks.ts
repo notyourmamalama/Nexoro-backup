@@ -2,6 +2,7 @@
  * the API returns more (internal messages and inputs), and the screens read only a chat request's own words. */
 
 import { apiFetch } from "@/lib/api/client";
+import type { emailTask } from "@/lib/api/email";
 import type { TaskResult, TaskStatus } from "@/lib/api/nexoro";
 
 export type Task = {
@@ -65,6 +66,8 @@ const base = (t: string) => `/api/v1/client/tenants/${encodeURIComponent(t)}`;
 
 export const listTasks = (t: string, limit = 100) =>
   apiFetch<Task[]>(`${base(t)}/tasks?limit=${limit}`);
+export const createTask = (t: string, body: ReturnType<typeof emailTask>) =>
+  apiFetch<Task>(`${base(t)}/tasks`, { method: "POST", body });
 export const PAGE_SIZE = 50;
 /** One page of what the customer asked for, newest first. `before` is the last id already shown. */
 export const listTaskPage = (

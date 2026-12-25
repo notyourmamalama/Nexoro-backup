@@ -5,9 +5,10 @@ import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import { DraftChip, FileCard, useDrafts } from "@/components/attachments";
+import { EmailAnswer } from "@/components/email-answer";
 import { TurnProgress } from "@/components/turn-progress";
 import { useGuard } from "@/components/use-guard";
-import { listMessages, sendTurn, type Message } from "@/lib/api/nexoro";
+import { getMe, listMessages, sendTurn, type Message } from "@/lib/api/nexoro";
 import { ACCEPT, canSend, readyIds } from "@/lib/api/files";
 import { turnTask } from "@/lib/api/timeline";
 
@@ -16,6 +17,7 @@ function Chat() {
   const fresh = useSearchParams().get("task");
   const { signedOut, explain } = useGuard();
   const [messages, setMessages] = useState<Message[]>([]);
+  const [owner, setOwner] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -50,6 +52,18 @@ function Chat() {
       off = true;
     };
   }, [tenantId, conversationId, explain]);
+  useEffect(() => {
+    let off = false;
+    getMe()
+      .then((me) => {
+        if (!off)
+          setOwner(me.memberships.some((m) => m.tenant_id === tenantId && m.role === "owner"));
+      })
+      .catch(() => {}); // only hides the email button; the message list reports any real problem
+    return () => {
+      off = true;
+    };
+  }, [tenantId]);
   useEffect(() => {
     bottom.current?.scrollIntoView?.({ block: "end" });
   }, [messages, pending]);
@@ -116,6 +130,13 @@ function Chat() {
                   <FileCard file={f} tenantId={tenantId} />
                 </div>
               ))}
+              {owner && m.role === "agent" ? (
+                <EmailAnswer
+                  tenantId={tenantId}
+                  conversationId={conversationId}
+                  answer={m.content}
+                />
+              ) : null}
               {task ? (
                 <TurnProgress
                   tenantId={tenantId}

@@ -30,9 +30,11 @@ from app.connectors.models import ExecutionStatus, InvokeRequest
 from app.connectors.provider import ProviderError, ToolRegistry
 from app.connectors.service import ConnectionService
 from app.core.security.contracts import PermissionDeniedError, TenantNotFoundError
+from app.execution.runner import TaskRunner
 from app.skills.errors import ConflictError, InvalidReferenceError, UpstreamError
 from app.tasks.models import ApprovalDecision, ApprovalStatus, TaskCreate
 from tests.rbac_support import TENANT_A
+from tests.sandbox_support import build_manager
 from tests.test_agentmail import OWNER2, Mail
 from tests.test_connectors import MEMBER, OWNER, OWNER_B, VIEWER
 from tests.test_gmail import MockTransport
@@ -1534,3 +1536,69 @@ def test_only_the_first_pages_shape_is_logged_and_the_scan_stays_bounded(
     m.script(f"{API}/events", {"items": [], "next_cursor": None})
     _, line = _sync(m, caplog, box)
     assert line.count(" keys=") == 1 and "pages=1" in line
+
+
+def _chat_email(connection: Any, agent: UUID, skill: UUID) -> TaskCreate:
+    """What the chat's "Email this" form posts (frontend src/lib/api/email.ts, emailTask)."""
+    return TaskCreate.model_validate(
+        {
+            "title": "Email: Hello",
+            "agent_id": str(agent),
+            "max_attempts": 1,
+            "idempotency_key": "email:k1",
+            "tool_scope": [SEND],
+            "steps": [
+                {
+                    "title": "Send the email",
+                    "input": {
+                        "tool_call": {
+                            "tool_id": SEND,
+                            "connection_id": str(connection.id),
+                            "skill_id": str(skill),
+                            "input": {
+                                "to": ["jane@example.com"],
+                                "subject": "Hello",
+                                "text": "Hi Jane",
+                                "channel": ADDRESS,
+                            },
+                        }
+                    },
+                }
+            ],
+        }
+    )
+
+
+def test_an_emailed_answer_waits_for_its_owner_and_is_sent_once(m: AID) -> None:
+    connection, agent, skill, _ = m.provisioned()
+    m.script(f"{MAIL}/send", {**MESSAGE, "id": "msg_sent", "direction": "outbound"}, 202)
+    body = _chat_email(connection, agent, skill)
+    task = m.tasks.create(OWNER, body)  # the owner who asks is also the one who approves
+    assert m.tasks.create(OWNER, body).id == task.id  # a double press is the same email
+    sandbox, executor = build_manager(m)
+    runner = TaskRunner(m.tasks, executor, sandbox)
+    assert runner.run_once(MEMBER, "w").outcome == "awaiting_approval"
+    assert runner.run_once(MEMBER, "w").outcome == "idle" and not m.requests("/send")
+    [pending] = m.tasks.list_approvals(OWNER, task_id=task.id, status=ApprovalStatus.PENDING)
+    assert pending.payload == {  # exactly the fields the Approvals page shows as an email
+        "to": ["jane@example.com"],
+        "subject": "Hello",
+        "text": "Hi Jane",
+        "inbox_id": IDENTITY,
+    }
+    m.tasks.approve(
+        OWNER, pending.id, ApprovalDecision(payload_digest=pending.payload_digest), from_inbox=True
+    )
+    assert runner.run_once(MEMBER, "w").outcome == "completed"  # one attempt survives the pause
+    assert runner.run_once(MEMBER, "w").outcome == "idle"
+    assert len(m.requests("/send", "POST")) == 1
+
+
+def test_an_emailed_answer_fails_unsent_when_sending_is_off(m: AID) -> None:
+    connection, agent, skill, _ = m.provisioned(can_send=False)
+    task = m.tasks.create(OWNER, _chat_email(connection, agent, skill))
+    sandbox, executor = build_manager(m)
+    TaskRunner(m.tasks, executor, sandbox).run_once(MEMBER, "w")
+    done = m.tasks.get(OWNER, task.id)
+    assert (done.status.value, done.error_code) == ("failed", "send_not_permitted")
+    assert not m.tasks.list_approvals(OWNER, task_id=task.id) and not m.requests("/send")

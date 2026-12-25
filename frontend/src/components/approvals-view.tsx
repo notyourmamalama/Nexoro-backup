@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import type { Connection } from "../lib/api/agents";
 import { approvalGate, decisionState } from "../lib/api/approval-view";
+import { readableEmail } from "../lib/api/email";
 import type { Agent, Membership } from "../lib/api/nexoro";
 import type { ReplyProposal } from "../lib/api/reply-view";
 import type { Approval, Task } from "../lib/api/tasks";
@@ -45,6 +46,7 @@ function Card({
   const [reason, setReason] = useState("");
   // An email has its own review page (the message it answers, edits, thread changes): decide it there.
   const reply = inbox.replies.find((r) => r.approval_id === approval.id);
+  const email = reply ? null : readableEmail(approval.tool_id, approval.payload);
   const gate = approvalGate(approval, inbox.viewer, inbox.now);
   const agent = inbox.agents.find((a) => a.id === approval.agent_id)?.name ?? "An agent";
   const account = inbox.connections.find((c) => c.id === approval.connection_id);
@@ -54,7 +56,11 @@ function Card({
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-neutral-300 p-4 text-sm dark:border-neutral-700">
       <p className="font-medium">
-        {reply ? `Email: ${reply.subject}` : `${agent} wants to use ${approval.tool_id}`}
+        {reply
+          ? `Email: ${reply.subject}`
+          : email
+            ? `Email from ${agent}: ${email.subject}`
+            : `${agent} wants to use ${approval.tool_id}`}
       </p>
       <p className={quiet}>
         {decisionState(approval, inbox.now)} · for{" "}
@@ -79,13 +85,16 @@ function Card({
             aria-label="Exactly what will run"
             className="max-h-64 overflow-auto rounded-md bg-neutral-100 p-3 text-xs whitespace-pre-wrap break-words dark:bg-neutral-900"
           >
-            {JSON.stringify(approval.payload, null, 2)}
+            {email
+              ? `To: ${email.to}\nSubject: ${email.subject}\n\n${email.text}`
+              : JSON.stringify(approval.payload, null, 2)}
           </pre>
           {gate.note ? <p className="text-amber-700 dark:text-amber-400">{gate.note}</p> : null}
           {gate.reject ? (
             <>
               <p className={quiet}>
-                This action cannot be edited. To change it, reject it and ask your agent again.
+                This action cannot be edited. To change it, reject it and{" "}
+                {email ? "write it" : "ask your agent"} again.
               </p>
               <div className="flex flex-wrap gap-2">
                 <input
