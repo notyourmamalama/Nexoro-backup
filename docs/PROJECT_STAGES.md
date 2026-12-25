@@ -54,10 +54,10 @@ foundations. Nexoro pays AI providers; customers supply no model keys.
 | 5 | Master Studio | 11 | 11 | Staff gate (S5-T01), client creation (S5-T02), the default Lead Agent of a new client (S5-T03), adding specialists under the Lead (S5-T04), publishing a new agent version with its token limit (S5-T05), assigning and removing skills (S5-T06), connections and mailboxes for a client (S5-T07), agent access to mailboxes and connections (S5-T08), per-client features and limits (S5-T09) agent and task monitoring (S5-T10) and emergency stop of all execution, one client or one agent (S5-T11) verified at local and throwaway-stack scope |
 | 6 | Client Application | 13 | 13 | Sign-in and tenant separation verified with two real accounts on a local app; other screens verified at local scope. Approving a real action (S6-T07) and live Gmail connect, reauthorise and disconnect (S6-T10) verified on 2026-12-06 with a throwaway account; some checks remain offline-only (see S6-T10) |
 | 7 | Agent Desktop Visibility & Human Takeover | 1 | 9 | Browser sandbox only |
-| 8 | Commercial Readiness & Product Integration | 1 | 9 | Hosted deployment (S8-T04) verified on staging; the other eight tasks are not complete |
+| 8 | Commercial Readiness & Product Integration | 2 | 9 | Hosted deployment (S8-T04) and customer onboarding (S8-T07, built-in email sender only) verified on staging; the other seven tasks are not complete |
 <!-- STAGE-TABLE-END -->
 
-**Verified task count: 88 out of 108** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 on 2026-12-25: 15 + 10 + 18 + 19 + 11 + 13 + 1 + 1) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
+**Verified task count: 89 out of 108** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25: 15 + 10 + 18 + 19 + 11 + 13 + 1 + 2) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
 
 ---
 
@@ -1258,14 +1258,14 @@ claimed as rerun.
 - **Notes:** none.
 
 ### S8-T07 — Customer onboarding
-- **Status:** IN PROGRESS
+- **Status:** VERIFIED
 - **Dependencies:** S5-T03, S6-T01
 - **Completion criteria:**
-  - [ ] A new client goes from invite to a first completed task without staff running scripts.
+  - [x] A new client goes from invite to a first completed task without staff running scripts.
 - **Evidence required:** end-to-end run.
-- **Current evidence:** none for the criterion. Offline only: invite route and client, Studio email field, `/accept-invite` (`6aafae4`); migration `dp1_0001` with worker discovery and per-client service user (`e3f5dfe`); a throwaway-PostgreSQL run from invitation to a completed task (`docs/evidence/S8-T07.md`). Designs: `docs/S8-T07_ONBOARDING_DESIGN.md`, `docs/S8-T07_DISPATCH_DB_DESIGN.md`.
+- **Current evidence:** `docs/evidence/S8-T07.md`: offline run on throwaway PostgreSQL, and a hosted staging run on 2026-12-25 (staging only, synthetic data, Supabase's built-in email sender, a team address): Studio created a client, the invitation email arrived, the owner set a password on `/accept-invite`, signed in, and two Lead Agent tasks completed on the hosted worker with no staff script. Designs: `docs/S8-T07_ONBOARDING_DESIGN.md`, `docs/S8-T07_DISPATCH_DB_DESIGN.md`.
 - **Verification:** onboard a test client.
-- **Notes:** owner approved (2026-12-08): Supabase invite email, service-role key in the API only, custom SMTP, staff-managed dispatch-targets table. Built offline: the table and the service-user function (D1-D4 approved). Gap F closed offline with `NEXORO_MODEL_DEFAULT_ALLOWED` (owner chose the platform default). Still open: real Supabase and SMTP, the redirect URL (waits on the S8-T04 frontend address), applying `dp1_0001` beyond throwaway databases.
+- **Notes:** verified at staging scope on the owner's decision (2026-12-25). Open, not part of this verification: custom SMTP (the built-in sender delivers only to Supabase team addresses, about 2 an hour), a resend path for invites (gap D), a per-address invite rate limit, the `email_exists` answer on the real endpoint, answer time of about 1 to 2 minutes (not measured), and the model key still on the staging worker.
 
 ### S8-T08 — Product reliability: backup, recovery and load
 - **Status:** NOT STARTED
@@ -1334,6 +1334,11 @@ When asked to update Nexoro's progress:
 - **Affected tasks:** S8-T06 stays IN PROGRESS; counts unchanged (87 of 108).
 - **Evidence:** `docs/evidence/S8-T06.md` (commit `a8ae72b`): history-wide secret scan, client-bundle check, frontend source and dependency audit (all PASS within their stated limits). Shapes-only scan, not an entropy scan; one local build; Python audit not run.
 - **Not done:** the closure list's open lines need owner decisions (close, accept with expiry, or schedule); no independent human review; RG1 and RG2 stay closed.
+
+### 2026-12-25 — S8-T07 VERIFIED on staging (owner decision)
+- **Affected tasks:** S8-T07 moves IN PROGRESS to VERIFIED; count 88 to 89 of 108 (Stage 8: 2 of 9).
+- **Basis:** `docs/evidence/S8-T07.md`: invite from Studio, email, `/accept-invite`, sign-in and two completed Lead Agent tasks on hosted staging with the built-in email sender; invite key header fix (`92038d5`); model tier configuration for the `worker` tier.
+- **Not done (stays open):** custom SMTP and delivery to arbitrary addresses, invite resend, invite rate limit, answer-time measurement, removing the model key from the worker, push of the local commits.
 
 ### 2026-12-25 — S8-T04 VERIFIED on staging (owner decision)
 - **Affected tasks:** S8-T04 moves IN PROGRESS to VERIFIED; count 87 to 88 of 108 (Stage 8: 1 of 9).
