@@ -1,0 +1,43 @@
+# S8-T06 / M5: automated security scans on every push and pull request. No secrets are used or needed.
+name: security-scan
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  secrets-and-dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # Secret shapes in the working tree (private keys, provider keys, JWTs, database URLs with passwords).
+      - name: Secret scan (working tree)
+        working-directory: backend
+        run: |
+          uv sync --frozen
+          uv run pytest -p no:cacheprovider -q tests/test_secret_hygiene.py
+
+      # Known vulnerabilities in the locked production Python packages.
+      # Both ignores were assessed on 2026-12-25 (docs/evidence/S8-T06.md): neither is reachable at runtime and
+      # neither has a usable fix yet. Each needs an owner decision and an expiry; re-check when either changes.
+      - name: Python dependency audit
+        working-directory: backend
+        run: |
+          uv export --frozen --no-dev --no-hashes --no-emit-project -o requirements-audit.txt
+          uvx pip-audit -r requirements-audit.txt --no-deps --disable-pip \
+            --ignore-vuln CVE-2026-137940 --ignore-vuln CVE-2026-141598
+
+      - name: Frontend dependency audit
+        working-directory: frontend
+        run: |
+          npm ci
+          npm audit --omit=dev
