@@ -54,10 +54,10 @@ foundations. Nexoro pays AI providers; customers supply no model keys.
 | 5 | Master Studio | 11 | 11 | Staff gate (S5-T01), client creation (S5-T02), the default Lead Agent of a new client (S5-T03), adding specialists under the Lead (S5-T04), publishing a new agent version with its token limit (S5-T05), assigning and removing skills (S5-T06), connections and mailboxes for a client (S5-T07), agent access to mailboxes and connections (S5-T08), per-client features and limits (S5-T09) agent and task monitoring (S5-T10) and emergency stop of all execution, one client or one agent (S5-T11) verified at local and throwaway-stack scope |
 | 6 | Client Application | 13 | 13 | Sign-in and tenant separation verified with two real accounts on a local app; other screens verified at local scope. Approving a real action (S6-T07) and live Gmail connect, reauthorise and disconnect (S6-T10) verified on 2026-12-06 with a throwaway account; some checks remain offline-only (see S6-T10) |
 | 7 | Agent Desktop Visibility & Human Takeover | 1 | 9 | Browser sandbox only |
-| 8 | Commercial Readiness & Product Integration | 0 | 9 | Not started |
+| 8 | Commercial Readiness & Product Integration | 1 | 9 | Hosted deployment (S8-T04) verified on staging; the other eight tasks are not complete |
 <!-- STAGE-TABLE-END -->
 
-**Verified task count: 87 out of 108** (re-counted from every task's status on 2026-12-06: 15 + 10 + 18 + 19 + 11 + 13 + 1 + 0) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
+**Verified task count: 88 out of 108** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 on 2026-12-25: 15 + 10 + 18 + 19 + 11 + 13 + 1 + 1) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
 
 ---
 
@@ -1228,13 +1228,13 @@ claimed as rerun.
 - **Notes:** NOT VERIFIED end to end: no hosted worker; inbound mail is still stored when mailboxes are off (the agent just cannot act on it); desktops are checked by the desktop manager but no worker builds one yet (S7-T01); over-limit running tasks finish normally; the token budget stays separate from plans (D5).
 
 ### S8-T04 — Hosted deployment
-- **Status:** IN PROGRESS
+- **Status:** VERIFIED (owner, 2026-12-25; scope below)
 - **Dependencies:** S1-T06
 - **Completion criteria:**
-  - [ ] API, worker and frontend run hosted with managed secrets; a smoke workflow passes.
+  - [x] API, worker and frontend run hosted with managed secrets; a smoke workflow passes.
 - **Evidence required:** hosted run.
 - **Current evidence:** a staging smoke tool and staging workflow test exist; no recorded hosted run. 2026-12-07 (commit `32fb746`): offline artifacts prepared and NOT applied: `backend/Dockerfile`, `backend/.dockerignore`, `render.yaml` (API and worker, Singapore, `starter` placeholder, every secret `sync: false`), `docs/S8-T04_DEPLOYMENT_GUIDE.md`, and 5 offline tests (`tests/test_deploy_artifacts.py`). The image has never been built (no Docker here); the five hosting decisions were APPROVED by the owner on 2026-12-07 (public reachability for staging only with synthetic data; Render `starter` for the API, worker and frontend; Singapore, latency to be measured; the frontend on Render as `nexoro-staging-web`; no model provider for the first run), recorded in `docs/DECISIONS.md` (commit `564b766`). **2026-12-25:** the three Render services are deployed; migrations through `pl1_0001`, a per-environment hook policy, the first platform admin and the demo tenant are on staging; the hosted read-only `check` passed and latency was measured (`docs/evidence/S8-T04.md`). The hosted `tenant-data` isolation check passed (own tenant 200, other tenant refused, no token 401). Viewer-write refusal is not run on staging (decision B2: verified at throwaway scope only). The `task` smoke workflow then completed on the hosted worker with a real model answer (NVIDIA NIM, one approved call; details and the failed attempts in `docs/evidence/S8-T04.md`). Still open: the owner's VERIFIED decision, removing the model key from the worker, and the push of the local commits.
-- **Verification:** hosted smoke run.
+- **Verification:** hosted smoke run. Done on staging 2026-12-25 (`docs/evidence/S8-T04.md`): read-only `check`, `tenant-data` isolation check and the `task` workflow (hosted worker, real NVIDIA NIM answer). Scope of this VERIFIED: STAGING only, synthetic data, no production; viewer-write refusal not run on staging (verified at throwaway-PostgreSQL scope, decision B2); worker clean start owner-reported; outputs owner-pasted; no full-bundle secret scan (S8-T06), monitoring (S8-T05) or backup and recovery (S8-T08).
 - **Notes:** do this only when it blocks a product milestone.
 
 ### S8-T05 — Production monitoring and alerting
@@ -1334,6 +1334,11 @@ When asked to update Nexoro's progress:
 - **Affected tasks:** S8-T06 stays IN PROGRESS; counts unchanged (87 of 108).
 - **Evidence:** `docs/evidence/S8-T06.md` (commit `a8ae72b`): history-wide secret scan, client-bundle check, frontend source and dependency audit (all PASS within their stated limits). Shapes-only scan, not an entropy scan; one local build; Python audit not run.
 - **Not done:** the closure list's open lines need owner decisions (close, accept with expiry, or schedule); no independent human review; RG1 and RG2 stay closed.
+
+### 2026-12-25 — S8-T04 VERIFIED on staging (owner decision)
+- **Affected tasks:** S8-T04 moves IN PROGRESS to VERIFIED; count 87 to 88 of 108 (Stage 8: 1 of 9).
+- **Basis:** `docs/evidence/S8-T04.md`: three hosted services, migrations through `pl1_0001`, a per-environment hook policy, the first platform admin (`app.db.seed_admin`) and the demo tenant, the read-only `check`, the `tenant-data` isolation check and one completed `task` run with a real model answer.
+- **Not done (stays open):** push of the local commits; removing the model key from the worker; S8-T05, T06 (full-bundle scan), T08; viewer-write refusal on staging (B2).
 
 ### 2026-12-07 — S8-T04 hosting choices approved (status unchanged)
 - **Affected tasks:** S8-T04 stays IN PROGRESS; counts unchanged (87 of 108).
