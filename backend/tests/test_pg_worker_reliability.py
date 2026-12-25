@@ -5,6 +5,7 @@ A scripted provider that answers slowly stands in for a slow model; nothing leav
 Heartbeat, ownership fencing, atomic reclaim, SIGTERM drain, a killed worker and a database outage."""
 
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -111,13 +112,16 @@ class Proc:
 def launch(cluster: Cluster, tmp_path: Path) -> Iterator[Any]:
     started: list[Proc] = []
 
-    def start(who: Tenant, name: str, model_seconds: float, *flags: str) -> Proc:
+    def start(who: Tenant | list[Tenant], name: str, model_seconds: float, *flags: str) -> Proc:
+        served = who if isinstance(who, list) else [who]  # one worker may serve several clients
         env = {
             k: v
             for k, v in os.environ.items()
             if k in ("SYSTEMROOT", "PATH", "TEMP", "TMP", "HOME", "USERPROFILE")
         }
-        env.update(_worker_env(cluster, [who.service], [who.service], {}))
+        env.update(
+            _worker_env(cluster, [t.service for t in served], [t.service for t in served], {})
+        )
         env.update(
             PYTHONPATH=str(BACKEND), NEXORO_DISABLE_DOTENV="1", IT_WORKER_NAME=name,
             IT_MODEL_SECONDS=str(model_seconds), IT_PG_PORT=str(cluster.port),
@@ -298,3 +302,66 @@ def test_a_short_database_outage_is_survived_and_a_long_one_loses_the_claim(
         cluster.start_server()
         assert wait_until(lambda: scalar(cluster, "SELECT 1") == 1, 30)
     assert renew() is False  # and the database agrees: that 3 second lease is long gone
+
+
+# ---------------------------------------------------------------------------- many clients, several workers (S8-T08)
+
+CLIENTS, TASKS_EACH, WORKERS = 6, 5, 3
+
+
+def test_several_workers_run_every_task_of_many_clients_exactly_once_and_never_mix_clients(
+    cluster: Cluster, stack: Stack, launch: Any
+) -> None:
+    clients = []
+    for _ in range(CLIENTS):
+        service = stack.member(role="member")
+        clients.append(Tenant(stack, service, stack.member(service.tenant)))
+    wanted = {c.service.tenant: [c.task() for _ in range(TASKS_EACH)] for c in clients}
+    everything = [task for tasks in wanted.values() for task in tasks]
+    started = time.monotonic()
+    procs = [launch(clients, f"pool-{i}", 0.3) for i in range(WORKERS)]
+
+    def finished() -> bool:
+        done = scalar(
+            cluster,
+            "SELECT count(*) FROM nexoro.tasks WHERE id = ANY(%s) AND status = 'completed'",
+            [everything],
+        )
+        return bool(done == len(everything))
+
+    assert wait_until(finished, 120, 0.25), [p.text()[-600:] for p in procs]
+    elapsed = time.monotonic() - started
+    print(f"POOL {len(everything)} tasks, {CLIENTS} clients, {WORKERS} workers: {elapsed:.1f}s")
+
+    # every task completed once: one attempt, no leftover claim
+    tasks = rows(
+        cluster,
+        "SELECT status, attempts, claimed_by, tenant_id FROM nexoro.tasks WHERE id = ANY(%s)",
+        [everything],
+    )
+    assert {(s, a, c) for s, a, c, _ in tasks} == {("completed", 1, None)}
+    # one model call per task: every task has the same usage rows, each category once (a second run would double them)
+    per_task = rows(
+        cluster,
+        "SELECT task_id, category, count(*) FROM nexoro.usage_records WHERE task_id = ANY(%s) GROUP BY task_id, category",
+        [everything],
+    )
+    assert {n for _, _, n in per_task} == {1}
+    assert {t for t, _, _ in per_task} == set(everything)  # none missing
+    assert len({frozenset(c for t, c, _ in per_task if t == task) for task in everything}) == 1
+    # each task's usage names the task's own tenant
+    assert (
+        scalar(
+            cluster,
+            "SELECT count(*) FROM nexoro.usage_records u JOIN nexoro.tasks t ON t.id = u.task_id "
+            "WHERE u.task_id = ANY(%s) AND u.tenant_id <> t.tenant_id",
+            [everything],
+        )
+        == 0
+    )
+    for proc in procs:
+        proc.terminate()
+    assert [proc.wait(30) for proc in procs] == [0] * WORKERS
+    shares = [sum(int(n) for n in re.findall(r"runs=(\d+)", proc.text())) for proc in procs]
+    print("POOL runs per worker:", shares)
+    assert sum(shares) == len(everything) and min(shares) > 0  # the work was shared, none run twice
