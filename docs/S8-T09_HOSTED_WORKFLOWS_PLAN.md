@@ -94,3 +94,10 @@ Needs: push, then redeploy the API and the web service, then set the variable on
 ## What this will NOT show
 Unattended inbound intake on staging, a browser step, more than one client, real third-party recipients, load, or provider delivery
 (only acceptance by the provider; delivery is confirmed by you opening the mailbox).
+
+## Corrections (2026-12-25)
+Where this plan disagrees with these points, these points win.
+- **Workflow 2 needs a build after all.** A finished draft becomes a reviewable reply only with a viewer service identity: `S8-T09_SERVICE_IDENTITY_DESIGN.md`.
+- **The send skill and `can_send` must be on before the draft runs**, not only after approval; otherwise the reply is created as blocked.
+- **Workflow 1's email step cannot start from chat today.** Chat tasks get no tools by design (`app/memory/turns.py`). It needs an owner decision.
+- First draft run (task `189b20da`): FAILED. Attempt 1 `lease_expired` (cause not confirmed); attempt 2 `token_budget_exhausted`, scope platform (a lifetime limit). Nothing was sent.

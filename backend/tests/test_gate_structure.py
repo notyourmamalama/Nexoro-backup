@@ -24,6 +24,7 @@ import app.db.context_keys as context_keys
 import app.db.hook_gate as hook_gate
 import app.db.migrate as migrate
 import app.db.seed_admin as seed_admin
+import app.db.seed_viewer as seed_viewer
 from tests.test_bootstrap_tool import (  # noqa: F401 - fixtures and fakes shared with that module
     FakeConn,
     FakeEngine,
@@ -122,13 +123,14 @@ def test_only_the_four_mutating_runners_reach_the_transaction_runner() -> None:
         ("canary.py", "run"),  # SEC-T8b: rolled-back canary, still behind the T9 gate
         ("context_keys.py", "_run"),  # signing-key load, retire, revoke: one shared runner
         ("seed_admin.py", "apply"),  # S8-T04: once-only first platform admin, staging only
+        ("seed_viewer.py", "apply"),  # S8-T09: one client's viewer service identity, staging only
     }
 
 
 def test_every_mutating_entry_point_is_known_and_covered() -> None:
     """A public function that takes ``confirm_ref`` runs SQL; each is one of the gated seven."""
     mutating = set()
-    for module in (bootstrap, migrate, canary, context_keys, seed_admin):
+    for module in (bootstrap, migrate, canary, context_keys, seed_admin, seed_viewer):
         for name, fn in inspect.getmembers(module, inspect.isfunction):
             if (
                 not name.startswith("_")
@@ -147,6 +149,7 @@ def test_every_mutating_entry_point_is_known_and_covered() -> None:
         ("context_keys", "retire"),
         ("context_keys", "revoke"),
         ("seed_admin", "apply"),
+        ("seed_viewer", "apply"),
     }
 
 
@@ -162,6 +165,7 @@ def test_engines_are_built_only_by_the_gated_runners_and_alembic() -> None:
         "canary.py",
         "context_keys.py",
         "catalog_check.py",
+        "seed_viewer.py",
         "seed_admin.py",  # builds its engine like migrate.py and hands it to the gated runner
     }
     assert _names(_tree(ENV_PY), "create_admin_engine")  # the third consumer, checked below
