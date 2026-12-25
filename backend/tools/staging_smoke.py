@@ -6,6 +6,11 @@
 
     python tools/staging_smoke.py create-tenant --api https://<staging api host> --owner <owner user uuid>
 
+    python tools/staging_smoke.py tenant-data --api https://<staging api host> --tenant <tenant uuid>
+
+``tenant-data`` is read-only: the owner's token reads this tenant's agent and task lists (200), the SAME token is refused
+on a random other tenant (never 200), and no token is refused (401). It proves the isolation boundary on the hosted stack.
+
 ``create-tenant`` makes the ONE demo workspace through the admin API (the token must belong to a platform
 admin); it creates a tenant row, an owner membership and an audit row on staging and prints the new tenant id.
 
@@ -31,7 +36,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable, Sequence
 from typing import Any, Protocol
-from uuid import UUID
+from uuid import UUID, uuid4
 
 
 class Transport(Protocol):
@@ -119,6 +124,25 @@ def check(base: str, tenant: str, token: str, call: Transport) -> dict[str, Any]
     status, me = call(base, "GET", f"/api/v1/client/tenants/{tenant}/me", token)
     _expect(status, 200, "authenticated /me (is the token for this tenant?)")
     return {"ready": sorted(checks), "role": (me or {}).get("role")}
+
+
+LISTS = ("agents", "tasks")
+
+
+def tenant_data(base: str, tenant: str, token: str, call: Transport, other: str) -> dict[str, Any]:
+    """Read-only isolation check. ``other`` is a tenant the token has no membership in."""
+    own: dict[str, int] = {}
+    for name in LISTS:
+        status, rows = call(base, "GET", f"/api/v1/client/tenants/{tenant}/{name}", token)
+        _expect(status, 200, f"own {name}")
+        own[name] = len(rows) if isinstance(rows, list) else -1
+    for name in LISTS:
+        status, _ = call(base, "GET", f"/api/v1/client/tenants/{other}/{name}", token)
+        if status not in (403, 404):
+            raise SmokeError(f"other tenant {name}: expected HTTP 403 or 404, got {status}")
+        status, _ = call(base, "GET", f"/api/v1/client/tenants/{tenant}/{name}", "")
+        _expect(status, 401, f"{name} without a token")
+    return {"own_rows": own, "other_tenant": "refused", "no_token": "refused"}
 
 
 def create_tenant(base: str, owner: str, token: str, call: Transport) -> dict[str, Any]:
@@ -213,6 +237,9 @@ def main(
         cmd = sub.add_parser(name)
         cmd.add_argument("--api", required=True)
         cmd.add_argument("--tenant", required=True)
+    data = sub.add_parser("tenant-data")
+    data.add_argument("--api", required=True)
+    data.add_argument("--tenant", required=True)
     made = sub.add_parser("create-tenant")
     made.add_argument("--api", required=True)
     made.add_argument("--owner", required=True)
@@ -229,6 +256,10 @@ def main(
             )
             return 0
         UUID(args.tenant)
+        if args.command == "tenant-data":
+            result = tenant_data(base, args.tenant, token or _token(), transport, str(uuid4()))
+            print(json.dumps({"ok": True, **result}))
+            return 0
         if args.command == "task" and not args.allow_model_call:
             raise SmokeError(
                 "task refused: its step makes the configured model provider answer (an external, billable call); pass --allow-model-call to allow it"

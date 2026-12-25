@@ -225,3 +225,57 @@ def test_create_tenant_refuses_a_bad_owner_and_a_non_201(
         )
         == 2
     )
+
+
+def test_tenant_data_reads_own_lists_and_needs_the_other_tenant_and_no_token_refused(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    calls: list[tuple[str, str, str]] = []
+
+    def call(
+        base: str, method: str, path: str, token: str, body: dict[str, Any] | None = None
+    ) -> tuple[int, Any]:
+        calls.append((method, path, token))
+        if not token:
+            return 401, None
+        return (200, []) if TENANT in path else (404, None)
+
+    assert (
+        smoke.main(["tenant-data", "--api", BASE, "--tenant", TENANT], call=call, token=TOKEN) == 0
+    )
+    out = capsys.readouterr().out
+    assert '"own_rows": {"agents": 0, "tasks": 0}' in out and TOKEN not in out
+    assert all(m == "GET" for m, _, _ in calls) and len(calls) == 6
+    others = {p.split("/")[5] for _, p, t in calls if TENANT not in p}
+    assert len(others) == 1 and others != {TENANT}  # one random other tenant, never the demo one
+
+
+@pytest.mark.parametrize("leak", [200, 500])
+def test_tenant_data_fails_if_another_tenant_is_readable_or_errors(
+    capsys: pytest.CaptureFixture[str], leak: int
+) -> None:
+    def call(
+        base: str, method: str, path: str, token: str, body: dict[str, Any] | None = None
+    ) -> tuple[int, Any]:
+        if not token:
+            return 401, None
+        return (200, []) if TENANT in path else (leak, [])
+
+    assert (
+        smoke.main(["tenant-data", "--api", BASE, "--tenant", TENANT], call=call, token=TOKEN) == 2
+    )
+    assert f"got {leak}" in capsys.readouterr().out
+
+
+def test_tenant_data_fails_when_an_unauthenticated_read_succeeds(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def call(
+        base: str, method: str, path: str, token: str, body: dict[str, Any] | None = None
+    ) -> tuple[int, Any]:
+        return (200, []) if TENANT in path else (404, None)
+
+    assert (
+        smoke.main(["tenant-data", "--api", BASE, "--tenant", TENANT], call=call, token=TOKEN) == 2
+    )
+    assert "without a token" in capsys.readouterr().out
