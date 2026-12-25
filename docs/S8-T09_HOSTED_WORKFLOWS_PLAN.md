@@ -33,9 +33,9 @@ Possible further settings (provider base URL, timeouts) will be read from the co
 
 ## Exact setup, read from the code (2026-12-25)
 All of this is done in the app by the client's **owner** (and Studio for the first item). No script is needed.
-1. **Studio (staff):** add a specialist to the client named exactly **`Research Agent`**. The mailbox button is shown only for an agent whose
-   name maps to the fixed handle `research-agent` (`frontend/src/lib/api/agents.ts`, `canProvisionIdentity`), so any other name has no
-   mailbox button.
+1. **Studio (staff):** add a specialist to the client named exactly **`Staging Research Agent`**. The mailbox name is the agent's own name as a handle
+   (`staging-research-agent`), and the API allows exactly one handle per environment (change of 2026-12-25, below). The earlier `Research Agent`
+   (id `eac09b1f-...`) stays unused.
 2. **Owner, in that agent's profile page** (`/app/<client>/team`, open the agent), "External identity" panel:
    - paste the Agent Identity **organisation** API key and press Connect (stored sealed; shown once at entry only);
    - press **Create mailbox**. It asks the provider for `research-agent@agent-identity.dev`.
@@ -54,6 +54,15 @@ All of this is done in the app by the client's **owner** (and Studio for the fir
    The output is `NEXORO_CREDENTIAL_KEY`; choose any id of letters, digits, `.`, `_`, `-` (up to 64), for example `stg-2026-12`, as
    `NEXORO_CREDENTIAL_KEY_ID`. Set both on **the API and the worker** (the same values). The services refuse to start if only one of the
    two is set or the key is not exactly 32 bytes, and the log names the variable.
+
+## Change of 2026-12-25: one allowed handle per environment, from a setting
+Creating `research-agent` returned `409 identity.conflict` three times (provider request ids req-4501, req-469y, req-46di, req-46mi): handles are unique
+across the whole Agent Identity service, a suspended identity keeps its name, and November's local run already holds `research-agent`. A new
+organisation did not help (`GET /v1/identities` with the new key listed only `nexoro-placeholder`). Nexoro cannot adopt a hand-made mailbox.
+So the fixed handle became a setting: `NEXORO_AGENT_IDENTITY_HANDLE` on the **API** (unset keeps `research-agent`; malformed allows nothing).
+Staging sets `staging-research-agent`. Everything else is unchanged: owner only, one mailbox per agent, sending off, audited. A taken name now
+gives the owner a plain message. **A successful create is permanent: the name stays reserved even if the identity is suspended.**
+Needs: push, then redeploy the API and the web service, then set the variable on the API.
 
 ## Safeguards for every real send
 - The channel starts with `can_send` **off**; you turn it on only for the test window and off again afterwards.

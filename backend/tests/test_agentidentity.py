@@ -19,7 +19,12 @@ from app.comms.repository import InMemoryChannelRepository
 from app.comms.service import ChannelService, InboundService, WebhookRejected
 from app.comms.webhook import WebhookError
 from app.connectors import agentidentity
-from app.connectors.agentidentity import FIXED_HANDLE, AgentIdentityProvider, verify_webhook
+from app.connectors.agentidentity import (
+    FIXED_HANDLE,
+    HANDLE_VARIABLE,
+    AgentIdentityProvider,
+    verify_webhook,
+)
 from app.connectors.executor import ToolExecutor
 from app.connectors.models import ExecutionStatus, InvokeRequest
 from app.connectors.provider import ProviderError, ToolRegistry
@@ -554,7 +559,8 @@ def test_a_provider_failure_while_provisioning_stores_nothing_and_leaks_nothing(
 ) -> None:
     connection, agent = m.connect(), m.research()
     m.script(f"{API}/identities", {"error": {"message": f"LEAK {KEY}"}}, status)
-    with pytest.raises(UpstreamError) as raised:
+    # a taken name (409) is permanent, so it is a conflict the owner can read, not an outage
+    with pytest.raises(ConflictError if status == 409 else UpstreamError) as raised:
         m.channels.provision(OWNER, connection.id, FIXED_HANDLE, "R", agent_id=agent)
     assert KEY not in repr(raised.value) and m.chan_repo.list_channels(OWNER) == []
 
@@ -914,6 +920,36 @@ def test_the_backend_rejects_any_handle_but_the_fixed_one(m: AID, handle: str) -
     m.identity()
     with pytest.raises(InvalidReferenceError):
         m.channels.provision(OWNER, connection.id, handle, "Research Agent", agent_id=agent)
+    assert _identities(m) == 0 and m.chan_repo.list_channels(OWNER) == []
+
+
+def test_the_environment_names_its_one_handle_and_every_other_is_refused(
+    m: AID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(HANDLE_VARIABLE, "staging-research-agent")
+    connection = m.connect()
+    m.identity()
+    staging = m.agent(name="Staging Research Agent")
+    with pytest.raises(InvalidReferenceError):  # the default name is no longer allowed here
+        m.channels.provision(
+            OWNER, connection.id, FIXED_HANDLE, "Research Agent", agent_id=m.research()
+        )
+    assert _identities(m) == 0
+    box = m.channels.provision(
+        OWNER, connection.id, "staging-research-agent", "Staging Research Agent", agent_id=staging
+    )
+    again = m.channels.provision(
+        OWNER, connection.id, "staging-research-agent", "Staging Research Agent", agent_id=staging
+    )
+    assert again.id == box.id and _identities(m) == 1  # one mailbox per agent, never a second
+
+
+def test_a_malformed_handle_setting_allows_nothing(m: AID, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(HANDLE_VARIABLE, "Not A Handle")
+    connection, agent = m.connect(), m.research()
+    m.identity()
+    with pytest.raises(InvalidReferenceError):
+        m.channels.provision(OWNER, connection.id, FIXED_HANDLE, "Research Agent", agent_id=agent)
     assert _identities(m) == 0 and m.chan_repo.list_channels(OWNER) == []
 
 

@@ -316,10 +316,8 @@ export const STATE_TEXT: Record<IdentityState, string> = {
   disconnected: "Disconnected: the mailbox or its account connection is no longer active.",
 };
 
-/** The first slice links ONE identity, for the Research Agent, under this handle. The backend enforces it;
- *  the UI only shows it and hides the action for any other agent. */
-export const FIXED_HANDLE = "research-agent";
-
+/** The mailbox name is the agent's own name as a handle. The provider keeps every name for good and the backend
+ *  allows exactly one per environment, so the owner sees the name before creating it. */
 const HANDLE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const handleError = (h: string): string | null =>
   HANDLE.test(h) && h.length <= 63
@@ -335,8 +333,10 @@ export const suggestHandle = (name: string): string =>
 export const providerActivity = (list: ExecutionSummary[]): ExecutionSummary[] =>
   list.filter((e) => e.tool_id.startsWith(`${IDENTITY_CONNECTOR}.`));
 
+/** Only a name that makes a valid handle can be offered; the backend allows exactly one handle per environment
+ *  (its own setting) and refuses every other, so the UI does not need to know which. */
 export const canProvisionIdentity = (agentName: string): boolean =>
-  suggestHandle(agentName) === FIXED_HANDLE;
+  handleError(suggestHandle(agentName)) === null;
 
 /** What a mailbox check tells the owner: how many messages were stored, and how many were already there. */
 export const syncSummary = (r: { stored: number; duplicate: number }): string =>

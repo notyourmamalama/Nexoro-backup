@@ -3,12 +3,12 @@
 import { useEffect, useState, type FormEvent } from "react";
 
 import {
-  FIXED_HANDLE,
   IDENTITY_CONNECTOR,
   canProvisionIdentity,
   STATE_TEXT,
   syncSummary,
   identityState,
+  suggestHandle,
   providerActivity,
   type AgentIdentity,
   type Connection,
@@ -22,6 +22,7 @@ import {
   provisionMailbox,
   syncMailbox,
 } from "@/lib/api/agents-api";
+import { ApiError } from "@/lib/api/client";
 import type { Agent } from "@/lib/api/nexoro";
 
 const field =
@@ -117,8 +118,14 @@ export function ExternalIdentity({
         provisionMailbox(tenantId, {
           connection_id: connection.id,
           agent_id: agent.id,
-          username: FIXED_HANDLE,
+          username: suggestHandle(agent.name),
           display_name: agent.name,
+        }).catch((e: unknown) => {
+          throw e instanceof ApiError && e.status === 409
+            ? new Error(
+                "That mailbox name is already taken at the provider, or this agent cannot get a mailbox now. Nothing was linked.",
+              )
+            : e;
         }),
       "Mailbox created and linked to this agent.",
       "Could not create the mailbox. Nothing was linked.",
@@ -191,10 +198,10 @@ export function ExternalIdentity({
           <p className="text-xs text-neutral-600 dark:text-neutral-400">
             Creates one real identity at the provider for {agent.name}, with the mailbox name{" "}
             <span className="font-mono" data-testid="fixed-handle">
-              {FIXED_HANDLE}
+              {suggestHandle(agent.name)}
             </span>{" "}
-            (fixed for this first release). Sending stays off. Pressing it again reuses the same
-            mailbox.
+            (the name stays reserved at the provider for good, even if the identity is suspended).
+            Sending stays off. Pressing it again reuses the same mailbox.
           </p>
           <button type="submit" disabled={busy} className={`${button} self-start`}>
             Create mailbox for {agent.name}
@@ -204,7 +211,7 @@ export function ExternalIdentity({
 
       {isOwner && state === "not_provisioned" && !canProvisionIdentity(agent.name) ? (
         <p className="text-xs text-neutral-500">
-          In this first release only the Research Agent can be given a mailbox.
+          This agent&apos;s name cannot be turned into a mailbox name.
         </p>
       ) : null}
 

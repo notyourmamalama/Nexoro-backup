@@ -204,7 +204,10 @@ class ChannelService:
                 key, username, display_name, "nx-" + hashlib.sha256(raw.encode()).hexdigest()[:40]
             )
         except (CredentialError, ProviderError) as error:
-            logger.warning("channel provisioning failed (%s)", getattr(error, "code", "credential"))
+            code = getattr(error, "code", "credential")
+            logger.warning("channel provisioning failed (%s)", code)
+            if code == "conflict":  # the provider says the name is taken: permanent, not an outage
+                raise ConflictError from None
             raise UpstreamError from None
         try:
             channel = self._repo.insert_channel(

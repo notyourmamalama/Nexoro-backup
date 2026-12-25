@@ -22,6 +22,7 @@ import hashlib
 import hmac
 import json
 import logging
+import os
 import re
 import time
 from collections.abc import Mapping
@@ -80,10 +81,21 @@ SCOPE = "agentidentity.mailbox"
 # Creating an identity also sets up its mailbox, which can take longer than the transport's 10 s default.
 # Only that one call gets longer; every other Agent Identity call (and every other connector) keeps the default.
 IDENTITY_CREATE_TIMEOUT = 30.0
-# shortcut: the first integration slice links exactly one identity, for the Research Agent. The backend
-# refuses any other handle, agent or send permission (see ``allows_provisioning``); widen deliberately later.
+# shortcut: the first integration slice links exactly one identity per environment. The backend refuses any other
+# handle, agent or send permission (see ``allows_provisioning``). Handles are unique across the whole provider
+# service and stay reserved even after suspension, so each environment names its own one: set
+# NEXORO_AGENT_IDENTITY_HANDLE on the API (for example ``staging-research-agent``); unset means the default.
 FIXED_HANDLE = "research-agent"
+HANDLE_VARIABLE = "NEXORO_AGENT_IDENTITY_HANDLE"
 HANDLE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")  # the provider's documented handle pattern
+
+
+def allowed_handle() -> str | None:
+    """The one handle this environment may create; ``None`` (nothing allowed) when the setting is malformed."""
+    value = os.environ.get(HANDLE_VARIABLE) or FIXED_HANDLE
+    return value if HANDLE.match(value) and len(value) <= 63 else None
+
+
 # the only two fields ever read from a provider error body (documented: error.code, error.request_id)
 _ERROR_CODE = re.compile(r"[a-z][a-z0-9_.]{0,63}")
 _REQUEST_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
@@ -574,9 +586,15 @@ class AgentIdentityProvider:
         raise ProviderError("not_org_key" if actor == "agent" else "unexpected_actor")
 
     def allows_provisioning(self, username: str, agent_name: str, can_send: bool) -> bool:
-        """The backend's own gate (the UI only mirrors it): the fixed handle, for the agent that handle
-        names, with sending off. Anything else is refused before any provider call."""
-        return username == FIXED_HANDLE and _slug(agent_name) == FIXED_HANDLE and not can_send
+        """The backend's own gate (the UI only mirrors it): this environment's one handle, for the agent that
+        handle names, with sending off. Anything else is refused before any provider call."""
+        allowed = allowed_handle()
+        return (
+            allowed is not None
+            and username == allowed
+            and _slug(agent_name) == allowed
+            and not can_send
+        )
 
     def register_webhook(self, api_key: str, url: str) -> str:
         # Inbound webhooks stay off until a live delivery confirms which inbox it names.

@@ -6,7 +6,6 @@ import {
   agentStatus,
   assignable,
   buildTeam,
-  FIXED_HANDLE,
   canManage,
   canProvisionIdentity,
   handleError,
@@ -248,11 +247,10 @@ describe("external identity", () => {
     ).toEqual(["agentidentity.create_draft"]);
   });
 
-  it("offers the mailbox action only for the agent the fixed handle names", () => {
-    expect(FIXED_HANDLE).toBe("research-agent");
-    expect(handleError(FIXED_HANDLE)).toBeNull();
+  it("offers the mailbox action only for a name that makes a valid handle", () => {
     expect(canProvisionIdentity("Research Agent")).toBe(true);
-    for (const name of ["Lead Agent", "Customer Support Agent", "Research", "Research Agent 2"]) {
+    expect(canProvisionIdentity("Staging Research Agent")).toBe(true);
+    for (const name of ["", "   ", "!!!", "ÄÖÜ"]) {
       expect(canProvisionIdentity(name)).toBe(false);
     }
   });
