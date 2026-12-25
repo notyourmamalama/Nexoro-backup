@@ -1278,15 +1278,15 @@ claimed as rerun.
 - **Notes:** none.
 
 ### S8-T09 — Complete customer workflows end to end
-- **Status:** NOT STARTED
+- **Status:** IN PROGRESS
 - **Dependencies:** S4-T13, S6-T03, S6-T07, S6-T13, S3-T17
 - **Completion criteria:**
   - [ ] A customer's goal in chat is delegated, performed (including an email or browser step), approved and shown in history.
-  - [ ] An inbound email becomes an approved sent reply.
+  - [x] An inbound email becomes an approved sent reply.
 - **Evidence required:** real-model run in a hosted environment.
-- **Current evidence:** none.
+- **Current evidence:** `docs/evidence/S8-T09.md`: workflow 2 done on hosted staging with a real model (2026-12-25; one run, one email to the owner's own address).
 - **Verification:** both workflows run with a test customer.
-- **Notes:** none.
+- **Notes:** workflow 1 is open: chat tasks get no tools by design, so its email step needs an owner decision.
 
 ---
 
@@ -1315,6 +1315,10 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2026-12-25 — S8-T09 started: inbound email to approved, sent reply done on hosted staging
+- **Affected tasks:** S8-T09 moves NOT STARTED to IN PROGRESS, workflow 2 ticked; counts unchanged (89 of 108).
+- **Evidence:** `docs/evidence/S8-T09.md`. Workflow 1 (from chat) is open and needs an owner decision.
 
 ### 2026-12-08 — S8-T07 worker discovery built and run end to end offline (status stays IN PROGRESS)
 - **Affected tasks:** S8-T07 stays IN PROGRESS; counts unchanged (87 of 108).
