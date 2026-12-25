@@ -11,6 +11,11 @@
 ``tenant-data`` is read-only: the owner's token reads this tenant's agent and task lists (200), the SAME token is refused
 on a random other tenant (never 200), and no token is refused (401). It proves the isolation boundary on the hosted stack.
 
+    python tools/staging_smoke.py show --api https://<staging api host> --tenant <tenant uuid> --task <task uuid>
+
+``show`` is read-only and makes no model call: it prints the task's and its steps' status, error code and error message
+(text the platform wrote, cut to 300 characters), for reading why a task failed.
+
 ``create-tenant`` makes the ONE demo workspace through the admin API (the token must belong to a platform
 admin); it creates a tenant row, an owner membership and an audit row on staging and prints the new tenant id.
 
@@ -145,6 +150,31 @@ def tenant_data(base: str, tenant: str, token: str, call: Transport, other: str)
     return {"own_rows": own, "other_tenant": "refused", "no_token": "refused"}
 
 
+def _cut(value: Any) -> str | None:
+    return None if value is None else str(value)[:300]
+
+
+def show_task(base: str, tenant: str, task: str, token: str, call: Transport) -> dict[str, Any]:
+    root = f"/api/v1/client/tenants/{tenant}/tasks/{task}"
+    status, state = call(base, "GET", root, token)
+    _expect(status, 200, "read task")
+    status, steps = call(base, "GET", f"{root}/steps", token)
+    _expect(status, 200, "read steps")
+    return {
+        "status": (state or {}).get("status"),
+        "error_code": _cut((state or {}).get("error_code")),
+        "error_message": _cut((state or {}).get("error_message")),
+        "steps": [
+            {
+                "status": s.get("status"),
+                "error_code": _cut(s.get("error_code")),
+                "error_message": _cut(s.get("error_message")),
+            }
+            for s in steps or []
+        ],
+    }
+
+
 def create_tenant(base: str, owner: str, token: str, call: Transport) -> dict[str, Any]:
     status, made = call(base, "POST", "/api/v1/admin/tenants", token, {"owner_user_id": owner})
     _expect(status, 201, "create tenant (is the token a platform admin's?)")
@@ -240,6 +270,10 @@ def main(
     data = sub.add_parser("tenant-data")
     data.add_argument("--api", required=True)
     data.add_argument("--tenant", required=True)
+    shown = sub.add_parser("show")
+    shown.add_argument("--api", required=True)
+    shown.add_argument("--tenant", required=True)
+    shown.add_argument("--task", required=True)
     made = sub.add_parser("create-tenant")
     made.add_argument("--api", required=True)
     made.add_argument("--owner", required=True)
@@ -256,6 +290,12 @@ def main(
             )
             return 0
         UUID(args.tenant)
+        if args.command == "show":
+            result = show_task(
+                base, args.tenant, str(UUID(args.task)), token or _token(), transport
+            )
+            print(json.dumps({"ok": True, **result}, indent=2))
+            return 0
         if args.command == "tenant-data":
             result = tenant_data(base, args.tenant, token or _token(), transport, str(uuid4()))
             print(json.dumps({"ok": True, **result}))

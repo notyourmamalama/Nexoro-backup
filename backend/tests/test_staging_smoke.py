@@ -279,3 +279,48 @@ def test_tenant_data_fails_when_an_unauthenticated_read_succeeds(
         smoke.main(["tenant-data", "--api", BASE, "--tenant", TENANT], call=call, token=TOKEN) == 2
     )
     assert "without a token" in capsys.readouterr().out
+
+
+def test_show_prints_the_platform_error_fields_only_makes_get_calls_and_never_the_token(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    task = str(uuid4())
+    calls: list[tuple[str, str]] = []
+
+    def call(
+        base: str, method: str, path: str, token: str, body: dict[str, Any] | None = None
+    ) -> tuple[int, Any]:
+        calls.append((method, path))
+        if path.endswith("/steps"):
+            return 200, [
+                {
+                    "status": "failed",
+                    "output": {"secret": "x"},
+                    "error_code": "provider_unavailable",
+                    "error_message": "m" * 500,
+                }
+            ]
+        return 200, {
+            "status": "failed",
+            "error_code": "step_failed",
+            "error_message": "step failed",
+        }
+
+    assert (
+        smoke.main(
+            ["show", "--api", BASE, "--tenant", TENANT, "--task", task], call=call, token=TOKEN
+        )
+        == 0
+    )
+    out = capsys.readouterr().out
+    assert "provider_unavailable" in out and "step_failed" in out and TOKEN not in out
+    assert (
+        "secret" not in out and "m" * 301 not in out
+    )  # step output is not printed; messages are cut
+    assert [m for m, _ in calls] == ["GET", "GET"]
+    assert (
+        smoke.main(
+            ["show", "--api", BASE, "--tenant", TENANT, "--task", "nope"], call=call, token=TOKEN
+        )
+        == 2
+    )
