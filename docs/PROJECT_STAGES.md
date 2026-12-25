@@ -1265,7 +1265,7 @@ claimed as rerun.
 - **Evidence required:** end-to-end run.
 - **Current evidence:** `docs/evidence/S8-T07.md`: offline run on throwaway PostgreSQL, and a hosted staging run on 2026-12-25 (staging only, synthetic data, Supabase's built-in email sender, a team address): Studio created a client, the invitation email arrived, the owner set a password on `/accept-invite`, signed in, and two Lead Agent tasks completed on the hosted worker with no staff script. Designs: `docs/S8-T07_ONBOARDING_DESIGN.md`, `docs/S8-T07_DISPATCH_DB_DESIGN.md`.
 - **Verification:** onboard a test client.
-- **Notes:** verified at staging scope on the owner's decision (2026-12-25). Open, not part of this verification: custom SMTP (the built-in sender delivers only to Supabase team addresses, about 2 an hour), a resend path for invites (gap D), a per-address invite rate limit, the `email_exists` answer on the real endpoint, answer time of about 1 to 2 minutes (not measured), and the model key still on the staging worker.
+- **Notes:** verified at staging scope on the owner's decision (2026-12-25). Open, not part of this verification: custom SMTP (the built-in sender delivers only to Supabase team addresses, about 2 an hour), a resend path for invites (gap D), a per-address invite rate limit, the `email_exists` answer on the real endpoint, answer time of about 1 to 2 minutes (not measured), and the model key, removed from the staging worker on 2026-12-25 (add it back for any model test).
 
 ### S8-T08 — Product reliability: backup, recovery and load
 - **Status:** NOT STARTED
