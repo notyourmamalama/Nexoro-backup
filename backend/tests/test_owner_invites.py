@@ -9,7 +9,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from app.admin.invites import InviteError, SupabaseInviter
+from app.admin.invites import InviteError, SupabaseInviter, key_headers
 from app.core.config import Settings
 from tests.rbac_support import ADMIN_ID, World, build_world
 
@@ -212,3 +212,25 @@ def test_only_the_invite_module_reads_the_key_and_the_browser_and_worker_never_g
     worker = blueprint.split("nexoro-staging-worker")[1].split("nexoro-staging-web")[0]
     group = blueprint.split("services:")[0]
     assert "SUPABASE_SERVICE_ROLE_KEY" not in worker + group
+
+
+def test_a_new_style_secret_key_goes_in_the_apikey_header_alone_and_a_legacy_jwt_key_in_both() -> (
+    None
+):
+    new_style = "sb_secret_synthetic0123456789"
+    assert key_headers(new_style) == {
+        "apikey": new_style
+    }  # not a JWT: no bearer, or it is parsed and rejected
+    legacy = "eyJsynthetic.legacy.jwt"
+    assert key_headers(legacy) == {"apikey": legacy, "Authorization": f"Bearer {legacy}"}
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"id": str(uuid4())})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    SupabaseInviter("https://p.supabase.co/", SecretStr(new_style), None, client).invite(
+        "o@c.example"
+    )
+    assert "authorization" not in seen[0].headers and seen[0].headers["apikey"] == new_style
