@@ -180,3 +180,48 @@ def test_redirects_are_never_followed_so_the_token_cannot_leave_the_named_host()
     assert (
         handler.redirect_request(request, None, 302, "Found", {}, "https://evil.example/") is None
     )
+
+
+OWNER = str(uuid4())
+
+
+def test_create_tenant_posts_only_the_owner_to_the_admin_route_and_prints_no_token(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    api = Api()
+
+    def call(
+        base: str, method: str, path: str, token: str, body: dict[str, Any] | None = None
+    ) -> tuple[int, Any]:
+        api.calls.append((base, method, path, token, body))
+        return 201, {"tenant_id": "11111111-1111-1111-1111-111111111111"}
+
+    code = smoke.main(["create-tenant", "--api", BASE, "--owner", OWNER], call=call, token=TOKEN)
+    out = capsys.readouterr().out
+    assert code == 0 and "11111111-1111-1111-1111-111111111111" in out and TOKEN not in out
+    assert api.calls == [(BASE, "POST", "/api/v1/admin/tenants", TOKEN, {"owner_user_id": OWNER})]
+
+
+def test_create_tenant_refuses_a_bad_owner_and_a_non_201(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert (
+        smoke.main(["create-tenant", "--api", BASE, "--owner", "srv-abc"], call=Api(), token=TOKEN)
+        == 2
+    )
+    assert "UUID" in capsys.readouterr().out
+    refuse = lambda *a, **k: (403, None)  # noqa: E731
+    assert (
+        smoke.main(["create-tenant", "--api", BASE, "--owner", OWNER], call=refuse, token=TOKEN)
+        == 2
+    )
+    out = capsys.readouterr().out
+    assert "got 403" in out and TOKEN not in out
+    assert (
+        smoke.main(
+            ["create-tenant", "--api", "http://staging-api.example.com", "--owner", OWNER],
+            call=Api(),
+            token=TOKEN,
+        )
+        == 2
+    )

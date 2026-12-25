@@ -4,6 +4,11 @@
     python tools/staging_smoke.py check --api https://<staging api host> --tenant <tenant uuid>
     python tools/staging_smoke.py task  --api https://<staging api host> --tenant <tenant uuid> --allow-model-call
 
+    python tools/staging_smoke.py create-tenant --api https://<staging api host> --owner <owner user uuid>
+
+``create-tenant`` makes the ONE demo workspace through the admin API (the token must belong to a platform
+admin); it creates a tenant row, an owner membership and an audit row on staging and prints the new tenant id.
+
 ``check`` is read-only and calls nothing but your own API: ``/health``, ``/ready`` (database and auth) and the
 authenticated ``/me``. ``task`` creates ONE agent and ONE task whose single step is a model call, waits for
 the separate worker to finish it and prints the structured result and the execution records. That step makes
@@ -116,6 +121,12 @@ def check(base: str, tenant: str, token: str, call: Transport) -> dict[str, Any]
     return {"ready": sorted(checks), "role": (me or {}).get("role")}
 
 
+def create_tenant(base: str, owner: str, token: str, call: Transport) -> dict[str, Any]:
+    status, made = call(base, "POST", "/api/v1/admin/tenants", token, {"owner_user_id": owner})
+    _expect(status, 201, "create tenant (is the token a platform admin's?)")
+    return {"tenant_id": (made or {}).get("tenant_id")}
+
+
 def run_task(
     base: str,
     tenant: str,
@@ -202,13 +213,22 @@ def main(
         cmd = sub.add_parser(name)
         cmd.add_argument("--api", required=True)
         cmd.add_argument("--tenant", required=True)
+    made = sub.add_parser("create-tenant")
+    made.add_argument("--api", required=True)
+    made.add_argument("--owner", required=True)
     sub.choices["task"].add_argument("--allow-model-call", action="store_true")
     sub.choices["task"].add_argument("--timeout", type=float, default=120.0)
     args = parser.parse_args(argv)
     try:
         base = check_url(args.api)
-        UUID(args.tenant)
         transport: Transport = call or http
+        if args.command == "create-tenant":
+            owner = str(UUID(args.owner))
+            print(
+                json.dumps({"ok": True, **create_tenant(base, owner, token or _token(), transport)})
+            )
+            return 0
+        UUID(args.tenant)
         if args.command == "task" and not args.allow_model_call:
             raise SmokeError(
                 "task refused: its step makes the configured model provider answer (an external, billable call); pass --allow-model-call to allow it"
@@ -222,7 +242,7 @@ def main(
         return 0 if result["status"] == "completed" else 1
     except (SmokeError, ValueError) as refused:
         print(
-            f"ERROR: {refused if isinstance(refused, SmokeError) else 'the tenant must be a UUID'}"
+            f"ERROR: {refused if isinstance(refused, SmokeError) else 'the tenant or owner must be a UUID'}"
         )
         return 2
 
