@@ -24,7 +24,7 @@ hosted step; secrets are typed into the host's dashboard, never into chat or the
 ## Variables (names only; values are the owner's)
 Shared by API and worker (`nexoro-staging` group): `SUPABASE_PROJECT_REF`, `SUPABASE_URL`,
 `DATABASE_ADMIN_URL`, `NEXORO_APP_DB_PASSWORD`, `NEXORO_PRINCIPAL_KEY_ID`, `NEXORO_PRINCIPAL_KEY`,
-`AUTH_JWT_ISSUER`, `AUTH_JWT_AUDIENCE`, `NEXORO_CREDENTIAL_KEY_ID`, `NEXORO_CREDENTIAL_KEY`.
+`AUTH_JWT_ALGORITHMS` (`ES256`: REQUIRED, the API refuses to start without it; found at the first hosted deploy, 2026-12-25), `AUTH_JWT_ISSUER` and `AUTH_JWT_AUDIENCE` (optional: the issuer is derived from `SUPABASE_URL` and the audience defaults to `authenticated`), `NEXORO_CREDENTIAL_KEY_ID`, `NEXORO_CREDENTIAL_KEY`.
 Frontend (`nexoro-staging-web`): `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (all public), `NODE_VERSION=24`.
 Fixed in the file: `ENVIRONMENT=staging`, `LOG_LEVEL`, `DATABASE_SSL_ROOT_CERT=/app/certs/supabase-staging-ca.crt`.
 API only: `CORS_ORIGINS`. Worker only: `NEXORO_DISPATCHER_KEY_ID`, `NEXORO_DISPATCHER_KEY`. The worker's clients come from the database (`NEXORO_DISPATCH_SOURCE=database`, needs migration `dp1_0001`), not from an environment list.
