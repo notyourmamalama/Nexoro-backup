@@ -8,6 +8,8 @@ export type Task = {
   id: string;
   title: string;
   description: string;
+  /** read only for the agent an unassigned draft task was made for */
+  input?: { intended_agent_id?: unknown };
   status: TaskStatus;
   agent_id: string | null;
   parent_task_id: string | null;
@@ -76,6 +78,9 @@ export const listTaskPage = (
   return apiFetch<Task[]>(`${base(t)}/tasks?${params}`);
 };
 export const getTask = (t: string, id: string) => apiFetch<Task>(`${base(t)}/tasks/${id}`);
+/** Gives a waiting task to an agent, which starts it. The server checks the agent may do it. */
+export const assignTask = (t: string, id: string, agentId: string) =>
+  apiFetch<Task>(`${base(t)}/tasks/${id}/assign`, { method: "POST", body: { agent_id: agentId } });
 export const getTaskResult = (t: string, id: string) =>
   apiFetch<TaskResult>(`${base(t)}/tasks/${id}/result`);
 export const listTaskEvents = (t: string, id: string) =>

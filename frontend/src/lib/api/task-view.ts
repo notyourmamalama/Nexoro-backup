@@ -1,7 +1,7 @@
 /** What a customer reads about a task: labels, which tasks to show, plain failure text and the audit rows.
  * Pure (no network, no DOM) so it is easy to test. */
 
-import type { TaskStatus } from "@/lib/api/nexoro";
+import type { Agent, TaskStatus } from "@/lib/api/nexoro";
 import type { Approval, Step, Task, TaskEvent } from "@/lib/api/tasks";
 import type { ReplyProposal } from "@/lib/api/reply-view";
 
@@ -18,6 +18,12 @@ export const STATUS_LABEL: Record<TaskStatus, string> = {
 
 export const isActive = (s: TaskStatus): boolean =>
   s !== "completed" && s !== "failed" && s !== "cancelled";
+
+/** The agent a waiting, unassigned task was made for: a person starts it by assigning it. Null when there is none. */
+export const intendedAgent = (t: Task, agents: Agent[]): Agent | null =>
+  t.status === "pending" && t.agent_id === null
+    ? (agents.find((a) => a.id === t.input?.intended_agent_id) ?? null)
+    : null;
 
 /** Internal plumbing a customer should not have to read: the send task behind an email proposal (its own review
  * page is where it is shown) the specialist tasks a Lead Agent delegated, and its consolidation (they appear inside their parent request). */

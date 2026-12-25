@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { Agent } from "./nexoro";
 import type { ReplyProposal } from "./reply-view";
 import {
   activityRows,
@@ -11,6 +12,7 @@ import {
   lastChange,
   filterStatuses,
   goalText,
+  intendedAgent,
   refreshHead,
   newestFirst,
   orderedSteps,
@@ -52,6 +54,26 @@ const proposal = (over: Partial<ReplyProposal> = {}): ReplyProposal =>
     message_id: "m-1",
     ...over,
   }) as ReplyProposal;
+
+describe("starting a waiting draft task", () => {
+  const agents = [{ id: "a1" }, { id: "a2" }] as Agent[];
+  const waiting = task({
+    status: "pending",
+    agent_id: null,
+    input: { intended_agent_id: "a2" },
+  });
+
+  it("names the agent the task was made for", () => {
+    expect(intendedAgent(waiting, agents)?.id).toBe("a2");
+  });
+
+  it("offers nothing once assigned or ended, or when that agent is unknown", () => {
+    expect(intendedAgent({ ...waiting, agent_id: "a2" }, agents)).toBeNull();
+    expect(intendedAgent({ ...waiting, status: "cancelled" }, agents)).toBeNull();
+    expect(intendedAgent({ ...waiting, input: { intended_agent_id: "gone" } }, agents)).toBeNull();
+    expect(intendedAgent({ ...waiting, input: {} }, agents)).toBeNull();
+  });
+});
 
 describe("task labels", () => {
   it("has a customer label for every backend status, including awaiting approval", () => {

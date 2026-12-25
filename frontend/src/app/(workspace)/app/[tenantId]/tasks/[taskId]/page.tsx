@@ -20,8 +20,10 @@ import {
   STATUS_LABEL,
   stepLabel,
   goalText,
+  intendedAgent,
 } from "@/lib/api/task-view";
 import {
+  assignTask,
   getTask,
   getTaskResult,
   listTaskEvents,
@@ -47,6 +49,8 @@ function TaskDetail() {
   const [files, setFiles] = useState<FileInfo[]>([]);
   const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
 
   useEffect(() => {
     let off = false;
@@ -88,6 +92,20 @@ function TaskDetail() {
 
   const name = (id: string | null) => agents.find((a) => a.id === id)?.name ?? "An agent";
   const emails = relatedProposals(taskId, all);
+  const starter = task ? intendedAgent(task, agents) : null;
+
+  async function start(agentId: string) {
+    setStarting(true);
+    setStartError(null);
+    try {
+      setTask(await assignTask(tenantId, taskId, agentId));
+    } catch (e) {
+      setStartError(explain(e, "Could not start this task.") ?? null);
+    } finally {
+      setStarting(false);
+    }
+  }
+
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-10">
       <Link href={`/app/${tenantId}/tasks`} className="text-sm underline">
@@ -125,6 +143,27 @@ function TaskDetail() {
             </dt>
             <dd>{when(lastChange(task))}</dd>
           </dl>
+
+          {starter ? (
+            <div className="flex flex-col gap-2 text-sm">
+              <p className="text-neutral-600 dark:text-neutral-400">
+                {starter.name} will prepare a draft for you to review. Nothing is sent.
+              </p>
+              <button
+                type="button"
+                disabled={starting}
+                onClick={() => void start(starter.id)}
+                className="self-start rounded-md border border-neutral-400 px-3 py-1 disabled:opacity-50"
+              >
+                Have {starter.name} prepare this draft
+              </button>
+              {startError ? (
+                <p role="alert" className="text-red-700 dark:text-red-400">
+                  {startError}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
 
           {task.status === "failed" || task.status === "cancelled" ? (
             <p
