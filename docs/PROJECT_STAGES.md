@@ -57,7 +57,7 @@ foundations. Nexoro pays AI providers; customers supply no model keys.
 | 8 | Commercial Readiness & Product Integration | 2 | 9 | Hosted deployment (S8-T04) and customer onboarding (S8-T07, built-in email sender only) verified on staging; the other seven tasks are not complete |
 <!-- STAGE-TABLE-END -->
 
-**Verified task count: 90 out of 108** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09 on 2026-12-26: 15 + 10 + 18 + 19 + 11 + 13 + 1 + 3) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
+**Verified task count: 91 out of 108** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09 and S8-T05 on 2026-12-26: 15 + 10 + 18 + 19 + 11 + 13 + 1 + 4) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
 
 ---
 
@@ -1238,14 +1238,14 @@ claimed as rerun.
 - **Notes:** do this only when it blocks a product milestone.
 
 ### S8-T05 — Production monitoring and alerting
-- **Status:** NOT STARTED
+- **Status:** VERIFIED (owner, 2026-12-26; scope below)
 - **Dependencies:** S8-T04
 - **Completion criteria:**
-  - [ ] Failures, queue depth and worker health raise alerts.
+  - [x] Failures, queue depth and worker health raise alerts.
 - **Evidence required:** a triggered alert.
-- **Current evidence:** none.
+- **Current evidence:** `docs/evidence/S8-T05.md`: each of the three alerts forced on hosted staging (2026-12-26) through Healthchecks.io.
 - **Verification:** force a failure.
-- **Notes:** none.
+- **Notes:** staging only. The API and website are not watched yet (they sleep on the free plan); add them for production. Commercial use of the free Healthchecks.io plan is to be confirmed before the first paying client.
 
 ### S8-T06 — Security hardening
 - **Status:** IN PROGRESS
@@ -1315,6 +1315,12 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2026-12-26 — S8-T05 verified: failure, worker and queue alerts forced on hosted staging
+- **Affected tasks:** S8-T05 moves NOT STARTED to VERIFIED on the owner's decision; count 90 to 91 of 108 (Stage 8: 4 of 9).
+- **Change (commit `8f718c0`):** the worker signals Healthchecks.io after each pass; three optional `NEXORO_ALERT_*_URL` settings; no migration.
+- **Evidence:** `docs/evidence/S8-T05.md`. Failure and worker emails received; the queue failure signal recorded, its email not yet confirmed.
+- **Not done:** API and website uptime; the full backend suite was not run.
 
 ### 2026-12-26 — S8-T09 verified: a chat goal delegated, answered and emailed after approval on hosted staging
 - **Affected tasks:** S8-T09 moves IN PROGRESS to VERIFIED on the owner's decision; count 89 to 90 of 108 (Stage 8: 3 of 9).

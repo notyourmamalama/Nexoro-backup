@@ -1,6 +1,6 @@
 # S8-T05: monitoring and alerts (OPTIONS, 2026-12-26)
 
-Status: **owner chose option 1 on 2026-12-26; built (`backend/app/monitoring/alerts.py`), not yet run on staging.**
+Status: **owner chose option 1 on 2026-12-26; built (`backend/app/monitoring/alerts.py`), proven on staging the same day (`docs/evidence/S8-T05.md`).**
 
 Criterion: "Failures, queue depth and worker health raise alerts." Proof: force a failure and see the alert arrive.
 
