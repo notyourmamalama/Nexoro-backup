@@ -1,7 +1,7 @@
 /** Turning a chat answer into an email the owner writes to: one task holding one fixed send step. Nothing here sends;
  * the server pauses that step until an owner approves its exact content. Pure, so it is easy to test. */
 
-import type { AgentIdentity } from "@/lib/api/agents";
+import type { ToolAccess } from "@/lib/api/agents";
 import type { Agent } from "@/lib/api/nexoro";
 
 // shortcut: Agent Identity mailboxes only; add AgentMail and Gmail here when a client uses one for new emails.
@@ -9,7 +9,13 @@ export const SEND_TOOL = "agentidentity.send_message";
 const EMAIL = /^[^\s@<>,;"\\]{1,64}@[^\s@<>,;"\\]{1,190}$/; // the send tool's own rule
 const MAX_BYTES = 19_000; // the server stores a step of at most 20,000 bytes of escaped JSON
 
-export type ChannelRow = { id: string; connection_id: string };
+export type ChannelRow = {
+  id: string;
+  connection_id: string;
+  address: string;
+  status: "active" | "deactivated";
+};
+export type Assignment = { agent_id: string; can_send: boolean };
 export type Mailbox = {
   agentId: string;
   agentName: string;
@@ -19,31 +25,32 @@ export type Mailbox = {
 };
 export type EmailDraft = { to: string; subject: string; text: string };
 
-/** The mailboxes an agent may send from today: sending switched on, a send skill, and that mailbox's own account. */
-export function sendingMailboxes(
-  agent: Agent,
-  identity: Pick<AgentIdentity, "channels" | "tools">,
-  channels: ChannelRow[],
-): Mailbox[] {
-  if (!agent.enabled || agent.lifecycle === "retired") return [];
-  return identity.channels.flatMap((c) => {
-    const connectionId = channels.find((x) => x.id === c.channel_id)?.connection_id;
-    if (c.status !== "active" || !c.can_send || !connectionId) return [];
-    const tool = identity.tools.find(
-      (t) => t.tool_id === SEND_TOOL && t.available && t.connection_ids.includes(connectionId),
-    );
-    return tool
-      ? [
-          {
-            agentId: agent.id,
-            agentName: agent.name,
-            address: c.address,
-            connectionId,
-            skillId: tool.skill_id,
-          },
-        ]
-      : [];
-  });
+/** The agents with sending switched on for this mailbox. */
+export const senders = (channel: ChannelRow, assigned: Assignment[], agents: Agent[]): Agent[] =>
+  channel.status !== "active"
+    ? []
+    : agents.filter(
+        (a) =>
+          a.enabled &&
+          a.lifecycle !== "retired" &&
+          assigned.some((x) => x.agent_id === a.id && x.can_send),
+      );
+
+/** That agent's mailbox, if it also holds a skill to send from this mailbox's own account. */
+export function mailbox(agent: Agent, channel: ChannelRow, tools: ToolAccess[]): Mailbox | null {
+  const connectionId = channel.connection_id;
+  const tool = tools.find(
+    (t) => t.tool_id === SEND_TOOL && t.available && t.connection_ids.includes(connectionId),
+  );
+  return tool
+    ? {
+        agentId: agent.id,
+        agentName: agent.name,
+        address: channel.address,
+        connectionId,
+        skillId: tool.skill_id,
+      }
+    : null;
 }
 
 export function emailError(d: EmailDraft): string | null {

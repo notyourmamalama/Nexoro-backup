@@ -14,7 +14,7 @@ import type {
   ToolAccess,
 } from "@/lib/api/agents";
 import { skillBody } from "@/lib/api/agents";
-import type { ChannelRow } from "@/lib/api/email";
+import type { Assignment, ChannelRow } from "@/lib/api/email";
 
 const tenant = (id: string) => `/api/v1/client/tenants/${encodeURIComponent(id)}`;
 export const listAgentSkills = (t: string, agent: string) =>
@@ -50,6 +50,8 @@ export const connectIdentity = (t: string, label: string, apiKey: string) =>
     body: { connector_id: "agentidentity", label, api_key: apiKey },
   });
 export const listChannels = (t: string) => apiFetch<ChannelRow[]>(`${tenant(t)}/channels`);
+export const listChannelAgents = (t: string, channel: string) =>
+  apiFetch<Assignment[]>(`${tenant(t)}/channels/${channel}/assignments`);
 export const provisionMailbox = (
   t: string,
   body: { connection_id: string; agent_id: string; username: string; display_name: string },

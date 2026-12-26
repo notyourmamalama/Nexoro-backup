@@ -4,9 +4,9 @@ import { useState, type FormEvent } from "react";
 
 import { TurnProgress } from "@/components/turn-progress";
 import { useGuard } from "@/components/use-guard";
-import { getIdentity, listChannels } from "@/lib/api/agents-api";
+import { listAgentTools, listChannelAgents, listChannels } from "@/lib/api/agents-api";
 import { ApiError } from "@/lib/api/client";
-import { emailError, emailTask, sendingMailboxes, type Mailbox } from "@/lib/api/email";
+import { emailError, emailTask, mailbox, senders, type Mailbox } from "@/lib/api/email";
 import { listAgents } from "@/lib/api/nexoro";
 import { createTask } from "@/lib/api/tasks";
 
@@ -42,10 +42,16 @@ export function EmailAnswer({
     setError(null);
     try {
       const [agents, channels] = await Promise.all([listAgents(tenantId), listChannels(tenantId)]);
+      // Not each agent's full profile: on a distant database that takes over ten seconds.
       const found = await Promise.all(
-        agents.map(async (a) => sendingMailboxes(a, await getIdentity(tenantId, a.id), channels)),
+        channels.map(async (c) => {
+          const able = senders(c, await listChannelAgents(tenantId, c.id), agents);
+          return Promise.all(
+            able.map(async (a) => mailbox(a, c, await listAgentTools(tenantId, a.id))),
+          );
+        }),
       );
-      setBoxes(found.flat());
+      setBoxes(found.flat().filter((b) => b !== null));
     } catch (e) {
       setError(explain(e, "Could not load the mailboxes."));
     }

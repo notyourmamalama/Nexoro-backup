@@ -1,16 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { emailError, emailTask, readableEmail, SEND_TOOL, sendingMailboxes } from "./email";
+import { emailError, emailTask, readableEmail, SEND_TOOL, mailbox, senders } from "./email";
 
 const agent = { id: "g1", name: "Research", enabled: true, lifecycle: "active" } as never;
 const channel = {
-  channel_id: "ch1",
-  kind: "email",
+  id: "ch1",
+  connection_id: "c1",
   address: "bot@x.example",
-  shared: false,
   status: "active" as const,
-  can_send: true,
 };
+const assigned = [{ agent_id: "g1", can_send: true }];
 const tool = {
   tool_id: SEND_TOOL,
   skill_id: "s1",
@@ -19,7 +18,6 @@ const tool = {
   reason: "ok" as const,
   connection_ids: ["c1"],
 };
-const rows = [{ id: "ch1", connection_id: "c1" }];
 const box = {
   agentId: "g1",
   agentName: "Research",
@@ -31,17 +29,20 @@ const draft = { to: " jane@example.com ", subject: " Hello ", text: "Hi Jane" };
 
 describe("emailing an answer", () => {
   it("offers a mailbox only when the agent may really send from it", () => {
-    expect(sendingMailboxes(agent, { channels: [channel], tools: [tool] }, rows)).toEqual([box]);
-    for (const [who, c, t] of [
-      [agent, { ...channel, can_send: false }, tool],
-      [agent, { ...channel, status: "deactivated" as const }, tool],
-      [agent, channel, { ...tool, available: false }],
-      [agent, channel, { ...tool, connection_ids: ["other"] as string[] }],
-      [agent, channel, { ...tool, tool_id: "agentidentity.create_draft" }],
-      [{ ...(agent as object), enabled: false } as never, channel, tool],
-      [{ ...(agent as object), lifecycle: "retired" } as never, channel, tool],
-    ] as const)
-      expect(sendingMailboxes(who, { channels: [c], tools: [t] }, rows)).toEqual([]);
+    expect(senders(channel, assigned, [agent])).toEqual([agent]);
+    expect(senders({ ...channel, status: "deactivated" }, assigned, [agent])).toEqual([]);
+    expect(senders(channel, [{ agent_id: "g1", can_send: false }], [agent])).toEqual([]);
+    expect(senders(channel, [{ agent_id: "g2", can_send: true }], [agent])).toEqual([]);
+    for (const over of [{ enabled: false }, { lifecycle: "retired" }])
+      expect(senders(channel, assigned, [{ ...(agent as object), ...over } as never])).toEqual([]);
+
+    expect(mailbox(agent, channel, [tool])).toEqual(box);
+    for (const over of [
+      { available: false },
+      { connection_ids: ["other"] },
+      { tool_id: "agentidentity.create_draft" },
+    ])
+      expect(mailbox(agent, channel, [{ ...tool, ...over }])).toBeNull();
   });
 
   it("checks the address, subject and message", () => {

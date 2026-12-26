@@ -284,11 +284,7 @@ export type ExecutionSummary = {
   task_id: string | null;
   created_at: string;
 };
-export type AgentIdentity = {
-  channels: ChannelAccess[];
-  tools: ToolAccess[];
-  recent_executions: ExecutionSummary[];
-};
+export type AgentIdentity = { channels: ChannelAccess[]; recent_executions: ExecutionSummary[] };
 export type InboundEvent = {
   id: string;
   sender: string;
