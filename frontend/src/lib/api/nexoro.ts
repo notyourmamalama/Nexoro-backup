@@ -1,7 +1,7 @@
 /** Typed calls for the customer journey: who am I, my team, a conversation, a task's progress and result. */
 
-import { apiBlob, apiFetch } from "@/lib/api/client";
-import type { FileInfo } from "@/lib/api/files";
+import { apiBlob, apiFetch, ApiError } from "./client";
+import type { FileInfo } from "./files";
 
 export type Membership = { tenant_id: string; role: "owner" | "member" | "viewer" };
 export type Me = { user_id: string; memberships: Membership[] };
@@ -122,8 +122,12 @@ export const uploadFile = (t: string, c: string, file: File) =>
       body: file,
     },
   );
+/** 503 means the server has no file storage, so there are no files to list; any other failure is reported. */
 export const listFiles = (t: string, c: string) =>
-  apiFetch<FileInfo[]>(`${tenant(t)}/conversations/${c}/files`);
+  apiFetch<FileInfo[]>(`${tenant(t)}/conversations/${c}/files`).catch((error: unknown) => {
+    if (error instanceof ApiError && error.status === 503) return [];
+    throw error;
+  });
 export const getFile = (t: string, id: string) => apiFetch<FileInfo>(`${tenant(t)}/files/${id}`);
 export const removeFile = (t: string, id: string) =>
   apiFetch<FileInfo>(`${tenant(t)}/files/${id}`, { method: "DELETE" });

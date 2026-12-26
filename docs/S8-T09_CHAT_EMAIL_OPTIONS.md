@@ -1,6 +1,6 @@
 # S8-T09 workflow 1: from a chat goal to an approved email (OPTIONS, 2026-12-25)
 
-Status: **owner chose option 1; built 2026-12-25, not yet run on staging.** Frontend only (`email.ts`, `email-answer.tsx`, a readable
+Status: **owner chose option 1; built 2026-12-25, run on staging 2026-12-26 (`docs/evidence/S8-T09.md`).** Frontend only (`email.ts`, `email-answer.tsx`, a readable
 email in Approvals); no backend change and no migration. Agent Identity mailboxes only. The options below are as written before the build.
 Later, as its own task: owner-set rules for which emails may go without approval (changes PIB-5; needs a design first).
 
@@ -53,6 +53,6 @@ Tests: only owners see it; a double press makes one task; nothing sends without 
 is what gets approved and sent; another client's agent or mailbox is refused.
 
 ## Proving it on staging
-Delegation itself has not been run on staging yet. The proof needs one approved model run (several calls: the Lead, the specialist and the
+Done 2026-12-26. The proof needed one approved model run (several calls: the Lead, the specialist and the
 final answer), sending turned on for the test and off again, and one approved email to the owner's own address. The token limit
 (50,000 lifetime) may need raising first; that is estimated after the build.
