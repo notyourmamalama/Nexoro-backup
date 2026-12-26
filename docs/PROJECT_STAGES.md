@@ -57,7 +57,7 @@ foundations. Nexoro pays AI providers; customers supply no model keys.
 | 8 | Commercial Readiness & Product Integration | 2 | 9 | Hosted deployment (S8-T04) and customer onboarding (S8-T07, built-in email sender only) verified on staging; the other seven tasks are not complete |
 <!-- STAGE-TABLE-END -->
 
-**Verified task count: 89 out of 108** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25: 15 + 10 + 18 + 19 + 11 + 13 + 1 + 2) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
+**Verified task count: 90 out of 108** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09 on 2026-12-26: 15 + 10 + 18 + 19 + 11 + 13 + 1 + 3) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
 
 ---
 
@@ -1278,15 +1278,15 @@ claimed as rerun.
 - **Notes:** none.
 
 ### S8-T09 — Complete customer workflows end to end
-- **Status:** IN PROGRESS
+- **Status:** VERIFIED (owner, 2026-12-26; scope below)
 - **Dependencies:** S4-T13, S6-T03, S6-T07, S6-T13, S3-T17
 - **Completion criteria:**
-  - [ ] A customer's goal in chat is delegated, performed (including an email or browser step), approved and shown in history.
+  - [x] A customer's goal in chat is delegated, performed (including an email or browser step), approved and shown in history.
   - [x] An inbound email becomes an approved sent reply.
 - **Evidence required:** real-model run in a hosted environment.
-- **Current evidence:** `docs/evidence/S8-T09.md`: workflow 2 done on hosted staging with a real model (2026-12-25; one run, one email to the owner's own address).
+- **Current evidence:** `docs/evidence/S8-T09.md`: both workflows done on hosted staging with a real model (2026-12-25 and 2026-12-26; one successful run and one email each, to the owner's own address).
 - **Verification:** both workflows run with a test customer.
-- **Notes:** workflow 1 is open: chat tasks get no tools by design, so its email step needs an owner decision.
+- **Notes:** chat tasks get no tools by design. The owner chose that a person starts the email from the chat answer ("Email this") and approves it; the AI does not send from chat by itself. Rejection, expiry and an uncertain send were not exercised on the hosted stack.
 
 ---
 
@@ -1315,6 +1315,12 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2026-12-26 — S8-T09 verified: a chat goal delegated, answered and emailed after approval on hosted staging
+- **Affected tasks:** S8-T09 moves IN PROGRESS to VERIFIED on the owner's decision; count 89 to 90 of 108 (Stage 8: 3 of 9).
+- **Evidence:** `docs/evidence/S8-T09.md`. One successful run per workflow; three earlier chat runs failed on token settings, since corrected.
+- **Change:** "Email this" (`d16ec67`), worker logs its token limits (`f3cd1c4`), lighter mailbox list (`35afda5`), task page opens without file storage (`06305ad`).
+- **Not done:** rejection, expiry and an uncertain send on the hosted stack; clean-up of the model key on the worker.
 
 ### 2026-12-25 — S8-T09 started: inbound email to approved, sent reply done on hosted staging
 - **Affected tasks:** S8-T09 moves NOT STARTED to IN PROGRESS, workflow 2 ticked; counts unchanged (89 of 108).
