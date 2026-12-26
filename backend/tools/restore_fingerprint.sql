@@ -1,13 +1,15 @@
 -- S8-T08 restore drill: a read-only fingerprint of every nexoro* schema.
 -- One SELECT (the Supabase SQL editor shows only the last result). Run it on staging, run it on the restored copy, and
 -- compare the rows. It changes nothing and prints no secret: only names, counts and md5 digests.
+-- Table and schema grants are the effective ones: a restore may leave an owner's own entry out, which means the same.
 -- Digests are over names, types, owners, grants, policy and function text, and every row's text form.
 with sch as (
   select oid, nspname from pg_namespace where nspname like 'nexoro%'
 ),
 tbl as (
   select c.oid, n.nspname, c.relname, c.relkind, c.relrowsecurity, c.relforcerowsecurity,
-         pg_get_userbyid(c.relowner) as owner, coalesce(c.relacl::text, '') as acl
+         pg_get_userbyid(c.relowner) as owner, (select coalesce(string_agg(i::text, ',' order by i::text), '')
+          from unnest(coalesce(c.relacl, acldefault('r', c.relowner))) i) as acl
   from pg_class c join sch n on n.oid = c.relnamespace
   where c.relkind in ('r', 'p')
 ),
@@ -79,7 +81,8 @@ out as (
   from pg_proc p join sch n on n.oid = p.pronamespace where p.prokind in ('f', 'p')
   union all
   select 'h_schemas', 'digest',
-         md5(string_agg(nspname || ':' || pg_get_userbyid(nspowner) || ':' || coalesce(nspacl::text, ''),
+         md5(string_agg(nspname || ':' || pg_get_userbyid(nspowner) || ':' || (select coalesce(string_agg(i::text, ',' order by i::text), '')
+          from unnest(coalesce(nspacl, acldefault('n', nspowner))) i),
              '|' order by nspname))
   from pg_namespace where nspname like 'nexoro%'
   union all
