@@ -420,6 +420,21 @@ def test_the_composition_root_wires_every_part_and_connects_to_nothing() -> None
     assert readiness(no_key.checks)["model_keys"] is False  # a missing provider key is not ready
 
 
+def test_the_worker_logs_the_token_limits_it_started_with_and_no_secret(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from app.core.security.redaction import redact_text
+    from app.execution.runtime import build_runtime
+
+    env = wiring_env(NEXORO_TOKEN_BUDGET="40000", NEXORO_PLATFORM_TOKEN_LIMIT="50000")
+    with caplog.at_level("INFO", logger="nexoro.worker"):
+        build_runtime(env, unreachable_engine())
+    [line] = [r.getMessage() for r in caplog.records if "token limits" in r.getMessage()]
+    # the real log filter must leave the numbers readable
+    assert redact_text(line) == "token limits: per request=40000, escalation=1234, platform=50000"
+    assert SECRET not in caplog.text
+
+
 def test_a_worker_without_models_is_valid_and_has_no_gateway_or_model_check() -> None:
     from app.execution.runtime import build_runtime
 

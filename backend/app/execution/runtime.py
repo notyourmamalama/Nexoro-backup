@@ -17,6 +17,7 @@ Honest limits (recorded, not hidden):
 - Only staging and production environments are accepted by ``runtime_from_environ``; development
   and test keep their own guarded composition (``app.db.composition``)."""
 
+import logging
 import os
 import re
 import socket
@@ -108,6 +109,8 @@ from app.usage.service import UsageService
 
 # "database": serve the clients listed by nexoro_admin.dispatch_targets() (dp1_0001); unset: the explicit
 # NEXORO_DISPATCH_TARGETS list. Setting both is refused.
+logger = logging.getLogger("nexoro.worker")
+
 SOURCE_VARIABLE = "NEXORO_DISPATCH_SOURCE"
 WORKER_NAME_VARIABLE = "NEXORO_WORKER_NAME"
 POLL_VARIABLE = "NEXORO_WORKER_POLL_SECONDS"
@@ -281,6 +284,13 @@ def build_runtime(
     models = load_model_settings(environ)
     if models is None and environ.get(ESCALATION_VARIABLE, "").strip():
         raise ModelConfigError(f"{ESCALATION_VARIABLE} needs model routes to escalate between")
+    if models is not None:  # numbers only: shows which limits this process really started with
+        logger.info(
+            "token limits: per request=%s, escalation=%s, platform=%s",
+            models.token_budget,
+            models.escalation.token_budget if models.escalation else None,
+            models.platform_token_limit,
+        )
     directories = build_directories(engine, key)  # refuses the transaction pooler
     signer = TenantContextSigner(key)
     if source:
