@@ -53,8 +53,8 @@ suspended. Nothing deletes a client today, so the rows stay on staging.
 | Work | almost none | build, encrypt, store, watch and test it |
 | Restore | to a new project from the dashboard (paid plans only) | the Step 1 script |
 
-Recommended: Supabase Pro shortly before the first real client, which matches target B. Until then the "automated" half stays open and S8-T08 stays
-IN PROGRESS. File storage and custom role passwords are not in Supabase's daily backups.
+Recommended: Supabase Pro shortly before the first real client, which matches target B. Since 2026-12-26 this step is its own task,
+S8-T10; S8-T08 is VERIFIED without it. File storage and custom role passwords are not in Supabase's daily backups.
 
 ## Step 4. Key safekeeping (design first)
 `NEXORO_CREDENTIAL_KEY` lives in the service settings, never in the database. Without it, restored client connections cannot be read.

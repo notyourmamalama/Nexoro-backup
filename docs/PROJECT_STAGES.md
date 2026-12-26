@@ -57,7 +57,7 @@ foundations. Nexoro pays AI providers; customers supply no model keys.
 | 8 | Commercial Readiness & Product Integration | 2 | 9 | Hosted deployment (S8-T04) and customer onboarding (S8-T07, built-in email sender only) verified on staging; the other seven tasks are not complete |
 <!-- STAGE-TABLE-END -->
 
-**Verified task count: 91 out of 108** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09 and S8-T05 on 2026-12-26: 15 + 10 + 18 + 19 + 11 + 13 + 1 + 4) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
+**Verified task count: 92 out of 109** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09, S8-T05 and S8-T08 on 2026-12-26: 15 + 10 + 18 + 19 + 11 + 13 + 1 + 5; S8-T10 was added on 2026-12-26) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
 
 ---
 
@@ -1267,15 +1267,16 @@ claimed as rerun.
 - **Verification:** onboard a test client.
 - **Notes:** verified at staging scope on the owner's decision (2026-12-25). Open, not part of this verification: custom SMTP (the built-in sender delivers only to Supabase team addresses, about 2 an hour), a resend path for invites (gap D), a per-address invite rate limit, the `email_exists` answer on the real endpoint, answer time of about 1 to 2 minutes (not measured), and the model key, removed from the staging worker on 2026-12-25 (add it back for any model test).
 
-### S8-T08 — Product reliability: backup, recovery and load
-- **Status:** NOT STARTED
+### S8-T08 — Product reliability: recovery and load
+- **Status:** VERIFIED (owner, 2026-12-26; scope below)
 - **Dependencies:** S8-T04
 - **Completion criteria:**
-  - [ ] Automated backups restore successfully; the worker pool handles concurrent tenants.
+  - [x] A backup restores successfully into a new project; the worker handles concurrent tenants.
+  - Moved to S8-T10 on 2026-12-26: *automated* backups.
 - **Evidence required:** restore and load runs.
-- **Current evidence:** one manual backup and restore (2026-11-29, local) only.
+- **Current evidence:** `docs/evidence/S8-T08.md`, staging only, synthetic data: a manual backup restored into a new Supabase project with sign-in working (2026-12-26); 5 clients and 20 tasks on one hosted worker passed (run A); the safe copy of the credential key opens the stored credential. Two workers at once passed on a local PostgreSQL only.
 - **Verification:** restore drill.
-- **Notes:** none.
+- **Notes:** verified at staging scope on the owner's decision: MANUAL backup, ONE hosted worker, synthetic data. Not part of this verification: automated backups (S8-T10); two workers on hosted staging (skipped by the owner; do it before a second worker serves real clients); the re-lock tool for changing the credential key (before the first real client). Plan: `docs/S8-T08_PLAN.md`.
 
 ### S8-T09 — Complete customer workflows end to end
 - **Status:** VERIFIED (owner, 2026-12-26; scope below)
@@ -1287,6 +1288,16 @@ claimed as rerun.
 - **Current evidence:** `docs/evidence/S8-T09.md`: both workflows done on hosted staging with a real model (2026-12-25 and 2026-12-26; one successful run and one email each, to the owner's own address).
 - **Verification:** both workflows run with a test customer.
 - **Notes:** chat tasks get no tools by design. The owner chose that a person starts the email from the chat answer ("Email this") and approves it; the AI does not send from chat by itself. Rejection, expiry and an uncertain send were not exercised on the hosted stack.
+
+### S8-T10 — Automated backups
+- **Status:** NOT STARTED
+- **Dependencies:** S8-T08
+- **Completion criteria:**
+  - [ ] Backups run automatically and one of them restores successfully.
+- **Evidence required:** a restore from an automated backup.
+- **Current evidence:** none. The restore tool works on a manual backup (S8-T08).
+- **Verification:** restore drill.
+- **Notes:** split from S8-T08 on 2026-12-26: the owner does not want to pay for it before it is needed. **Required before the first real client.** Options (a paid Supabase plan, or an own scheduled dump): `docs/S8-T08_PLAN.md`, Step 3.
 
 ---
 
@@ -1315,6 +1326,12 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2026-12-26 — S8-T08 verified at staging scope; automated backups split off as S8-T10
+- **Affected tasks:** S8-T08 moves NOT STARTED to VERIFIED on the owner's decision, with "automated" backups moved to the new S8-T10 (NOT STARTED); count 91 of 108 to 92 of 109 (Stage 8: 5 of 10).
+- **Change (commits `9abf228`, `b1341fe`, `7f4b719`):** command-line tools for the restore, the load run and the key check, with tests; no migration, no product code change.
+- **Evidence:** `docs/evidence/S8-T08.md`, Parts 3 to 5.
+- **Not done:** automated backups (S8-T10), two workers on hosted staging, the re-lock tool.
 
 ### 2026-12-26 — S8-T05 verified: failure, worker and queue alerts forced on hosted staging
 - **Affected tasks:** S8-T05 moves NOT STARTED to VERIFIED on the owner's decision; count 90 to 91 of 108 (Stage 8: 4 of 9).
