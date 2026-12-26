@@ -67,6 +67,13 @@ services:
       # Clients come from the database (dp1_0001): no list to edit and no restart for a new client.
       - key: NEXORO_DISPATCH_SOURCE
         value: database
+      # Alert ping addresses (S8-T05): secrets, each optional; unset = that alert is off.
+      - key: NEXORO_ALERT_WORKER_URL
+        sync: false
+      - key: NEXORO_ALERT_FAILURES_URL
+        sync: false
+      - key: NEXORO_ALERT_QUEUE_URL
+        sync: false
   - type: web
     name: nexoro-staging-web
     runtime: node

@@ -18,6 +18,7 @@ from app.comms.worker import InboundWorker
 from app.core.security.redaction import install_redaction
 from app.execution.dispatcher import Dispatcher
 from app.execution.runtime import Runtime, runtime_from_environ
+from app.monitoring.alerts import Alerts
 
 logger = logging.getLogger("nexoro.worker")
 
@@ -29,10 +30,12 @@ class Worker:
         poll_seconds: float,
         stop: threading.Event | None = None,
         inbound: InboundWorker | None = None,
+        alerts: Alerts | None = None,
     ) -> None:
         self._dispatcher = dispatcher
         self._inbound = inbound
         self._poll = poll_seconds
+        self._alerts = alerts or Alerts({})
         self.stop_event = stop or threading.Event()
 
     def stop(self) -> None:
@@ -44,6 +47,7 @@ class Worker:
             results = self._dispatcher.run_pass(self.stop_event.is_set)
         except Exception:  # the dispatcher isolates tenants; this is the last line, no detail kept
             logger.warning("worker pass failed (details withheld)")
+            self._alerts.pass_failed()
             return False
         for result in results:
             logger.info(
@@ -51,7 +55,9 @@ class Worker:
                 result.tenant_id, result.outcome, result.reason, len(result.reports),
             )  # fmt: skip
         busy = any(r.outcome == "ran" for r in results)
-        return self._inbound_pass() or busy
+        busy = self._inbound_pass() or busy
+        self._alerts.passed(results)
+        return busy
 
     def _inbound_pass(self) -> bool:
         """The inbound sweep: routes stored events (its own tenant isolation and backoff). True
@@ -62,6 +68,7 @@ class Worker:
             sweeps = self._inbound.run_pass(self.stop_event.is_set)
         except Exception:  # the worker isolates tenants; this is the last line, no detail kept
             logger.warning("inbound pass failed (details withheld)")
+            self._alerts.failed("inbound_pass_failed")
             return False
         for sweep in sweeps:
             logger.info(
@@ -119,7 +126,9 @@ def main(argv: Sequence[str] | None = None, runtime: Runtime | None = None) -> i
             results = readiness(built.checks)
             print(" ".join(f"{k}={'ok' if v else 'FAIL'}" for k, v in results.items()))  # noqa: T201
             return 0 if all(results.values()) else 1
-        worker = Worker(built.dispatcher, built.poll_seconds, inbound=built.inbound)
+        worker = Worker(
+            built.dispatcher, built.poll_seconds, inbound=built.inbound, alerts=built.alerts
+        )
         if args.once:
             worker.run_once()
             return 0

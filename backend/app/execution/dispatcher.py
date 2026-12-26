@@ -102,6 +102,7 @@ class Dispatcher:
         backoff_seconds: float = DEFAULT_BACKOFF_SECONDS,
         clock: Callable[[], float] = time.monotonic,
         files: Callable[[TenantPrincipal], int] | None = None,
+        look: Callable[[TenantPrincipal], None] | None = None,
     ) -> None:
         if not worker or max_runs_per_tenant < 1:
             raise ValueError("a worker name and at least one run per tenant are required")
@@ -115,6 +116,7 @@ class Dispatcher:
         self._clock = clock
         self._resting: dict[UUID, float] = {}  # tenant -> not before
         self._files = files  # extracts the text of uploaded files for one tenant; returns how many
+        self._look = look  # reads one tenant's waiting tasks for the queue alert, before any run
 
     # ------------------------------------------------------------------ one pass
 
@@ -154,6 +156,8 @@ class Dispatcher:
             principal = self._identity(target)
             if isinstance(principal, str):
                 return self._rest(tenant, "skipped", principal)
+            if self._look is not None:
+                self._look(principal)
             self._sweep(principal)
             processed = self._files(principal) if self._files is not None else 0
             reports: list[RunReport] = []

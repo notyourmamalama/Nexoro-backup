@@ -49,6 +49,7 @@ from app.connectors.service import ConnectionService
 from app.continuity.postgres import PostgresHandoverRepository
 from app.continuity.service import AgentStateService, HandoverService
 from app.core.env_files import BACKEND_DIR
+from app.core.security.contracts import TenantPrincipal
 from app.core.security.service_identity import ServiceIdentities, parse_targets
 from app.db.bootstrap_config import app_role_settings_from_mapping
 from app.db.engine import create_app_engine
@@ -89,6 +90,7 @@ from app.llm.config import (
 from app.memory.postgres import PostgresRepository as PostgresMemoryRepository
 from app.memory.service import MemoryService
 from app.memory.turns import TurnService
+from app.monitoring.alerts import Alerts, alerts_from_environ
 from app.sandbox.backend import InProcessBackend, SandboxBackend
 from app.sandbox.context import ActiveSandboxes
 from app.sandbox.e2b_backend import (
@@ -102,6 +104,7 @@ from app.sandbox.e2b_backend import (
 from app.sandbox.postgres import PostgresSandboxRepository
 from app.sandbox.service import SandboxManager
 from app.skills.postgres import PostgresSkillRepository
+from app.tasks.models import Task
 from app.tasks.postgres import PostgresTaskRepository
 from app.tasks.service import TaskService
 from app.usage.postgres import PostgresUsageRepository
@@ -146,6 +149,7 @@ class Runtime:
     poll_seconds: float
     engine: Engine
     inbound: InboundWorker | None = None  # present only when webhook identities are configured
+    alerts: Alerts | None = None
 
     def close(self) -> None:
         self.engine.dispose()
@@ -356,7 +360,14 @@ def build_runtime(
         else None
     )
     turns = TurnService(memory, files=file_service)
-    task_service = TaskService(tasks, agents, skills, memory, on_failed=turns.record_failure)
+    alerts = alerts_from_environ(environ)
+
+    def on_failed(principal: TenantPrincipal, task: Task, code: str) -> None:
+        """Failures found outside a run: a lapsed claim, a missing agent. A run reports its own."""
+        alerts.failed(code)
+        turns.record_failure(principal, task, code)
+
+    task_service = TaskService(tasks, agents, skills, memory, on_failed=on_failed)
     lease_seconds = int(
         _number(
             environ, LEASE_VARIABLE, DEFAULT_LEASE_SECONDS, MIN_LEASE_SECONDS, MAX_LEASE_SECONDS
@@ -394,6 +405,7 @@ def build_runtime(
         max_runs_per_tenant=int(_number(environ, MAX_RUNS_VARIABLE, 3, 1, 50)),
         backoff_seconds=_number(environ, BACKOFF_VARIABLE, 300.0, 1, 3600),
         files=file_service.process_pending if file_service is not None else None,
+        look=lambda principal: alerts.look(tasks, principal),
     )
 
     checks: dict[str, Callable[[], None]] = {
@@ -408,7 +420,13 @@ def build_runtime(
         tasks, skills, registry, connectors, connection_service, channel_service, executor,
     )  # fmt: skip
     return Runtime(
-        dispatcher, checks, name, _number(environ, POLL_VARIABLE, 2.0, 0.1, 300), engine, inbound
+        dispatcher,
+        checks,
+        name,
+        _number(environ, POLL_VARIABLE, 2.0, 0.1, 300),
+        engine,
+        inbound,
+        alerts,
     )
 
 
