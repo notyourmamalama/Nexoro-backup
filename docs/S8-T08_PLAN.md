@@ -1,6 +1,6 @@
 # S8-T08: finishing backup, recovery and load (PLAN, 2026-12-26)
 
-Status: **Step 1 done 2026-12-26 (evidence, Part 3); Steps 2 to 4 not started; nothing bought.** Results so far: `docs/evidence/S8-T08.md`. Targets: `docs/M2_BACKUP_TARGETS_OPTIONS.md`.
+Status: **Step 1 done 2026-12-26 (evidence, Part 3); Step 2: run A passed, run B skipped; Steps 3 and 4 not started; nothing bought.** Results so far: `docs/evidence/S8-T08.md`. Targets: `docs/M2_BACKUP_TARGETS_OPTIONS.md`.
 
 Criterion: "Automated backups restore successfully; the worker pool handles concurrent tenants."
 
@@ -8,7 +8,7 @@ Criterion: "Automated backups restore successfully; the worker pool handles conc
 |---|---|---|
 | Restore | manual copy into a new Supabase project, with sign-in accounts | rehearsing the after-restore steps |
 | Automated | nothing | a backup that runs by itself, and a restore of one |
-| Load | 6 clients, 30 tasks, 3 workers, offline | the same on hosted staging |
+| Load | 6 clients, 30 tasks, 3 workers, offline; 5 clients, 20 tasks, 1 worker on hosted staging | two workers on hosted staging |
 | Keys (not in the criterion, needed for RG1/RG2) | nothing | where encryption keys are kept, and a recovery drill |
 
 ## Step 1. Restore into a new Supabase project (free)
@@ -23,10 +23,27 @@ The free plan allows two active projects per owner; paused ones do not count. Th
 
 Open questions this answers: does Supabase accept the `pg_attver` lines, and do sign-in accounts survive a manual restore? (Its guide does not say.)
 
-## Step 2. Load run on hosted staging (free, no AI, no email)
-Several synthetic clients, each with small fixed tasks, run at the same time by the staging worker. Pass: every task completes once, none mixes clients,
-no alert except the queue alert if tasks wait over 10 minutes. The task and client numbers are proposed after reading the staging limits
-(one small worker, 10 database connections). Creates synthetic clients on staging; needs its own approval.
+## Step 2. Load run on hosted staging (no AI, no email) - run A PASSED 2026-12-26, run B skipped by the owner (evidence, Part 4)
+**Facts read (code and staging, read-only):** one worker instance; it takes one task at a time, at most 3 per client before the next client. A process may
+open 4 database connections (`DATABASE_POOL_SIZE` 2 + `DATABASE_MAX_OVERFLOW` 2); `nexoro_app` is limited to 10, so API + 2 workers could want 12 at worst.
+Queue alert after 10 minutes. Staging has 2 clients, 24 finished tasks and an empty queue.
+
+**Work:** 5 new test clients, 4 tasks each = 20 tasks. Each task has 4 `proposal` steps, and the last 3 make the worker store a short synthetic note marked with its own client
+and task. That step type calls no model, tool or outside service, and uses the same claim, lease, isolation and usage path as other tasks.
+
+| Run | Workers | Shows |
+|---|---|---|
+| A | 1, as deployed | clients take turns; baseline time |
+| B | 2 instances for the test only | two workers never take the same task; whether 10 connections are enough |
+
+**Pass, for each run:** 20 of 20 completed; 1 attempt each; no claim left; 60 notes, each once and only in its own client; no client left resting; no failure alert.
+In B, both workers did some of the work. Record the total time, longest wait and most connections in use.
+
+**Expected time:** 3 to 7 minutes for A (a guess at 8 to 20 s a task; no task of this kind has run on staging). **Stop** if nothing finishes for 3 minutes
+or any task fails.
+
+**Creates:** 5 clients (owner: the platform admin account), 5 Lead Agents, 5 worker service users, 40 tasks, 120 notes, audit rows. **Afterwards** the 5 clients are
+suspended. Nothing deletes a client today, so the rows stay on staging.
 
 ## Step 3. Automated backups (owner's choice)
 | | Supabase Pro | Own scheduled dump |

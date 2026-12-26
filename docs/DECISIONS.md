@@ -430,7 +430,7 @@ Until V1–V9 are verified, S3 and S4 are approved designs, not proven controls.
 - `nexoro-dev` and `nexoro-test` are development resources. Mumbai keeps them close to the development
   laptop, which makes local development and the network-bound test suite faster. Their region does
   **not** fix the production database region.
-- **Open decision, before any production deployment:** the production database region. Options:
+- **DECIDED 2026-12-26 (option 1, see "Production region" at the end):** the production database region. The options were:
   1. Colocate it with the backend (for example Supabase Singapore + Render Singapore). This is the
      lowest-latency option.
   2. Keep it in Mumbai if there is a data-residency requirement, and either accept cross-region latency
@@ -1782,3 +1782,11 @@ Atul (human project owner).
 - **Owner decision (Atul):** the API (`nexoro-staging-api`) and the frontend (`nexoro-staging-web`) use Render's `free` plan; the worker stays `starter` (about $7 a month). This replaces point (2) of the 2026-12-07 approval for those two services only; the other four points stand. Chosen over three `starter` (about $21 a month) to save cost while staging is used by the owner alone.
 - **Consequences:** a free web service sleeps after about 15 minutes idle, so the first request after idle is slow and a smoke run or latency measurement must wake it first; measured latency is not representative of an always-on service. Switch the API to `starter` before any demonstration or customer use. Render's free-tier hours, limits and whether a free service may use a Docker image are from memory and unverified: check the Render dashboard before applying.
 - **Not authorised by this:** applying the blueprint, entering any secret, or a billable model call. Reviewed by Claude Sonnet 5.5 (AI-assisted).
+
+### 2026-12-26 — Production region: database and servers together in Singapore
+- **Owner decision (Atul):** production's Supabase project and its Render services are created in the SAME region, **Singapore** (Supabase `ap-southeast-1`). Staging stays as it is (servers in Singapore, database in Sydney).
+- **Why:** on staging one small task without AI takes 36 to 39 s. Replayed locally it makes about 520 database round trips, one after another: 37.3 s with a simulated 92 ms per trip, 2.0 s with 2 ms (`docs/evidence/S8-T08.md`, Part 4). Render lists no Sydney or Mumbai region.
+- **Cannot be corrected later:** neither Supabase nor Render can change the region of an existing project or service (their region pages, read 2026-12-26). Check both regions BEFORE creating production.
+- **Consequences:** staging timings are not representative of production. The same-region time is a local simulation, not a hosted measurement: measure it on production before the first client.
+- **Check first:** whether any client requires its data to stay in another country. That would reopen this decision.
+- **Not authorised by this:** creating any production project or service.

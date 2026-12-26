@@ -153,6 +153,9 @@ class Worker:
             if k in ("SYSTEMROOT", "PATH", "TEMP", "TMP", "HOME", "USERPROFILE")
         }
         env.update(_worker_env(cluster, [service], [service], {}))
+        if os.environ.get("NEXORO_DISPATCH_SOURCE"):  # the clients come from the database instead
+            del env["NEXORO_DISPATCH_TARGETS"]
+            env["NEXORO_DISPATCH_SOURCE"] = "database"
         env.update(
             PYTHONPATH=str(BACKEND), NEXORO_DISABLE_DOTENV="1", IT_WORKER_NAME=name,
             IT_MODEL_SECONDS=str(seconds), IT_PG_PORT=str(cluster.port), IT_PG_PASSWORD=APP_PASSWORD,
