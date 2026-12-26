@@ -57,7 +57,7 @@ class Rig:
         return response
 
     def path_token(self, path: str, **overrides: object) -> str:
-        return self.token(ADMIN_ID if path == ADMIN_ME else USER_ID, **overrides)
+        return self.token(ADMIN_ID if path == ADMIN_ME else USER_ID, **{"aal": "aal2", **overrides})
 
 
 def good_keys() -> bytes:

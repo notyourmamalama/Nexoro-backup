@@ -26,6 +26,10 @@ _SCHEME = "bearer"
 _TOKEN_PATTERN = re.compile(r"[A-Za-z0-9\-._~+/]+=*")
 
 
+class SecondStepRequiredError(Exception):
+    """A platform admin account signed in without the second step (M4): always a 403."""
+
+
 def bearer_token_from_header(authorization: str | None) -> str:
     """Return the token of an ``Authorization: Bearer <token>`` header value.
 

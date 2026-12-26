@@ -97,6 +97,7 @@ class FakeTokenVerifier:
             audience="nexoro",
             issued_at=NOW,
             expires_at=NOW + timedelta(hours=1),
+            assurance_level="aal2",  # a complete sign-in; test_admin_second_step has the others
         )
 
 

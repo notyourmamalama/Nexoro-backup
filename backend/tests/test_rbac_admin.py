@@ -13,6 +13,7 @@ from tests.rbac_support import (
 
 TENANTS = "/api/v1/admin/tenants"
 EXECUTION = "/api/v1/admin/execution"
+PLANS = "/api/v1/admin/plans"
 NON_ADMINS = ["owner_a", "member_a", "viewer_a", "outsider"]
 
 
@@ -28,7 +29,7 @@ def admin_paths(world: World) -> list[str]:
         if route.is_http
         and route.path.startswith("/api/v1/admin")
         and not route.path.startswith(
-            (TENANTS, EXECUTION)
+            (TENANTS, EXECUTION, PLANS)
         )  # POST only: tests/test_admin_tenants_api.py
     ]
     assert paths, "no admin routes were found, so this test would prove nothing"

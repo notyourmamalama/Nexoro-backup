@@ -97,7 +97,7 @@ pre-Phase-1 review; AS1–AS9 and V1–V9 are defined in `DECISIONS.md`.
 | AUTH-C6 | Non-members get **404**, not 403, so tenant existence is not revealed | Designed (approved) |
 | AUTH-C7 | Invite-only accounts; public sign-up disabled in Supabase Auth | Designed (approved, D6/E1) |
 | AUTH-C8 | Tokens never in URLs or logs; WebSocket authenticates with a token sent in its first message | Designed (approved) |
-| AUTH-C9 | Strong second factor (MFA) for platform admins | **Not designed — mandatory** (§6, M4) |
+| AUTH-C9 | Strong second factor (MFA) for platform admins | **Designed (owner-approved 2026-12-26)**, `docs/S8-T06_ADMIN_MFA_DESIGN.md`; API rule and screens built and tested locally, not deployed; staging check open. Still mandatory (§6, M4) |
 | AUTH-C10 | Production disables interactive API docs; CORS allows only configured origins | **Tested** (Phase 0 unit tests; also checked against a local live server). Not yet verified in a deployed environment |
 
 **Tests**
@@ -241,7 +241,7 @@ parameterized queries, no dynamic SQL from input, and least-privilege grants.
 | ADM-C4 | Admins cannot read decrypted integration credentials; decryption happens only in the tool executor | Designed (proposed) |
 | ADM-C5 | Client roles `owner` / `member` / `viewer` with least privilege | Designed (approved) |
 | ADM-C6 | Master Studio may move to a separate private domain before production (D2 note) | Open decision |
-| ADM-C7 | MFA for platform admins (AUTH-C9) | **Not designed — mandatory** (§6, M4) |
+| ADM-C7 | MFA for platform admins (AUTH-C9) | See AUTH-C9. Still mandatory (§6, M4) |
 
 **Tests**
 | ID | Test | Phase |

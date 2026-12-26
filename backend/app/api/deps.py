@@ -1,6 +1,7 @@
 """Authentication and authorization dependencies (plain synchronous ``def``).
 
-Order of checks, always the same: authenticate (401), then for client routes resolve the
+Order of checks, always the same: authenticate (401), then for a platform admin account the second
+sign-in step (403 ``mfa_required``), then for client routes resolve the
 membership (404), then check the permission (403). Nothing about authorization comes from a token
 claim, a header other than ``Authorization``, a query value or a request body. The directories are
 asked on EVERY request and nothing is cached, so removal or suspension applies on the next request.
@@ -18,7 +19,11 @@ from fastapi import Depends, Request, Response
 from fastapi import Path as PathParam
 
 from app.core.config import get_settings
-from app.core.security.authentication import authenticate, bearer_token_from_header
+from app.core.security.authentication import (
+    SecondStepRequiredError,
+    authenticate,
+    bearer_token_from_header,
+)
 from app.core.security.contracts import (
     AdminPrincipal,
     AuditEvent,
@@ -140,11 +145,26 @@ def current_user(
     return authenticate(token, verifier, users)
 
 
+def require_second_step(
+    user: Annotated[AuthenticatedUser, Depends(current_user)],
+    token: Annotated[str, Depends(bearer_token)],
+    verifier: Annotated[TokenVerifier, Depends(get_token_verifier)],
+) -> AuthenticatedUser:
+    """A platform admin account must have passed the second sign-in step, on every guarded route.
+
+    Who is an admin comes from the user record; the verified token only says how they signed in.
+    ``/api/v1/me`` does not use this, so the sign-in page can learn that it must ask for the code.
+    """
+    if user.is_platform_admin and verifier.verify(token).assurance_level != "aal2":
+        raise SecondStepRequiredError
+    return user
+
+
 # ---------------------------------------------------------------- authorization
 
 
 def require_platform_admin(
-    user: Annotated[AuthenticatedUser, Depends(current_user)],
+    user: Annotated[AuthenticatedUser, Depends(require_second_step)],
 ) -> AdminPrincipal:
     """Guard of every ``/api/v1/admin/*`` route: 401 if unauthenticated, 403 if not an admin."""
     if not user.is_platform_admin:
@@ -172,7 +192,7 @@ class TenantGuard:
 
     The tenant comes from the path (a selector only) and is confirmed by the membership directory;
     the returned principal carries the verified tenant. A platform admin has no special standing
-    here: without a membership the answer is 404, like anyone else.
+    here: without a membership the answer is 404, like anyone else (after the second step).
     """
 
     def __init__(self, permission: Permission) -> None:
@@ -181,7 +201,7 @@ class TenantGuard:
     def __call__(
         self,
         tenant_id: Annotated[str, PathParam()],
-        user: Annotated[AuthenticatedUser, Depends(current_user)],
+        user: Annotated[AuthenticatedUser, Depends(require_second_step)],
         memberships: Annotated[MembershipDirectory, Depends(get_membership_directory)],
         role_permissions: Annotated[
             Mapping[TenantRole, frozenset[Permission]], Depends(get_role_permissions)

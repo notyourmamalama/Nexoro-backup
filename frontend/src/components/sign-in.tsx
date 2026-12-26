@@ -1,17 +1,22 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useSyncExternalStore, type FormEvent } from "react";
+import { startTransition, useState, useSyncExternalStore, type FormEvent } from "react";
 
 import {
+  codeAsked,
+  keepTokens,
   requestPasswordReset,
   SignInError,
   signInDev,
   signInWithPassword,
+  signOut,
   signOutNotice,
+  validAccessToken,
 } from "@/lib/auth/session";
 import { authMode } from "@/lib/config";
 
+import { SecondStep } from "./second-step";
 import {
   Brand,
   DESTINATIONS,
@@ -57,6 +62,12 @@ export function SignIn({ to }: { to: Destination }) {
     () => signOutNotice(window.location.search),
     () => null,
   );
+  const asked = useSyncExternalStore(
+    never,
+    () => codeAsked(window.location.search),
+    () => false,
+  );
+  const [codeStep, setCodeStep] = useState<boolean | null>(null);
   const [typed, setTyped] = useState<string | null>(null);
   const [remembered, setRemembered] = useState<boolean | null>(null);
   const [password, setPassword] = useState("");
@@ -90,8 +101,13 @@ export function SignIn({ to }: { to: Destination }) {
     void attempt(async () => {
       if (authMode === "dev") await signInDev();
       else {
-        await signInWithPassword(email.trim(), password);
+        const codeNext = await signInWithPassword(email.trim(), password);
         saveEmail(to, remember ? email.trim() : null);
+        if (codeNext) {
+          setPassword("");
+          setCodeStep(true);
+          return;
+        }
       }
       // Next keeps this page's state when it is left: without this the password would come back filled in.
       setPassword("");
@@ -117,6 +133,25 @@ export function SignIn({ to }: { to: Destination }) {
       onChange={(e) => setTyped(e.target.value)}
     />
   );
+
+  if (codeStep ?? asked)
+    return (
+      <SecondStep
+        to={to}
+        accessToken={validAccessToken}
+        onDone={(tokens) => {
+          keepTokens(tokens);
+          startTransition(() => {
+            router.replace(home);
+            setCodeStep(false); // for whoever comes back to this page
+          });
+        }}
+        onBack={() => {
+          void signOut(); // the password alone must not leave a session behind
+          setCodeStep(false);
+        }}
+      />
+    );
 
   if (forgot)
     return (

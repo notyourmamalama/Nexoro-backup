@@ -2,10 +2,17 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { acceptInvite, inviteTokens, SignInError } from "@/lib/auth/session";
+import {
+  acceptInvite,
+  CodeNeededError,
+  inviteTokens,
+  SignInError,
+  type Tokens,
+} from "@/lib/auth/session";
 
+import { SecondStep } from "./second-step";
 import {
   Brand,
   DESTINATIONS,
@@ -26,6 +33,7 @@ export function ResetPassword({ to }: { to: Destination }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [codeFor, setCodeFor] = useState<string | null>(null); // the link's token, while its code is missing
 
   useEffect(() => {
     tokens.current ??= inviteTokens(window.location.hash, "recovery");
@@ -33,10 +41,7 @@ export function ResetPassword({ to }: { to: Destination }) {
     setState(typeof tokens.current === "object" && tokens.current ? "ready" : "expired");
   }, []);
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    const link = tokens.current;
-    if (!link || link === "expired") return;
+  async function save(link: Tokens) {
     setBusy(true);
     setError(null);
     try {
@@ -46,12 +51,28 @@ export function ResetPassword({ to }: { to: Destination }) {
       setPassword("");
       router.replace(home);
     } catch (e) {
-      setError(
-        e instanceof SignInError ? e.message : "Could not set the password. Please try again.",
-      );
+      if (e instanceof CodeNeededError) setCodeFor(link.accessToken);
+      else
+        setError(
+          e instanceof SignInError ? e.message : "Could not set the password. Please try again.",
+        );
     }
     setBusy(false);
   }
+
+  if (codeFor)
+    return (
+      <SecondStep
+        to={to}
+        accessToken={() => Promise.resolve(codeFor)}
+        onDone={(verified) => {
+          tokens.current = verified;
+          setCodeFor(null);
+          return save(verified);
+        }}
+        onBack={() => router.replace(signIn)}
+      />
+    );
 
   return (
     <div className="lg-view">
@@ -62,7 +83,13 @@ export function ResetPassword({ to }: { to: Destination }) {
         {state === "ready" ? <p>Use at least {MIN_LENGTH} characters.</p> : null}
       </header>
       {state === "ready" ? (
-        <form onSubmit={(e) => void submit(e)}>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const link = tokens.current;
+            if (link && link !== "expired") void save(link);
+          }}
+        >
           <PasswordField
             label="New password"
             minLength={MIN_LENGTH}

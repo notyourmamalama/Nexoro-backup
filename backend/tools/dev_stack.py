@@ -302,6 +302,7 @@ def dev_issuer(users: list[UUID], key: Any) -> FastAPI:
             "sub": str(who),
             "iat": now - 5,
             "exp": now + 3600,
+            "aal": "aal2",  # local only: staff accounts need the second sign-in step
         }
         return {
             "access_token": sign(claims, key, "ES256", "dev1"),

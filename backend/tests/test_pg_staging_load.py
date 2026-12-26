@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+import httpx
 import psycopg
 import pytest
 
@@ -79,3 +80,26 @@ def test_a_failed_creation_stops_the_tool(tmp_path: Path) -> None:
     with pytest.raises(SmokeError, match="create a test client"):
         load.ensure_clients("", "t", "u", lambda *a: (403, None), tmp_path / "s.json")
     assert not (tmp_path / "s.json").exists()
+
+
+def test_the_admin_signs_in_with_password_and_code(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("builtins.input", lambda _: "admin@example.test")
+    monkeypatch.setattr(load, "getpass", lambda ask: "123456" if "code" in ask else "x")
+    factors: list[dict[str, str]] = []
+
+    def post(url: str, **sent: Any) -> httpx.Response:
+        if url.endswith("/challenge"):
+            return httpx.Response(200, json={"id": "c-1"})
+        if url.endswith("/factors/f-1/verify"):
+            right = sent["json"] == {"challenge_id": "c-1", "code": "123456"}
+            return httpx.Response(200 if right else 422, json={"access_token": "both-steps"})
+        user = {"id": "u-1", "factors": factors}
+        return httpx.Response(200, json={"access_token": "password-only", "user": user})
+
+    with pytest.raises(SmokeError, match="no sign-in code yet"):
+        load.sign_in(post)
+    factors.append({"id": "f-1", "status": "verified"})
+    assert load.sign_in(post) == ("both-steps", "u-1")
+    monkeypatch.setattr(load, "getpass", lambda _: "000000")
+    with pytest.raises(SmokeError, match="code refused"):
+        load.sign_in(post)

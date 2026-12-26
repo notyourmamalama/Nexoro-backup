@@ -106,6 +106,7 @@ class Api:
             "sub": str(who.user),
             "iat": now - 60,
             "exp": now + 3600,
+            "aal": "aal2",
         }
         return {"Authorization": "Bearer " + self._sign(claims, self._key, "ES256", "k1")}
 

@@ -12,7 +12,7 @@ The first step only gives the others something to cite, so the platform refuses 
 ``check --run A --workers 1`` only watches and judges again, for example after a lost connection.
 ``finish`` suspends the test clients; nothing can delete a client yet.
 
-You sign in as the platform admin at hidden prompts. No password, key or token is printed or kept.
+You sign in as the platform admin, with the 6-digit code, at hidden prompts. No password, key or token is printed or kept.
 """
 
 import argparse
@@ -68,7 +68,20 @@ def sign_in(post: Callable[..., httpx.Response] = httpx.post) -> tuple[str, str]
     if reply.status_code != 200:
         raise SmokeError(f"sign-in refused: HTTP {reply.status_code}")
     body = reply.json()
-    return body["access_token"], body["user"]["id"]
+    token, user = body["access_token"], body["user"]
+    ready = [f["id"] for f in user.get("factors") or [] if f["status"] == "verified"]
+    if not ready:
+        raise SmokeError("this admin has no sign-in code yet: set it up at /login/studio first")
+    base = f"https://{ref}.supabase.co/auth/v1/factors/{ready[0]}"
+    headers = {"apikey": key.strip(), "Authorization": f"Bearer {token}"}
+    asked = post(f"{base}/challenge", headers=headers, json={}, timeout=30)
+    if asked.status_code != 200:
+        raise SmokeError(f"code request refused: HTTP {asked.status_code}")
+    code = {"challenge_id": asked.json()["id"], "code": getpass("6-digit code (hidden): ").strip()}
+    done = post(f"{base}/verify", headers=headers, json=code, timeout=30)
+    if done.status_code != 200:
+        raise SmokeError(f"code refused: HTTP {done.status_code}")
+    return done.json()["access_token"], user["id"]
 
 
 def wake(base: str, call: Transport, sleep: Callable[[float], None] = time.sleep) -> None:

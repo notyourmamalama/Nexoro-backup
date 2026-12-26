@@ -8,11 +8,15 @@ Creating the stop file does what Ctrl+C does: ``dev_stack`` stops and removes on
 
 ``--fake-sign-in`` serves a loopback stand-in for Supabase on port 8001 (password, refresh, logout) with two TEST
 accounts below; build the frontend with NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:8001. ``POST /control`` makes new
-sessions short-lived and unrefreshable (``ttl``) or makes logout fail (``fail_logout``). Without it, real Supabase
+sessions short-lived and unrefreshable (``ttl``), makes logout fail (``fail_logout``) or makes staff need the
+authenticator code (``mfa``; otherwise their password alone counts as both steps). Without it, real Supabase
 sign-in is used: NEXORO_DEV_OWNER_IDS names account A's user id and NEXORO_DEV_B_ID account B's."""
 
 import _thread
 import argparse
+import base64
+import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -24,8 +28,9 @@ from pathlib import Path
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, Header, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from tools import dev_stack as stack
 
@@ -44,6 +49,15 @@ NEW_OWNER = uuid5(
 NEW_OWNER_EMAIL = "new-owner@example.test"
 
 
+def totp(secret: str, at: float) -> str:
+    """The 6 digits an authenticator app shows (RFC 6238, the defaults)."""
+    digest = hmac.new(
+        base64.b32decode(secret), int(at // 30).to_bytes(8, "big"), hashlib.sha1
+    ).digest()
+    start = digest[-1] & 15
+    return f"{(int.from_bytes(digest[start : start + 4], 'big') & 0x7FFFFFFF) % 10**6:06}"
+
+
 def fake_sign_in(users: list[UUID], key: Any) -> FastAPI:
     """Replaces ``dev_stack.dev_issuer``: the Supabase endpoints the browser uses, nothing else."""
     api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -55,31 +69,95 @@ def fake_sign_in(users: list[UUID], key: Any) -> FastAPI:
         STAFF_EMAIL: STAFF,
         NEW_OWNER_EMAIL: NEW_OWNER,
     }
-    state: dict[str, Any] = {"ttl": 3600, "fail_logout": False}
-    refreshable: dict[str, UUID] = {}
+    state: dict[str, Any] = {"ttl": 3600, "fail_logout": False, "mfa": False}
+    refreshable: dict[str, tuple[UUID, str]] = {}
+    factors: dict[UUID, dict[str, str]] = {}  # one authenticator for each account
 
-    def issue(who: UUID) -> dict[str, str]:
+    def issue(who: UUID, aal: str) -> dict[str, Any]:
         now = int(time.time())
         claims = {"iss": stack.ISSUER, "aud": "authenticated", "sub": str(who), "iat": now - 5}
         claims["exp"] = now + state["ttl"]
+        claims["aal"] = aal
         refresh = secrets.token_urlsafe(24)
-        refreshable[refresh] = who
+        refreshable[refresh] = (who, aal)
         return {
             "access_token": stack.sign(claims, key, "ES256", "dev1"),
             "refresh_token": refresh,
+            "user": person(who),
         }
 
+    def person(who: UUID) -> dict[str, Any]:
+        mine = factors.get(who)
+        public = ("id", "factor_type", "status")
+        return {"id": str(who), "factors": [{k: mine[k] for k in public}] if mine else []}
+
+    def session(authorization: str) -> tuple[UUID, str]:
+        part = authorization.split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+        return UUID(claims["sub"]), claims["aal"]
+
     @api.post("/auth/v1/token")
-    def token(grant_type: str, body: dict[str, str]) -> dict[str, str]:
+    def token(grant_type: str, body: dict[str, str]) -> dict[str, Any]:
+        aal = "aal1" if state["mfa"] else "aal2"
         if grant_type == "password" and body.get("password") == TEST_PASSWORD:
             who = accounts.get(body.get("email", ""))
         elif grant_type == "refresh_token" and state["ttl"] >= 3600:
-            who = refreshable.pop(body.get("refresh_token", ""), None)
+            who, aal = refreshable.pop(body.get("refresh_token", ""), (None, aal))
         else:
             who = None
         if who is None:
             raise HTTPException(status_code=400, detail="refused")
-        return issue(who)
+        return issue(who, aal)
+
+    @api.get("/auth/v1/user")
+    def user(authorization: str = Header()) -> dict[str, Any]:
+        return person(session(authorization)[0])
+
+    @api.put("/auth/v1/user")
+    def new_password(authorization: str = Header()) -> Any:  # accepted, never kept
+        who, aal = session(authorization)
+        if aal != "aal2" and factors.get(who, {}).get("status") == "verified":
+            return JSONResponse({"error_code": "insufficient_aal"}, status_code=401)
+        return person(who)
+
+    @api.post("/auth/v1/factors")
+    def enroll(authorization: str = Header()) -> dict[str, Any]:
+        who, _ = session(authorization)
+        if who in factors:
+            raise HTTPException(status_code=403, detail="refused")
+        secret = base64.b32encode(secrets.token_bytes(20)).decode()
+        factors[who] = {
+            "id": secrets.token_hex(8),
+            "factor_type": "totp",
+            "status": "unverified",
+            "secret": secret,
+        }
+        picture = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4'><path d='M0 0h2v2H0zM2 2h2v2H2z'/></svg>"
+        return {"id": factors[who]["id"], "totp": {"qr_code": picture, "secret": secret, "uri": ""}}
+
+    @api.delete("/auth/v1/factors/{factor}")
+    def unenroll(factor: str, authorization: str = Header()) -> dict[str, str]:
+        who, _ = session(authorization)
+        if factors.get(who, {}).get("status") != "unverified":
+            raise HTTPException(status_code=422, detail="refused")
+        del factors[who]
+        return {"id": factor}
+
+    @api.post("/auth/v1/factors/{factor}/challenge")
+    def challenge(factor: str) -> dict[str, str]:
+        return {"id": f"challenge-{factor}"}
+
+    @api.post("/auth/v1/factors/{factor}/verify")
+    def verify(factor: str, body: dict[str, str], authorization: str = Header()) -> dict[str, Any]:
+        who, _ = session(authorization)
+        mine = factors.get(who)
+        now = time.time()
+        if not mine or body.get("code") not in {
+            totp(mine["secret"], now + shift) for shift in (-30, 0, 30)
+        }:
+            raise HTTPException(status_code=422, detail="refused")
+        mine["status"] = "verified"
+        return issue(who, "aal2")
 
     @api.post("/auth/v1/logout")
     def logout() -> Response:

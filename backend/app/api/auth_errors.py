@@ -12,6 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.core.security.authentication import SecondStepRequiredError
 from app.core.security.contracts import ERROR_RESPONSES, AuthenticationError, ErrorResponse
 from app.core.security.infrastructure import (
     DATABASE_OUTAGE_ERRORS,
@@ -65,6 +66,14 @@ def _handle_unavailable(request: Request, exc: Exception) -> JSONResponse:
     )
 
 
+# Not part of the frozen table either: the page shows the code step when it sees this text.
+SECOND_STEP_DETAIL = "mfa_required"
+
+
+def _handle_second_step(request: Request, exc: Exception) -> JSONResponse:
+    return JSONResponse(status_code=403, content={"detail": SECOND_STEP_DETAIL}, headers=NO_STORE)
+
+
 async def _handle_invalid_request(request: Request, exc: Exception) -> JSONResponse:
     """A rejected request is answered with fixed text. FastAPI's default repeats what was submitted
     (in ``input``, ``msg``, ``ctx`` and ``loc``), which may hold a secret or a message."""
@@ -85,10 +94,11 @@ async def _handle_invalid_request(request: Request, exc: Exception) -> JSONRespo
 
 
 def register_auth_error_handlers(app: FastAPI) -> None:
-    """Register one handler per exception in the frozen table, plus the generic 503."""
+    """Register one handler per exception in the frozen table, the second step and the 503."""
     app.add_exception_handler(RequestValidationError, _handle_invalid_request)
     for exception_type in ERROR_RESPONSES:
         app.add_exception_handler(exception_type, _handle)
+    app.add_exception_handler(SecondStepRequiredError, _handle_second_step)
     outage_types: tuple[type[Exception], ...] = (
         InfrastructureUnavailableError,
         *DATABASE_OUTAGE_ERRORS,

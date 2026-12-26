@@ -1794,3 +1794,8 @@ Atul (human project owner).
 ### 2026-12-26 — Keeping the credential encryption key safe (SEC-C9, BAK-C5)
 - **Owner decisions (Atul), from `docs/S8-T08_KEY_SAFEKEEPING_DESIGN.md`:** (D1) the copy of `NEXORO_CREDENTIAL_KEY` is kept in the owner's password manager, plus one sealed paper copy for production, stored elsewhere; never in Supabase or beside a backup. (D2) Build the key check tool now and run the drill on staging. (D3) Build a tool that re-locks stored credentials with a new key before the first real client.
 - **Open:** (D4) the second person who can reach the production key. The staging drill (BAK-T3) passed on 2026-12-26; production needs its own key, copy and drill. RG2 stays closed.
+
+### 2026-12-26 — Second sign-in step for platform admins (M4, AUTH-C9, ADM-C7)
+- **Owner decisions (Atul), from `docs/S8-T06_ADMIN_MFA_DESIGN.md`:** (D1) authenticator app codes through Supabase; no text messages. (D2) A platform admin account needs the code for everything it does, client workspaces included; only `GET /api/v1/me` answers without it. (D3) Clients stay as they are; it may be offered to client owners later.
+- **Rule:** the API refuses with 403 `mfa_required` unless the verified token is `aal2`. Who is an admin still comes only from the database (AUTH-C3). There is no off switch.
+- **Order:** the API rule goes live only together with the code screen.

@@ -273,6 +273,33 @@
   animation: lg-spin 0.8s linear infinite;
 }
 
+.lg-setup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.lg-setup ol {
+  align-self: stretch;
+  padding-left: 20px;
+  list-style: decimal;
+}
+.lg-setup img {
+  padding: 8px;
+  border-radius: 12px;
+  background: #fff;
+}
+.lg-setup summary {
+  color: #1a559c;
+  font-weight: 500;
+  cursor: pointer;
+}
+.lg-setup code {
+  overflow-wrap: anywhere;
+}
+
 .lg-note {
   padding: 10px 14px;
   border-radius: 12px;

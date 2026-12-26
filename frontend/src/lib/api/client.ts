@@ -1,6 +1,6 @@
 /** Authenticated calls to the Nexoro API. A 401 means the session is over. */
 
-import { clearSession, goToSignIn, validAccessToken } from "../auth/session"; // relative: the unit tests resolve no aliases
+import { clearSession, goToSecondStep, goToSignIn, validAccessToken } from "../auth/session"; // relative: the unit tests resolve no aliases
 import { apiBaseUrl } from "../config";
 
 export class ApiError extends Error {
@@ -14,6 +14,8 @@ export class ApiError extends Error {
 }
 
 export class SignedOutError extends Error {}
+/** Signed in, but the API wants the second step first. The page is already on its way there. */
+export class SecondStepError extends SignedOutError {}
 
 /** The session is over: forget it and load the sign-in page afresh. Done here so no caller can miss it by showing
  * the error as its own message; a full load also drops the pages Next keeps in memory. */
@@ -68,6 +70,10 @@ async function send(path: string, init: Init, accept: string): Promise<Response>
       if (typeof detail === "string") code = detail;
     } catch {
       // no JSON body: the status text is enough
+    }
+    if (response.status === 403 && code === "mfa_required") {
+      goToSecondStep();
+      throw new SecondStepError();
     }
     throw new ApiError(
       response.status,

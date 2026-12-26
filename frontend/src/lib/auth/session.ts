@@ -14,6 +14,8 @@ const KEY = "nexoro.session";
 const REFRESH_MARGIN_SECONDS = 60;
 
 export class SignInError extends Error {}
+/** The account has an authenticator: its code comes before this change. */
+export class CodeNeededError extends SignInError {}
 
 export function jwtExpiry(token: string): number {
   try {
@@ -73,6 +75,16 @@ export function goToSignIn(): void {
   if (!leaving) page?.replace(signInPath(page.pathname));
 }
 
+/** The API wants the second sign-in step: keeps the session and opens the code step, which completes it. */
+export function goToSecondStep(): void {
+  const page = globalThis.window?.location;
+  if (!leaving) page?.replace(`${signInPath(page.pathname)}?step=code`);
+}
+
+export function codeAsked(search: string): boolean {
+  return new URLSearchParams(search).get("step") === "code" && readSession() !== null;
+}
+
 /**
  * The person's own sign-out: forgets the session here and ends it at Supabase (this session only), so its refresh
  * token stops working. An access token already issued stays valid until it expires. False means this browser is
@@ -115,6 +127,10 @@ export function signOutNotice(search: string): string | null {
     : null;
 }
 
+export type Tokens = { accessToken: string; refreshToken: string | null };
+
+export const keepTokens = (tokens: Tokens) => fromTokens(tokens.accessToken, tokens.refreshToken);
+
 function fromTokens(accessToken: string, refreshToken: string | null): Session {
   return store({ accessToken, refreshToken, expiresAt: jwtExpiry(accessToken) });
 }
@@ -123,7 +139,7 @@ function fromTokens(accessToken: string, refreshToken: string | null): Session {
 async function supabaseToken(
   grant: "password" | "refresh_token",
   body: object,
-): Promise<[string, string | null]> {
+): Promise<[string, string | null, Factor[]]> {
   if (!supabaseUrl || !supabaseAnonKey) {
     throw new SignInError("Sign-in is not configured (NEXT_PUBLIC_SUPABASE_URL / _ANON_KEY).");
   }
@@ -133,9 +149,83 @@ async function supabaseToken(
     body: JSON.stringify(body),
   });
   if (!response.ok) throw new SignInError("Email or password is not correct.");
-  const data = (await response.json()) as { access_token?: string; refresh_token?: string };
+  const data = (await response.json()) as TokenAnswer & { user?: { factors?: Factor[] } };
   if (!data.access_token) throw new SignInError("Sign-in did not return a session.");
-  return [data.access_token, data.refresh_token ?? null];
+  return [data.access_token, data.refresh_token ?? null, data.user?.factors ?? []];
+}
+
+type TokenAnswer = { access_token?: string; refresh_token?: string };
+type Factor = { id: string; factor_type: string; status: string };
+const working = (factors: Factor[]) =>
+  factors.find((f) => f.factor_type === "totp" && f.status === "verified");
+
+/** One call to Supabase about the signed-in person's own authenticator. */
+async function authCall<T>(
+  token: string,
+  method: string,
+  path: string,
+  refused: string,
+  body?: object,
+): Promise<T> {
+  if (!supabaseUrl || !supabaseAnonKey) throw new SignInError("Sign-in is not configured.");
+  let response: Response;
+  try {
+    response = await fetch(`${supabaseUrl}/auth/v1${path}`, {
+      method,
+      headers: {
+        apikey: supabaseAnonKey,
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: body && JSON.stringify(body),
+    });
+  } catch {
+    throw new SignInError("Could not reach the sign-in service. Please try again.");
+  }
+  if (response.status === 429)
+    throw new SignInError("Too many tries. Please wait a few minutes and try again.");
+  if (response.status >= 500)
+    throw new SignInError("The sign-in service could not answer. Please try again.");
+  if (!response.ok) throw new SignInError(refused);
+  return (await response.json()) as T;
+}
+
+/** `setup` only while the account has no working authenticator: the QR code and the key to type instead. */
+export type SecondStep = { factorId: string; setup: { qr: string; key: string } | null };
+
+const EXPIRED = "Your sign-in has expired. Go back and sign in again.";
+
+export async function openSecondStep(token: string): Promise<SecondStep> {
+  const { factors = [] } = await authCall<{ factors?: Factor[] }>(token, "GET", "/user", EXPIRED);
+  const ready = working(factors);
+  if (ready) return { factorId: ready.id, setup: null };
+  // A setup that was never finished cannot be shown again, so it is replaced.
+  for (const { id } of factors.filter((f) => f.factor_type === "totp"))
+    await authCall(token, "DELETE", `/factors/${id}`, EXPIRED);
+  const made = await authCall<{ id: string; totp: { qr_code: string; secret: string } }>(
+    token,
+    "POST",
+    "/factors",
+    "The authenticator could not be set up. Please try again.",
+    { factor_type: "totp", issuer: "Nexoro" },
+  );
+  const qr = `data:image/svg+xml;utf8,${encodeURIComponent(made.totp.qr_code)}`;
+  return { factorId: made.id, setup: { qr, key: made.totp.secret } };
+}
+
+/** A right code gives new tokens that carry the second step; storing them is the caller's decision. */
+export async function sendCode(token: string, factorId: string, code: string): Promise<Tokens> {
+  const path = `/factors/${factorId}`;
+  const challenge = await authCall<{ id: string }>(token, "POST", `${path}/challenge`, EXPIRED, {});
+  const data = await authCall<TokenAnswer>(
+    token,
+    "POST",
+    `${path}/verify`,
+    "That code was not accepted. Wait for the next one and try again.",
+    { challenge_id: challenge.id, code },
+  );
+  if (!data.access_token) throw new SignInError("Sign-in did not return a session.");
+  return { accessToken: data.access_token, refreshToken: data.refresh_token ?? null };
 }
 
 /** The tokens Supabase puts in the address fragment of an invitation or reset link, or why there are none. */
@@ -193,13 +283,19 @@ export async function acceptInvite(
   } catch {
     throw new SignInError("Could not reach the sign-in service. Please try again.");
   }
-  if (!response.ok)
+  if (!response.ok) {
+    const { error_code } = (await response.json().catch(() => ({}))) as { error_code?: string };
+    if (error_code === "insufficient_aal") throw new CodeNeededError("Your code is needed first.");
     throw new SignInError("The password was not accepted, or the link has expired.");
+  }
   return fromTokens(accessToken, refreshToken);
 }
 
-export async function signInWithPassword(email: string, password: string): Promise<Session> {
-  return fromTokens(...(await supabaseToken("password", { email, password })));
+/** True when the account has an authenticator, so its code comes next. */
+export async function signInWithPassword(email: string, password: string): Promise<boolean> {
+  const [access, refresh, factors] = await supabaseToken("password", { email, password });
+  fromTokens(access, refresh);
+  return working(factors) !== undefined;
 }
 
 /** Development only: the loopback issuer hands out a token for the seeded demo user. */
@@ -231,8 +327,10 @@ export async function validAccessToken(
     // A late answer must not touch a session that was signed out or replaced while we waited.
     const current = () => readSession()?.refreshToken === session.refreshToken;
     try {
-      const tokens = await supabaseToken("refresh_token", { refresh_token: session.refreshToken });
-      if (current()) return fromTokens(...tokens).accessToken;
+      const [access, refresh] = await supabaseToken("refresh_token", {
+        refresh_token: session.refreshToken,
+      });
+      if (current()) return fromTokens(access, refresh).accessToken;
     } catch {
       if (current()) clearSession();
     }
