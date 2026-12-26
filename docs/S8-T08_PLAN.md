@@ -57,7 +57,9 @@ Recommended: Supabase Pro shortly before the first real client, which matches ta
 IN PROGRESS. File storage and custom role passwords are not in Supabase's daily backups.
 
 ## Step 4. Key safekeeping (design first)
-`NEXORO_CREDENTIAL_KEY` lives only in the service settings. Without it, restored client connections cannot be read. Needs a short design, then a drill.
+`NEXORO_CREDENTIAL_KEY` lives in the service settings, never in the database. Without it, restored client connections cannot be read.
+**Done for staging (2026-12-26):** design approved (`docs/S8-T08_KEY_SAFEKEEPING_DESIGN.md`), drill passed (evidence, Part 5). Still open: the re-lock
+tool before the first real client, and the production key's own copies and drill.
 
 ## Decisions
 - D1: do Step 1 now, in a new free project.
