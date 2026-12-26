@@ -1,116 +1,145 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 
 import {
   getTaskMonitor,
-  getTenantMonitor,
   monitorPath,
+  type MonitoredTask,
   type TaskMonitor,
-  type TenantMonitor,
 } from "../lib/api/studio";
+import { serverSaid } from "../lib/api/studio-view";
+import { DataTable, Dialog, Id, Note, Pill, Skeleton, when, type Tone } from "./studio-ui";
 import { useGuard } from "./use-guard";
 
-const FIELD = "rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700";
-const BUTTON =
-  "w-fit rounded-md border border-neutral-300 px-3 py-1 text-sm dark:border-neutral-700";
-const pairs = (counts: Record<string, number>) =>
-  Object.entries(counts)
-    .map(([k, n]) => `${k}: ${n}`)
-    .join(", ") || "none";
+const TONES: Record<string, Tone> = {
+  running: "live",
+  awaiting_approval: "warn",
+  retrying: "warn",
+  completed: "ok",
+  failed: "bad",
+};
+const words = (code: string) => code.replaceAll("_", " ").replaceAll(".", ": ");
 
-/** Staff look at a client's agents, queue, errors, recent tasks, usage and one task's trace. Metadata only: states,
- * codes, counts and times. The client's own words never reach staff, and each read is audited by the server. */
-export function StudioMonitoring() {
+export function Status({ value }: { value: string }) {
+  return <Pill tone={TONES[value] ?? "idle"}>{words(value)}</Pill>;
+}
+
+export type TaskRow = MonitoredTask & { tenant: string };
+
+/** Tasks as metadata only: states, codes, counts and times. The client's own words never reach staff. A trace is a
+ * separate read, which the server audits. */
+export function TaskTable({
+  tasks,
+  empty,
+  showWorkspace,
+}: {
+  tasks: TaskRow[];
+  empty: string;
+  showWorkspace?: boolean;
+}) {
   const { explain } = useGuard();
-  const [overview, setOverview] = useState<TenantMonitor | null>(null);
+  const [open, setOpen] = useState<TaskRow | null>(null);
   const [trace, setTrace] = useState<TaskMonitor | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
-  async function look(form: FormEvent<HTMLFormElement>) {
-    form.preventDefault();
-    const data = new FormData(form.currentTarget);
-    const text = (name: string) => String(data.get(name) ?? "");
-    const task = text("task");
-    const path = monitorPath(text("client"), text("window"), task);
-    if (path === "")
-      return setProblem("Give a client id, a window from 1 to 100, and a valid task id if any.");
-    try {
-      setProblem(null);
-      if (task.trim() === "") setOverview(await getTenantMonitor(path));
-      else setTrace(await getTaskMonitor(path));
-    } catch (error) {
-      setProblem(explain(error, "Could not read the client's activity.") ?? null);
-    }
+  function look(task: TaskRow) {
+    setOpen(task);
+    setTrace(null);
+    setProblem(null);
+    getTaskMonitor(monitorPath(task.tenant, "", task.id)).then(setTrace, (error: unknown) =>
+      setProblem(serverSaid(error) ?? explain(error, "Could not read the task.")),
+    );
   }
 
   return (
-    <section className="flex flex-col gap-3">
-      <form onSubmit={(e) => void look(e)} className="flex flex-col gap-3">
-        <h2 className="text-lg font-medium">Client agents and tasks</h2>
-        <label className="flex flex-col gap-1 text-sm">
-          Client id
-          <input name="client" required className={FIELD} />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          Newest tasks to show (1 to 100)
-          <input name="window" inputMode="numeric" defaultValue="50" className={FIELD} />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          Task id (empty for the overview)
-          <input name="task" className={FIELD} />
-        </label>
-        <button type="submit" className={BUTTON}>
-          Look
-        </button>
-        {problem && (
-          <p role="alert" className="text-red-700">
-            {problem}
+    <>
+      <DataTable
+        caption="Tasks"
+        rows={tasks}
+        rowKey={(t) => t.id}
+        empty={empty}
+        columns={[
+          { label: "Task", cell: (t) => <Id value={t.id} /> },
+          ...(showWorkspace
+            ? [{ label: "Workspace", cell: (t: TaskRow) => <Id value={t.tenant} /> }]
+            : []),
+          {
+            label: "Agent",
+            cell: (t) =>
+              t.agent_id ? <Id value={t.agent_id} /> : <span className="st-muted">none yet</span>,
+          },
+          { label: "Status", cell: (t) => <Status value={t.status} /> },
+          {
+            label: "Error",
+            cell: (t) =>
+              t.error_code ? words(t.error_code) : <span className="st-muted">none</span>,
+          },
+          {
+            label: "Attempt",
+            cell: (t) => (
+              <span className="st-num">
+                {t.attempts} of {t.max_attempts}
+              </span>
+            ),
+          },
+          { label: "Created", cell: (t) => <span className="st-num">{when(t.created_at)}</span> },
+          {
+            label: "Actions",
+            end: true,
+            cell: (t) => (
+              <button type="button" className="st-btn" data-small onClick={() => look(t)}>
+                View steps
+              </button>
+            ),
+          },
+        ]}
+      />
+      {open ? (
+        <Dialog title="Task steps" onClose={() => setOpen(null)}>
+          <p className="mb-3">
+            <Id value={open.id} />
           </p>
-        )}
-      </form>
-      {overview && (
-        <div aria-label="Client overview" className="flex flex-col gap-1 text-sm">
-          <p>Queue: {pairs(overview.queue)}</p>
-          <p>Errors: {pairs(overview.errors)}</p>
-          <p>
-            Usage:{" "}
-            {overview.usage.map((u) => `${u.category} ${u.quantity} ${u.unit}`).join(", ") ||
-              "none"}
-          </p>
-          <p>
-            Agents:{" "}
-            {overview.agents
-              .map((a) => `${a.id} (${a.lifecycle}${a.staff_stopped ? ", stopped by staff" : ""})`)
-              .join(", ") || "none"}
-          </p>
-          <ul>
-            {overview.recent.map((t) => (
-              <li key={t.id}>
-                {t.id} — {t.status}
-                {t.error_code ? ` (${t.error_code})` : ""}, attempt {t.attempts} of {t.max_attempts}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {trace && (
-        <div aria-label="Task trace" className="flex flex-col gap-1 text-sm">
-          <p>
-            Task {trace.task.id}: {trace.task.status}
-            {trace.task.error_code ? ` (${trace.task.error_code})` : ""}
-          </p>
-          <ul>
-            {trace.steps.map((s) => (
-              <li key={s.id}>
-                Step {s.step_order}: {s.status}
-                {s.error_code ? ` (${s.error_code})` : ""}
-              </li>
-            ))}
-          </ul>
-          <p>Events: {trace.events.map((e) => e.type).join(", ") || "none"}</p>
-        </div>
-      )}
-    </section>
+          {problem ? (
+            <Note tone="bad">{problem}</Note>
+          ) : !trace ? (
+            <Skeleton />
+          ) : (
+            <div className="flex flex-col gap-4">
+              <Status value={trace.task.status} />
+              <div>
+                <h3 className="font-medium">Steps</h3>
+                {trace.steps.length === 0 ? (
+                  <p className="st-muted">No steps recorded.</p>
+                ) : (
+                  <ol className="flex flex-col gap-1">
+                    {trace.steps.map((s) => (
+                      <li key={s.id} className="flex justify-between gap-4">
+                        <span>
+                          Step {s.step_order}
+                          {s.error_code ? `: ${words(s.error_code)}` : ""}
+                        </span>
+                        <Status value={s.status} />
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </div>
+              <div>
+                <h3 className="font-medium">Events</h3>
+                <ol className="flex flex-col gap-1">
+                  {trace.events.map((e) => (
+                    <li key={e.seq} className="flex justify-between gap-4">
+                      <span>{words(e.type)}</span>
+                      <span className="st-muted st-small st-num">{when(e.created_at)}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            </div>
+          )}
+        </Dialog>
+      ) : null}
+    </>
   );
 }

@@ -20,6 +20,7 @@ export const createClient = (client: NewClient) =>
 const EMAIL = /^[^@\s]{1,64}@[^@\s]{1,189}\.[^@\s.]{2,}$/;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isId = (text: string): boolean => UUID.test(text);
 
 /** The form's text as the request body, or why it cannot be sent. The server checks everything again. */
 export function newClient(owner: string, status: string, limit: string): NewClient | string {
@@ -193,7 +194,7 @@ export function skillChange(
 
 export type Connect = {
   path: string;
-  body: { connector_id: string; label: string; api_key: string };
+  body: { connector_id: string; label: string; api_key: string; signing_secret?: string };
 };
 
 export const connectClient = (request: Connect) =>
@@ -206,6 +207,7 @@ export function newConnection(
   connector: string,
   label: string,
   apiKey: string,
+  signingSecret = "",
 ): Connect | string {
   const tenantId = tenant.trim().toLowerCase();
   const id = connector.trim();
@@ -216,9 +218,17 @@ export function newConnection(
   if (name === "" || name.length > 100) return "Give a label of 1 to 100 characters.";
   const key = apiKey.trim();
   if (key.length < 8 || key.length > 500) return "The API key must be 8 to 500 characters.";
+  const secret = signingSecret.trim();
+  if (secret !== "" && (secret.length < 16 || secret.length > 200))
+    return "The signing secret must be 16 to 200 characters.";
   return {
     path: `/api/v1/admin/tenants/${tenantId}/connections`,
-    body: { connector_id: id, label: name, api_key: key },
+    body: {
+      connector_id: id,
+      label: name,
+      api_key: key,
+      ...(secret === "" ? {} : { signing_secret: secret }),
+    },
   };
 }
 
@@ -339,26 +349,141 @@ export function accessChange(
     : { method: "PUT", path };
 }
 
+/** A whole number from `low` to 1,000,000, null for an empty field (no limit), or undefined when it is neither. */
+function limitOf(text: string, low: number): number | null | undefined {
+  if (text.trim() === "") return null;
+  const n = Number(text);
+  return Number.isInteger(n) && n >= low && n <= 1_000_000 ? n : undefined;
+}
+
+const PLAN_CODE = /^[a-z][a-z0-9_-]{0,49}$/;
+
+export type Plan = {
+  path: string;
+  body: {
+    name: string;
+    mailboxes_enabled: boolean;
+    max_agents: number | null;
+    max_desktops: number | null;
+    max_concurrent_tasks: number | null;
+    active: boolean;
+  };
+};
+
+export const savePlan = async (request: Plan): Promise<void> => {
+  await apiBlob(request.path, { method: "PUT", body: request.body });
+};
+
+/** The form's text as a catalog plan (the whole plan each time), or why it cannot be sent. */
+export function newPlan(
+  code: string,
+  name: string,
+  mailboxes: boolean,
+  limits: { agents: string; desktops: string; tasks: string },
+  active: boolean,
+): Plan | string {
+  const id = code.trim();
+  if (!PLAN_CODE.test(id))
+    return "The plan code starts with a lowercase letter, then lowercase letters, digits, - or _ (up to 50).";
+  const title = name.trim();
+  if (title === "" || title.length > 100) return "Give a plan name of 1 to 100 characters.";
+  const agents = limitOf(limits.agents, 0);
+  const desktops = limitOf(limits.desktops, 0);
+  const tasks = limitOf(limits.tasks, 1);
+  if (agents === undefined || desktops === undefined || tasks === undefined)
+    return "Each limit must be a whole number up to 1,000,000 (tasks at least 1), or empty for none.";
+  return {
+    path: `/api/v1/admin/plans/${id}`,
+    body: {
+      name: title,
+      mailboxes_enabled: mailboxes,
+      max_agents: agents,
+      max_desktops: desktops,
+      max_concurrent_tasks: tasks,
+      active,
+    },
+  };
+}
+
+export type Subscription = {
+  path: string;
+  body: { plan: string; state: string; grace_days: number };
+};
+
+export const saveSubscription = async (request: Subscription): Promise<void> => {
+  await apiBlob(request.path, { method: "PUT", body: request.body });
+};
+
+/** The form's text as a client's plan and state, or why it cannot be sent. */
+export function newSubscription(
+  tenant: string,
+  plan: string,
+  state: string,
+  grace: string,
+): Subscription | string {
+  const tenantId = tenant.trim().toLowerCase();
+  if (!UUID.test(tenantId)) return "The client id must be a UUID.";
+  if (!PLAN_CODE.test(plan.trim())) return "Give the code of a plan in the catalog.";
+  if (!["trialing", "active", "past_due", "canceled"].includes(state)) return "Choose a state.";
+  const days = Number(grace.trim() === "" ? "7" : grace);
+  if (!(Number.isInteger(days) && days >= 0 && days <= 90))
+    return "The grace period must be 0 to 90 whole days.";
+  return {
+    path: `/api/v1/admin/tenants/${tenantId}/subscription`,
+    body: { plan: plan.trim(), state, grace_days: days },
+  };
+}
+
+/** Suspends the client only if its past-due grace has ended; answers whether it did. */
+export const enforceGrace = (tenant: string) =>
+  apiFetch<{ suspended: boolean }>(`/api/v1/admin/tenants/${tenant}/subscription/enforce-grace`, {
+    method: "POST",
+  });
+
+/** Lists the client for the worker; refused when it already is. Needed only after a failed creation. */
+export const enrolWorker = async (tenant: string): Promise<void> => {
+  await apiBlob(`/api/v1/admin/tenants/${tenant}/dispatch`, { method: "POST" });
+};
+
+/** One page of the platform's workspaces, newest first, and how many there are. The server never sends a name or owner. */
+export type WorkspaceList = {
+  active: number;
+  suspended: number;
+  tenants: { id: string; status: "active" | "suspended"; created_at: string }[];
+};
+
+/** Every read is audited, so call it when a page opens or on request, never on a timer. */
+export const listWorkspaces = (status: string, limit: number, offset: number) =>
+  apiFetch<WorkspaceList>(
+    `/api/v1/admin/tenants?limit=${limit}&offset=${offset}${status === "all" ? "" : `&status=${status}`}`,
+  );
+
+export type MonitoredAgent = {
+  id: string;
+  coordinator: boolean;
+  lifecycle: string;
+  enabled: boolean;
+  staff_stopped: boolean;
+  created_at: string;
+};
+export type MonitoredTask = {
+  id: string;
+  agent_id: string | null;
+  status: string;
+  error_code: string | null;
+  attempts: number;
+  max_attempts: number;
+  created_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+};
 export type TenantMonitor = {
-  agents: {
-    id: string;
-    coordinator: boolean;
-    lifecycle: string;
-    enabled: boolean;
-    staff_stopped: boolean;
-  }[];
+  agents: MonitoredAgent[];
   queue: Record<string, number>;
   errors: Record<string, number>;
-  recent: {
-    id: string;
-    agent_id: string;
-    status: string;
-    error_code: string | null;
-    attempts: number;
-    max_attempts: number;
-    created_at: string;
-  }[];
-  usage: { agent_id: string | null; category: string; unit: string; quantity: number }[];
+  recent: MonitoredTask[];
+  /** `quantity` is a decimal string: the server sends exact decimals. */
+  usage: { agent_id: string | null; category: string; unit: string; quantity: string }[];
 };
 export type TaskMonitor = {
   task: {

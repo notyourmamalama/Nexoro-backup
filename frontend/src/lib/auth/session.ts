@@ -62,9 +62,15 @@ export function clearSession(): void {
 
 let leaving: Promise<boolean> | null = null; // a sign-out still waiting for the provider
 
+/** Studio pages return to Studio's own sign-in page. Which page it is grants nothing: the API decides who is staff. */
+export function signInPath(path: string): string {
+  return /^(\/login)?\/studio(\/|$)/.test(path) ? "/login/studio" : "/login";
+}
+
 /** A full load of the sign-in page, so nothing of this account stays in memory; a sign-out in progress leaves it to its caller. */
 export function goToSignIn(): void {
-  if (!leaving) globalThis.window?.location.replace("/login");
+  const page = globalThis.window?.location;
+  if (!leaving) page?.replace(signInPath(page.pathname));
 }
 
 /**
@@ -99,7 +105,8 @@ async function endSession(): Promise<boolean> {
 /** The Sign out button: the sign-in page says so when the provider did not confirm. */
 export async function signOutAndLeave(): Promise<void> {
   const confirmed = await signOut();
-  window.location.replace(confirmed ? "/login" : "/login?signout=unconfirmed");
+  const page = signInPath(window.location.pathname);
+  window.location.replace(confirmed ? page : `${page}?signout=unconfirmed`);
 }
 
 export function signOutNotice(search: string): string | null {
@@ -131,19 +138,41 @@ async function supabaseToken(
   return [data.access_token, data.refresh_token ?? null];
 }
 
-/** The tokens Supabase puts in the address fragment of an invitation link, or why there are none. */
+/** The tokens Supabase puts in the address fragment of an invitation or reset link, or why there are none. */
 export function inviteTokens(
   hash: string,
+  type: "invite" | "recovery" = "invite",
 ): { accessToken: string; refreshToken: string | null } | "expired" | null {
   const fragment = new URLSearchParams(hash.replace(/^#/, ""));
   if (fragment.get("error")) return "expired";
   const accessToken = fragment.get("access_token");
-  return accessToken && fragment.get("type") === "invite"
+  return accessToken && fragment.get("type") === type
     ? { accessToken, refreshToken: fragment.get("refresh_token") }
     : null;
 }
 
-/** The invited owner chooses a password (with the invitation's own token), then is signed in. */
+/** Asks Supabase to email a reset link. It answers the same whether or not the address has an account. */
+export async function requestPasswordReset(email: string, redirectTo: string): Promise<void> {
+  if (!supabaseUrl || !supabaseAnonKey) throw new SignInError("Sign-in is not configured.");
+  let response: Response;
+  try {
+    response = await fetch(
+      `${supabaseUrl}/auth/v1/recover?redirect_to=${encodeURIComponent(redirectTo)}`,
+      {
+        method: "POST",
+        headers: { apikey: supabaseAnonKey, "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      },
+    );
+  } catch {
+    throw new SignInError("Could not reach the sign-in service. Please try again.");
+  }
+  if (response.status === 429)
+    throw new SignInError("Too many requests. Please wait a few minutes and try again.");
+  if (!response.ok) throw new SignInError("The reset link could not be sent. Please try again.");
+}
+
+/** The owner of an invitation or reset link chooses a password (with the link's own token), then is signed in. */
 export async function acceptInvite(
   accessToken: string,
   refreshToken: string | null,

@@ -1,92 +1,76 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { assignSkill, removeSkill, skillChange, type MonitoredAgent } from "../lib/api/studio";
+import { ActionForm, Field, must, Panel } from "./studio-ui";
 
-import { assignSkill, removeSkill, skillChange } from "../lib/api/studio";
-import { useGuard } from "./use-guard";
-
-const FIELD = "rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700";
+/** The agents of a workspace that can still be changed. The server gives staff ids, not names. */
+export function AgentSelect({ agents, optional }: { agents: MonitoredAgent[]; optional?: string }) {
+  return (
+    <Field label={optional ? "Agent (optional)" : "Agent"}>
+      <select name="agent" required={!optional} defaultValue="" className="st-input">
+        <option value="" disabled={!optional}>
+          {optional ?? "Choose an agent"}
+        </option>
+        {agents
+          .filter((a) => a.lifecycle !== "retired")
+          .map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.coordinator ? "Lead" : "Specialist"} {a.id}
+            </option>
+          ))}
+      </select>
+    </Field>
+  );
+}
 
 /** Staff give one of a client's agents a skill version, or take the skill away. The agent may use only the tools its
  * skills grant, so after an assignment the page shows the tools the skill grants. The server audits each change. */
-export function StudioSkills() {
-  const { explain } = useGuard();
-  const [done, setDone] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-
-  async function submit(form: FormEvent<HTMLFormElement>) {
-    form.preventDefault();
-    const remove = (form.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "remove";
-    const data = new FormData(form.currentTarget);
-    const text = (name: string) => String(data.get(name) ?? "");
-    const request = skillChange(
-      text("client"),
-      text("agent"),
-      text("skill"),
-      text("version"),
-      remove,
-    );
-    setDone(null);
-    if (typeof request === "string") return setProblem(request);
-    try {
-      setProblem(null);
-      if (remove) {
-        await removeSkill(request);
-        setDone("Skill removed from the agent.");
-      } else {
-        const { tools } = await assignSkill(request);
-        setDone(
-          tools.length === 0
-            ? "Skill assigned. It grants no tools."
-            : `Skill assigned. The agent can now use: ${tools.join(", ")}.`,
-        );
-      }
-    } catch (error) {
-      setProblem(explain(error, "Could not change the agent's skills.") ?? null);
-    }
-  }
-
+export function StudioSkills({ tenant, agents }: { tenant: string; agents: MonitoredAgent[] }) {
   return (
-    <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-3">
-      <h2 className="text-lg font-medium">Assign or remove a skill</h2>
-      <label className="flex flex-col gap-1 text-sm">
-        Client id
-        <input name="client" required className={FIELD} />
-      </label>
-      <label className="flex flex-col gap-1 text-sm">
-        Agent id
-        <input name="agent" required className={FIELD} />
-      </label>
-      <label className="flex flex-col gap-1 text-sm">
-        Skill id
-        <input name="skill" required className={FIELD} />
-      </label>
-      <label className="flex flex-col gap-1 text-sm">
-        Skill version (to assign)
-        <input name="version" inputMode="numeric" className={FIELD} />
-      </label>
-      <div className="flex gap-2">
-        <button
-          type="submit"
-          value="assign"
-          className="w-fit rounded-md border border-neutral-300 px-3 py-1 text-sm dark:border-neutral-700"
-        >
-          Assign
-        </button>
-        <button
-          type="submit"
-          value="remove"
-          className="w-fit rounded-md border border-neutral-300 px-3 py-1 text-sm dark:border-neutral-700"
-        >
-          Remove
-        </button>
-      </div>
-      {problem && (
-        <p role="alert" className="text-red-700">
-          {problem}
-        </p>
-      )}
-      {done && <p role="status">{done}</p>}
-    </form>
+    <Panel
+      title="Assign or remove a skill"
+      note="An agent can use only the tools its skills grant. The skill's id comes from the client's workspace."
+    >
+      <ActionForm
+        buttons={[
+          { label: "Assign skill", value: "assign", kind: "primary" },
+          { label: "Remove skill", value: "remove", kind: "danger" },
+        ]}
+        prepare={({ text, button }) => {
+          const remove = button === "remove";
+          const request = must(
+            skillChange(tenant, text("agent"), text("skill"), text("version"), remove),
+          );
+          return {
+            tenant,
+            confirm: remove
+              ? {
+                  title: "Remove this skill?",
+                  impact: ["The agent loses the tools that only this skill granted."],
+                  action: "Remove skill",
+                }
+              : undefined,
+            run: async () => {
+              if (remove) {
+                await removeSkill(request);
+                return "Removed the skill from the agent.";
+              }
+              const { tools } = await assignSkill(request);
+              return tools.length === 0
+                ? "Assigned the skill. It grants no tools."
+                : `Assigned the skill. It grants: ${tools.join(", ")}.`;
+            },
+          };
+        }}
+      >
+        <AgentSelect agents={agents} />
+        <Field label="Skill id">
+          <input name="skill" required spellCheck={false} className="st-input st-id" />
+        </Field>
+        <Field label="Skill version" hint="Needed to assign, not to remove.">
+          <input name="version" inputMode="numeric" className="st-input" />
+        </Field>
+      </ActionForm>
+    </Panel>
   );
 }

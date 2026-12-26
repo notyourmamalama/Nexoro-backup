@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { inviteTokens } from "./session";
+import { inviteTokens, signInPath } from "./session";
 
 const URL_BASE = "https://project.example";
 
@@ -145,5 +145,54 @@ describe("inviteTokens", () => {
     expect(inviteTokens("#error=access_denied&error_code=otp_expired")).toBe("expired");
     expect(inviteTokens("#access_token=a&type=recovery")).toBeNull();
     expect(inviteTokens("")).toBeNull();
+  });
+});
+
+describe("the password reset", () => {
+  it("asks Supabase for a link back to the page that sets the password", async () => {
+    const { calls, requestPasswordReset } = await setup(async () => Response.json({}));
+    await requestPasswordReset("a@example.test", "https://app.example/login/reset");
+    expect(calls).toHaveBeenCalledWith(
+      `${URL_BASE}/auth/v1/recover?redirect_to=https%3A%2F%2Fapp.example%2Flogin%2Freset`,
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ email: "a@example.test" }), // never in the address
+      }),
+    );
+  });
+
+  it("says when the link could not be sent", async () => {
+    const limited = await setup(async () => new Response("{}", { status: 429 }));
+    await expect(limited.requestPasswordReset("a@b.test", "x")).rejects.toThrow("Too many");
+    const failed = await setup(async () => new Response("{}", { status: 500 }));
+    await expect(failed.requestPasswordReset("a@b.test", "x")).rejects.toThrow("could not be sent");
+    const offline = await setup(async () => {
+      throw new TypeError("offline");
+    });
+    await expect(offline.requestPasswordReset("a@b.test", "x")).rejects.toThrow("Could not reach");
+  });
+
+  it("takes the tokens of a reset link only, not those of an invitation", () => {
+    const tokens = { accessToken: "a", refreshToken: null };
+    expect(inviteTokens("#access_token=a&type=recovery", "recovery")).toEqual(tokens);
+    expect(inviteTokens("#access_token=a&type=invite", "recovery")).toBeNull();
+  });
+});
+
+describe("the sign-in page to return to", () => {
+  it("is Studio's own for Studio pages and the client's for every other", () => {
+    for (const path of ["/studio", "/studio/health", "/login/studio"])
+      expect(signInPath(path)).toBe("/login/studio");
+    for (const path of ["/", "/app/t1", "/login", "/studios", "/app/studio"])
+      expect(signInPath(path)).toBe("/login");
+  });
+
+  it("is where a sign-out from Studio ends", async () => {
+    const { replace, signOutAndLeave } = await setup(
+      async () => new Response("{}", { status: 500 }),
+    );
+    (window.location as { pathname: string }).pathname = "/studio/health";
+    await signOutAndLeave();
+    expect(replace).toHaveBeenCalledWith("/login/studio?signout=unconfirmed");
   });
 });

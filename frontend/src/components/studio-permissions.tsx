@@ -1,92 +1,67 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-
-import { accessChange, sendAccess } from "../lib/api/studio";
-import { useGuard } from "./use-guard";
-
-const FIELD = "rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700";
+import { accessChange, sendAccess, type MonitoredAgent } from "../lib/api/studio";
+import { AgentSelect } from "./studio-skills";
+import { ActionForm, Field, must, Panel } from "./studio-ui";
 
 /** Staff choose which of a client's agents may use a mailbox (and whether it may send from it) or a connection. A
  * connection with no grant is refused at the agent's next call. Sending still needs a person's approval of each
  * message, which this form cannot turn off. The server audits each change. */
-export function StudioPermissions() {
-  const { explain } = useGuard();
-  const [done, setDone] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-
-  async function submit(form: FormEvent<HTMLFormElement>) {
-    form.preventDefault();
-    const remove = (form.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "remove";
-    const data = new FormData(form.currentTarget);
-    const text = (name: string) => String(data.get(name) ?? "");
-    const request = accessChange(
-      text("client"),
-      text("what"),
-      text("target"),
-      text("agent"),
-      remove,
-      data.get("send") === "on",
-    );
-    setDone(null);
-    if (typeof request === "string") return setProblem(request);
-    try {
-      setProblem(null);
-      await sendAccess(request);
-      setDone(remove ? "Access removed." : "Access saved.");
-    } catch (error) {
-      setProblem(explain(error, "Could not change the agent's access.") ?? null);
-    }
-  }
-
+export function StudioPermissions({
+  tenant,
+  agents,
+}: {
+  tenant: string;
+  agents: MonitoredAgent[];
+}) {
   return (
-    <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-3">
-      <h2 className="text-lg font-medium">Agent access to a mailbox or connection</h2>
-      <label className="flex flex-col gap-1 text-sm">
-        Client id
-        <input name="client" required className={FIELD} />
-      </label>
-      <label className="flex flex-col gap-1 text-sm">
-        What
-        <select name="what" defaultValue="mailbox" className={FIELD}>
-          <option value="mailbox">mailbox</option>
-          <option value="connection">connection</option>
-        </select>
-      </label>
-      <label className="flex flex-col gap-1 text-sm">
-        Mailbox or connection id
-        <input name="target" required className={FIELD} />
-      </label>
-      <label className="flex flex-col gap-1 text-sm">
-        Agent id
-        <input name="agent" required className={FIELD} />
-      </label>
-      <label className="flex items-center gap-2 text-sm">
-        <input name="send" type="checkbox" />
-        Mailbox only: allow the agent to propose sending (a person still approves each message)
-      </label>
-      <div className="flex gap-2">
-        <button
-          type="submit"
-          value="save"
-          className="w-fit rounded-md border border-neutral-300 px-3 py-1 text-sm dark:border-neutral-700"
-        >
-          Save access
-        </button>
-        <button
-          type="submit"
-          value="remove"
-          className="w-fit rounded-md border border-neutral-300 px-3 py-1 text-sm dark:border-neutral-700"
-        >
-          Remove access
-        </button>
-      </div>
-      {problem && (
-        <p role="alert" className="text-red-700">
-          {problem}
-        </p>
-      )}
-      {done && <p role="status">{done}</p>}
-    </form>
+    <Panel
+      title="Agent access to a mailbox or connection"
+      note="Without a grant, an agent's calls are refused. A person still approves each message it sends."
+    >
+      <ActionForm
+        buttons={[
+          { label: "Save access", value: "save", kind: "primary" },
+          { label: "Remove access", value: "remove", kind: "danger" },
+        ]}
+        prepare={({ text, on, button }) => {
+          const remove = button === "remove";
+          const request = must(
+            accessChange(tenant, text("what"), text("target"), text("agent"), remove, on("send")),
+          );
+          return {
+            tenant,
+            confirm: remove
+              ? {
+                  title: "Remove this access?",
+                  impact: ["The agent's next call to it is refused."],
+                  action: "Remove access",
+                }
+              : undefined,
+            run: async () => {
+              await sendAccess(request);
+              return remove
+                ? `Removed the agent's ${text("what")} access.`
+                : `Saved the agent's ${text("what")} access.`;
+            },
+          };
+        }}
+      >
+        <Field label="Access to">
+          <select name="what" defaultValue="mailbox" className="st-input">
+            <option value="mailbox">mailbox</option>
+            <option value="connection">connection</option>
+          </select>
+        </Field>
+        <Field label="Mailbox or connection id">
+          <input name="target" required spellCheck={false} className="st-input st-id" />
+        </Field>
+        <AgentSelect agents={agents} />
+        <label className="st-check st-wide">
+          <input name="send" type="checkbox" />
+          Mailbox only: the agent may propose sending from it
+        </label>
+      </ActionForm>
+    </Panel>
   );
 }

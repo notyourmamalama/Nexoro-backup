@@ -1,117 +1,172 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useState } from "react";
 
-import { getExecutionState, sendStop, stopRequest, type StopScope } from "../lib/api/studio";
-import { useGuard } from "./use-guard";
+import { sendStop, stopRequest, type StopScope } from "../lib/api/studio";
+import { useStudio } from "./studio-store";
+import { ActionForm, Field, must, Note, Panel, Pill, type Confirm } from "./studio-ui";
 
-/** Emergency controls for staff: stop or resume ALL execution, one client, or one agent. A reason is required and the
- * server records it. Nothing is assumed: after every action the page asks the server whether execution is stopped. */
-export function StudioEmergency() {
-  const { explain } = useGuard();
-  const [stopped, setStopped] = useState<boolean | null>(null);
-  const [scope, setScope] = useState<StopScope>("all");
-  const [done, setDone] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+/** What each stop and resume does in the database, so staff read the real consequences before confirming. */
+const IMPACT: Record<StopScope, { stop: string[]; resume: string[] }> = {
+  all: {
+    stop: [
+      "No agent of any client can start or continue a task.",
+      "Running tasks fail when their time slot ends, and are not retried.",
+    ],
+    resume: ["Queued tasks of every client can run again.", "Tasks that failed stay failed."],
+  },
+  tenant: {
+    stop: [
+      "The client and its agents lose access to the workspace.",
+      "Its running tasks fail now and are not retried.",
+    ],
+    resume: ["The client can use the workspace again.", "Tasks that failed stay failed."],
+  },
+  agent: {
+    stop: [
+      "This agent's running tasks fail now and are not retried.",
+      "Its queued tasks wait until it is resumed. Other agents carry on.",
+    ],
+    resume: ["The agent's queued tasks can run again.", "Tasks that failed stay failed."],
+  },
+};
 
-  const refresh = useCallback(
-    () =>
-      getExecutionState().then(
-        (state) => setStopped(state.stopped),
-        () => setStopped(null),
-      ),
-    [],
-  );
-  useEffect(() => void refresh(), [refresh]);
+const NAMES: Record<StopScope, { stop: string; resume: string; word: string; title: string }> = {
+  all: {
+    stop: "Stop everything",
+    resume: "Resume execution",
+    word: "STOP ALL",
+    title: "all execution",
+  },
+  tenant: { stop: "Suspend", resume: "Reactivate", word: "SUSPEND", title: "this workspace" },
+  agent: { stop: "Stop agent", resume: "Resume agent", word: "STOP", title: "this agent" },
+};
 
-  async function submit(form: FormEvent<HTMLFormElement>) {
-    form.preventDefault();
-    const stop = (form.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "stop";
-    const data = new FormData(form.currentTarget);
-    const text = (name: string) => String(data.get(name) ?? "");
-    const request = stopRequest(scope, text("tenant"), text("agent"), stop, text("reason"));
-    setDone(null);
-    if (typeof request === "string") return setProblem(request);
-    try {
-      setProblem(null);
-      await sendStop(request);
-      setDone(
-        stop
-          ? "Stopped. The reason is in the audit log."
-          : "Resumed. The reason is in the audit log.",
-      );
-      await refresh();
-    } catch (error) {
-      setProblem(explain(error, "Could not change the stop.") ?? null);
-    }
-  }
-
-  const field = "rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700";
+/** Stop or resume one thing: a reason, then a confirmation that says what will happen. The server records both. */
+export function StopForm({
+  scope,
+  tenant = "",
+  agent = "",
+  only,
+  onDone,
+  children,
+}: {
+  scope: StopScope;
+  tenant?: string;
+  agent?: string;
+  /** offer one direction only, when the present state is known */
+  only?: "stop" | "resume";
+  onDone?: () => void;
+  children?: React.ReactNode;
+}) {
+  const { save, refreshPlatform } = useStudio();
+  const names = NAMES[scope];
   return (
-    <section aria-labelledby="emergency" className="flex flex-col gap-3">
-      <h2 id="emergency" className="text-lg font-medium">
-        Emergency controls
-      </h2>
-      <p role="status" className="text-sm">
-        {stopped === null
-          ? "Execution state unknown."
-          : stopped
-            ? "All execution is STOPPED."
-            : "Execution is running."}
-      </p>
-      <form className="flex flex-col gap-3" onSubmit={(e) => void submit(e)}>
-        <label className="flex flex-col gap-1 text-sm">
-          What to stop or resume
-          <select
-            name="scope"
-            value={scope}
-            onChange={(e) => setScope(e.target.value as StopScope)}
-            className={field}
-          >
-            <option value="all">All execution</option>
-            <option value="tenant">One client</option>
-            <option value="agent">One agent</option>
-          </select>
-        </label>
-        {scope !== "all" && (
-          <label className="flex flex-col gap-1 text-sm">
-            Client id
-            <input name="tenant" className={field} />
-          </label>
-        )}
-        {scope === "agent" && (
-          <label className="flex flex-col gap-1 text-sm">
-            Agent id
-            <input name="agent" className={field} />
-          </label>
-        )}
-        <label className="flex flex-col gap-1 text-sm">
-          Reason (required)
-          <input name="reason" required maxLength={500} className={field} />
-        </label>
-        <div className="flex gap-2">
-          <button
-            type="submit"
-            value="stop"
-            className="w-fit rounded-md border border-red-700 px-3 py-1 text-sm text-red-700"
-          >
-            Stop
-          </button>
-          <button
-            type="submit"
-            value="resume"
-            className="w-fit rounded-md border border-neutral-300 px-3 py-1 text-sm dark:border-neutral-700"
-          >
-            Resume
-          </button>
+    <ActionForm
+      buttons={[
+        ...(only === "resume"
+          ? []
+          : [{ label: names.stop, value: "stop", kind: "danger" as const }]),
+        ...(only === "stop" ? [] : [{ label: names.resume, value: "resume" }]),
+      ]}
+      onDone={onDone}
+      prepare={({ text, button }) => {
+        const stop = button === "stop";
+        const client = (tenant || text("tenant")).trim().toLowerCase();
+        const request = must(
+          stopRequest(scope, client, agent || text("agent"), stop, text("reason")),
+        );
+        const confirm: Confirm = {
+          title: `${stop ? names.stop : names.resume}?`,
+          impact: IMPACT[scope][stop ? "stop" : "resume"],
+          action: stop ? names.stop : names.resume,
+          word: stop ? names.word : undefined,
+        };
+        return {
+          confirm,
+          tenant: scope === "all" ? undefined : client,
+          run: async () => {
+            await sendStop(request);
+            if (scope === "all") await refreshPlatform();
+            if (scope === "tenant")
+              save(client, { status: stop ? "suspended" : "active", statusAt: Date.now() });
+            return scope === "all"
+              ? stop
+                ? "Stopped all execution."
+                : "Resumed all execution."
+              : scope === "tenant"
+                ? stop
+                  ? "Suspended the workspace."
+                  : "Reactivated the workspace."
+                : stop
+                  ? "Stopped the agent."
+                  : "Resumed the agent.";
+          },
+        };
+      }}
+    >
+      {children}
+      <Field label="Reason" hint="Required. It is written to the audit log." wide>
+        <input name="reason" required maxLength={500} className="st-input" />
+      </Field>
+    </ActionForm>
+  );
+}
+
+/** Emergency controls: stop or resume ALL execution, one client, or one agent. The ids can be typed, so a stop never
+ * depends on reading the workspace first. */
+export function StudioEmergency() {
+  const { platform, saved } = useStudio();
+  const [scope, setScope] = useState<StopScope>("all");
+  return (
+    <>
+      <Note tone={platform.stopped ? "bad" : platform.stopped === null ? "warn" : undefined}>
+        <Pill tone={platform.stopped ? "bad" : platform.stopped === null ? "none" : "ok"}>
+          {platform.stopped === null
+            ? "Execution state unknown: the server did not answer."
+            : platform.stopped
+              ? "All execution is stopped."
+              : "Execution is running."}
+        </Pill>
+      </Note>
+      <Panel title="Stop or resume" note="Each action asks for a reason and a confirmation.">
+        <div className="mb-4 max-w-xs">
+          <Field label="What to stop or resume">
+            <select
+              value={scope}
+              onChange={(e) => setScope(e.target.value as StopScope)}
+              className="st-input"
+            >
+              <option value="all">All execution, every client</option>
+              <option value="tenant">One client workspace</option>
+              <option value="agent">One agent</option>
+            </select>
+          </Field>
         </div>
-        {problem && (
-          <p role="alert" className="text-red-700">
-            {problem}
-          </p>
-        )}
-        {done && <p role="status">{done}</p>}
-      </form>
-    </section>
+        <StopForm key={scope} scope={scope}>
+          {scope !== "all" ? (
+            <Field label="Workspace id">
+              <input
+                name="tenant"
+                required
+                list="studio-saved"
+                spellCheck={false}
+                className="st-input st-id"
+              />
+            </Field>
+          ) : null}
+          {scope === "agent" ? (
+            <Field label="Agent id">
+              <input name="agent" required spellCheck={false} className="st-input st-id" />
+            </Field>
+          ) : null}
+        </StopForm>
+        <datalist id="studio-saved">
+          {saved.map((s) => (
+            <option key={s.id} value={s.id} />
+          ))}
+        </datalist>
+      </Panel>
+    </>
   );
 }
