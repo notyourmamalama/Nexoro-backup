@@ -11,6 +11,7 @@ from uuid import uuid4
 import httpx
 import pytest
 
+from app.backup import copying
 from tests.pg_support import Cluster, add_member, pg_bin, provisioned_cluster, scalar
 from tools import restore_hosted as drill
 
@@ -71,10 +72,10 @@ def copied(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Cluster, 
                 conn.execute("INSERT INTO auth.sessions VALUES (%s, %s)", [uuid4(), member.user])
         target.start()
         supabase_like(target)
-        drill.dump(connection(source), BIN, out)
+        copying.dump(connection(source), BIN, out)
         accounts = (out / "accounts.sql").read_bytes()
         (out / "accounts.sql").write_bytes(accounts + b"\nSELECT 1 FROM auth.missing;\n")
-        with pytest.raises(drill.DrillError, match="missing"):
+        with pytest.raises(copying.DrillError, match="missing"):
             drill.restore(connection(target), BIN, out)
         (out / "accounts.sql").write_bytes(accounts)
         # a failed run leaves nothing behind, so the same command works the second time
@@ -118,21 +119,21 @@ def test_the_temporary_rights_are_taken_back_and_the_app_cannot_sign_in(copied: 
 @needs_pg
 def test_a_second_restore_is_refused_and_a_difference_is_noticed(copied: Any, capsys: Any) -> None:
     source, target, out = copied
-    with pytest.raises(drill.DrillError, match="already holds"):
+    with pytest.raises(copying.DrillError, match="already holds"):
         drill.restore(connection(target), BIN, out)  # type: ignore[arg-type]
-    before = drill.fingerprint(connection(source))
+    before = copying.fingerprint(connection(source))
     add_member(source)
-    assert not drill.compare(before, drill.fingerprint(connection(source)))
+    assert not drill.compare(before, copying.fingerprint(connection(source)))
     assert "DIFFERENT" in capsys.readouterr().out
 
 
 @needs_pg
 def test_one_extra_grant_is_noticed(copied: Any) -> None:
     source, _, _ = copied
-    before = drill.fingerprint(connection(source))
+    before = copying.fingerprint(connection(source))
     with source.admin() as conn:
         conn.execute("GRANT SELECT ON nexoro.users TO anon")
-    assert not drill.compare(before, drill.fingerprint(connection(source)))
+    assert not drill.compare(before, copying.fingerprint(connection(source)))
 
 
 @needs_pg
@@ -159,23 +160,23 @@ def test_existing_projects_are_refused_before_any_password_is_asked(
     ref: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(drill, "getpass", lambda *_: pytest.fail("asked for a password"))
-    with pytest.raises(drill.DrillError):
+    with pytest.raises(copying.DrillError):
         drill.hosted_target(ref, "aws-0-ap-southeast-2.pooler.supabase.com")
 
 
 def test_a_host_outside_supabase_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(drill, "getpass", lambda *_: pytest.fail("asked for a password"))
     for host in ("evil.example", "x.pooler.supabase.com.evil.example"):
-        with pytest.raises(drill.DrillError):
+        with pytest.raises(copying.DrillError):
             drill.hosted_target(NEW_REF, host)
 
 
 def test_a_dump_never_lands_in_the_repository() -> None:
-    with pytest.raises(drill.DrillError, match="outside"):
-        drill.dump({}, Path("x"), Path(__file__).parent / "copy")
+    with pytest.raises(copying.DrillError, match="outside"):
+        copying.dump({}, Path("x"), Path(__file__).parent / "copy")
 
 
 def test_the_copy_tools_use_every_connection_safety_setting_the_app_enforces() -> None:
     from app.db.engine import _ENFORCED_CONNECT_ARGS
 
-    assert _ENFORCED_CONNECT_ARGS.keys() <= drill._ENV.keys()
+    assert _ENFORCED_CONNECT_ARGS.keys() <= copying._ENV.keys()

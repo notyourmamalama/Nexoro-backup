@@ -1,4 +1,4 @@
-# ruff: noqa: S603, S608, T201 - fixed argument lists to local PostgreSQL tools; names are constants
+# ruff: noqa: S608, T201 - names are constants
 """S8-T08 step 1: copy staging into a NEW, EMPTY Supabase project and prove the copy is complete.
 
     python -m tools.restore_hosted dump    --pg-bin <dir> --out <folder outside the repository>
@@ -15,9 +15,7 @@ The folder then holds password hashes, email addresses and signing keys: delete 
 """
 
 import argparse
-import os
 import re
-import subprocess
 import sys
 import time
 from collections.abc import Callable
@@ -28,6 +26,7 @@ from typing import Any
 import httpx
 import psycopg
 
+from app.backup.copying import Connection, DrillError, dump, fingerprint, run_tool
 from app.core.env_files import BACKEND_DIR
 from app.db.bootstrap_config import bootstrap_config_from_mapping
 from app.db.bootstrap_sql import render_bootstrap
@@ -41,68 +40,10 @@ from app.db.inspection import connection_kwargs
 from app.db.names import APP_ROLE, OWNER_ROLES
 from app.db.scram import scram_sha256_verifier
 
-FINGERPRINT = Path(__file__).with_name("restore_fingerprint.sql")
-AUTH_TABLES = ("auth.users", "auth.identities")
 _ATTVER = re.compile(rb"^ALTER TABLE ONLY \S+ ALTER COLUMN \S+ SET \(pg_attver=\d+\);\r?\n", re.M)
 _SCHEMA = re.compile(
     rb"^(CREATE SCHEMA nexoro\w*|ALTER SCHEMA nexoro\w* OWNER TO nexoro\w+);\r?\n", re.M
 )
-_ENV = {
-    "host": "PGHOST",
-    "port": "PGPORT",
-    "user": "PGUSER",
-    "password": "PGPASSWORD",
-    "dbname": "PGDATABASE",
-    "sslmode": "PGSSLMODE",
-    "sslrootcert": "PGSSLROOTCERT",
-    "ssl_min_protocol_version": "PGSSLMINPROTOCOLVERSION",
-    "gssencmode": "PGGSSENCMODE",
-    "require_auth": "PGREQUIREAUTH",
-    "connect_timeout": "PGCONNECT_TIMEOUT",
-}
-Connection = dict[str, Any]
-
-
-class DrillError(Exception):
-    """A refusal or a failed step, safe to print."""
-
-
-def _tool(pg_bin: Path, name: str, connection: Connection, *args: str, **kwargs: Any) -> bytes:
-    """Run a PostgreSQL tool. The password travels in its environment, never on the command line."""
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PG")}
-    env |= {_ENV[k]: str(v) for k, v in connection.items() if k in _ENV}
-    done = subprocess.run([str(pg_bin / name), *args], env=env, capture_output=True, **kwargs)
-    if done.returncode:
-        lines = done.stderr.decode("utf-8", "replace").splitlines()
-        # an error's CONTEXT and DETAIL lines can quote a row, so only the message lines are shown
-        shown = [ln[:300] for ln in lines if re.search(r"error:|ERROR:|FATAL:", ln)][:5]
-        raise DrillError(f"{name} failed: " + (" | ".join(shown) or f"exit {done.returncode}"))
-    return bytes(done.stdout)
-
-
-def fingerprint(connection: Connection) -> str:
-    with psycopg.connect(**connection) as conn:
-        conn.read_only = True
-        conn.execute("SET timezone TO 'UTC'")  # rows print timestamps in the session's zone
-        rows = conn.execute(FINGERPRINT.read_bytes()).fetchall()
-        for table in AUTH_TABLES:
-            found = conn.execute(f"SELECT count(*) FROM {table}".encode()).fetchone()
-            rows.append(("l_accounts", table, str(found[0] if found else None)))
-    return "\n".join("|".join(str(part) for part in row) for row in rows)
-
-
-def dump(source: Connection, pg_bin: Path, out: Path) -> None:
-    if out.resolve().is_relative_to(BACKEND_DIR.parent.resolve()):
-        raise DrillError("choose a folder outside the repository: the dump holds secrets")
-    out.mkdir(parents=True, exist_ok=True)
-    before = fingerprint(source)
-    _tool(pg_bin, "pg_dump", source, "-Fc", "-n", "nexoro*", "-f", str(out / "nexoro.dump"))
-    tables = [part for table in AUTH_TABLES for part in ("-t", table)]
-    _tool(pg_bin, "pg_dump", source, "--data-only", *tables, "-f", str(out / "accounts.sql"))
-    if fingerprint(source) != before:
-        raise DrillError("the source changed while it was being copied: run dump again")
-    (out / "fingerprint.txt").write_text(before, encoding="utf-8")
-    print(f"copied: {(out / 'nexoro.dump').stat().st_size} bytes and the sign-in accounts")
 
 
 def _prepare(conn: psycopg.Connection[Any]) -> None:
@@ -118,7 +59,7 @@ def _prepare(conn: psycopg.Connection[Any]) -> None:
 def restore_script(pg_bin: Path, out: Path, *, strip_attver: bool = False) -> bytes:
     """Everything to load, as one script. The schemas already exist (``_prepare``), so their CREATE
     lines go. No ``--clean``: Supabase refuses DROP POLICY IF EXISTS when the table is missing."""
-    script = _tool(pg_bin, "pg_restore", {}, "-f", "-", str(out / "nexoro.dump"))
+    script = run_tool(pg_bin, "pg_restore", {}, "-f", "-", str(out / "nexoro.dump"))
     script = _SCHEMA.sub(b"", script)
     lines = len(_ATTVER.findall(script))
     if strip_attver:
@@ -145,7 +86,7 @@ def restore(target: Connection, pg_bin: Path, out: Path, *, strip_attver: bool =
     script = restore_script(pg_bin, out, strip_attver=strip_attver)
     # one transaction (-1): after any error nothing is loaded and the step can be run again
     psql = ("-X", "-q", "-1", "-v", "ON_ERROR_STOP=1", "-f", "-")
-    _tool(pg_bin, "psql", target, *psql, input=script)
+    run_tool(pg_bin, "psql", target, *psql, input=script)
     with psycopg.connect(**target) as conn:
         conn.execute(f"GRANT {owners} TO postgres WITH INHERIT FALSE, SET TRUE".encode())
     print(f"restored in {time.monotonic() - started:.0f} s")
@@ -245,7 +186,7 @@ def main() -> int:
     try:
         if args.step == "dump":
             source = connection_kwargs(require_staging_database(), BACKEND_DIR)
-            dump(source, args.pg_bin, args.out)
+            print(f"copied: {dump(source, args.pg_bin, args.out)} bytes with the sign-in accounts")
             return 0
         target = hosted_target(args.ref, args.host)
         if args.step == "restore":

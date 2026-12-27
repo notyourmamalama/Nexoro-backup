@@ -1799,3 +1799,8 @@ Atul (human project owner).
 - **Owner decisions (Atul), from `docs/S8-T06_ADMIN_MFA_DESIGN.md`:** (D1) authenticator app codes through Supabase; no text messages. (D2) A platform admin account needs the code for everything it does, client workspaces included; only `GET /api/v1/me` answers without it. (D3) Clients stay as they are; it may be offered to client owners later.
 - **Rule:** the API refuses with 403 `mfa_required` unless the verified token is `aal2`. Who is an admin still comes only from the database (AUTH-C3). There is no off switch.
 - **Order:** the API rule goes live only together with the code screen.
+
+### 2026-12-27 — Automatic backups (S8-T10, BAK-C1)
+- **Owner decisions (Atul), from `docs/S8-T10_BACKUP_OPTIONS.md`:** (D1) our own scheduled copy now on staging; Supabase Pro is added for production when the first real client starts. (D2) Every 6 hours, kept 30 days. (D3) The job runs on Render; copies go to Backblaze B2. (D4) After the staging test the job is removed until the first client.
+- **Rule:** the copy is locked before it leaves the job; no server holds the private key. Clients never hold a backup: one copy contains every client's data.
+- **Not authorised by this:** the Backblaze account, the `backup_reader` login on staging, the paid Render job. Each needs its own approval.

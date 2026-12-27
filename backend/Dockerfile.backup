@@ -1,0 +1,19 @@
+# The scheduled backup job (S8-T10): the backend plus pg_dump 17, the version of the hosted database.
+# Separate from Dockerfile so the API and the worker do not carry the database tools.
+# shortcut: uv is installed unpinned, as in Dockerfile; pin both before any production use.
+FROM python:3.12-slim-trixie
+
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 UV_PROJECT_ENVIRONMENT=/opt/venv
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client-17 \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir uv && useradd --system --no-create-home nexoro
+
+WORKDIR /app
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev
+COPY app ./app
+COPY certs ./certs
+
+ENV PATH="/opt/venv/bin:$PATH" NEXORO_PG_BIN=/usr/lib/postgresql/17/bin
+USER nexoro
+CMD ["python", "-m", "app.backup.job"]

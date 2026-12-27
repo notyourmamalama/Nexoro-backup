@@ -23,7 +23,7 @@ from pathlib import Path
 from tests.pg_support import Cluster, _exe
 
 _PG_ATTVER = re.compile(rb"^ALTER TABLE ONLY \S+ ALTER COLUMN \S+ SET \(pg_attver=\d+\);\n", re.M)
-_FINGERPRINT = Path(__file__).with_name("restore_fingerprint.sql")
+_FINGERPRINT = Path(__file__).parents[1] / "app/backup/restore_fingerprint.sql"
 
 
 def _read_expected(path: Path) -> dict[tuple[str, str], str]:

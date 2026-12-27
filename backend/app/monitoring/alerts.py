@@ -53,7 +53,7 @@ class QueueReader(Protocol):
     ) -> list[Task]: ...
 
 
-def _post(url: str, body: str) -> None:
+def post(url: str, body: str) -> None:
     # urllib, not httpx: httpx logs every address it calls, and here the address is the secret
     request = urllib.request.Request(url, data=body.encode(), method="POST")  # noqa: S310 - https, checked at start
     with urllib.request.urlopen(request, timeout=5):  # noqa: S310
@@ -66,7 +66,7 @@ class Alerts:
         urls: Mapping[str, str],
         *,
         clock: Callable[[], float] = time.monotonic,
-        send: Callable[[str, str], None] = _post,
+        send: Callable[[str, str], None] = post,
     ) -> None:
         self._urls = dict(urls)
         self._clock = clock
@@ -156,15 +156,19 @@ class Alerts:
         return True
 
 
+def ping_address(environ: Mapping[str, str], variable: str) -> str:
+    """The address in ``variable``, or "" when it is not set."""
+    url = environ.get(variable, "").strip().rstrip("/")
+    parts = urlsplit(url)
+    if url and (parts.scheme != "https" or not parts.hostname or parts.query or parts.fragment):
+        raise DatabaseConfigError(f"{variable} is not a plain https address")
+    return url
+
+
 def alerts_from_environ(environ: Mapping[str, str]) -> Alerts:
     urls: dict[str, str] = {}
     for name, variable in VARIABLES.items():
-        url = environ.get(variable, "").strip().rstrip("/")
-        if not url:
-            continue
-        parts = urlsplit(url)
-        if parts.scheme != "https" or not parts.hostname or parts.query or parts.fragment:
-            raise DatabaseConfigError(f"{variable} is not a plain https address")
-        urls[name] = url
+        if url := ping_address(environ, variable):
+            urls[name] = url
     logger.info("alerts on: %s", ", ".join(urls) or "none")
     return Alerts(urls)
