@@ -40,7 +40,7 @@ MUTATIONS: list[tuple[str, list[tuple[str, str, str]], str]] = [
         [
             (
                 RUNNER,
-                "            refusal = hook_gate_refusal(conn)\n",
+                "            refusal = hook_gate_refusal(conn, env)\n",
                 "            refusal = None\n",
             )
         ],
@@ -51,12 +51,12 @@ MUTATIONS: list[tuple[str, list[tuple[str, str, str]], str]] = [
         [
             (
                 RUNNER,
-                "            refusal = hook_gate_refusal(conn)\n"
+                "            refusal = hook_gate_refusal(conn, env)\n"
                 "            if refusal is not None:\n"
                 "                raise BootstrapError(refusal)\n"
                 "            execute_statements(conn, statements)\n",
                 "            execute_statements(conn, statements)\n"
-                "            refusal = hook_gate_refusal(conn)\n"
+                "            refusal = hook_gate_refusal(conn, env)\n"
                 "            if refusal is not None:\n"
                 "                raise BootstrapError(refusal)\n",
             )
@@ -316,7 +316,7 @@ MUTATIONS: list[tuple[str, list[tuple[str, str, str]], str]] = [
         [
             (
                 "app/db/hook_policy_gen.py",
-                "        verify_definitions(definitions, stage_a, stage_b, expected)\n",
+                "        verify_definitions(definitions, stage_a, stage_b, expected, optional)\n",
                 "",
             )
         ],

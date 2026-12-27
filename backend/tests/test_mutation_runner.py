@@ -100,7 +100,7 @@ def test_no_op_edits_are_not_confirmed(tmp_path: Path) -> None:
     assert run.apply_edits(tmp_path, [("f.py", "a = 1", "a = 1")]) == "write not confirmed in f.py"
 
 
-@pytest.mark.parametrize("stage", ["1.1", "1.2a", "1.2b", "1.2c"])
+@pytest.mark.parametrize("stage", list(run.STAGES))
 def test_specifications_are_well_formed_and_still_apply(stage: str) -> None:
     """Every pattern must exist in today's code, so no mutation silently becomes NOT APPLIED."""
     mutations = run.load_stage(stage)
@@ -124,7 +124,7 @@ def _mutated_sources(mutation: tuple[str, list[tuple[str, str, str]], str]) -> d
     return sources
 
 
-@pytest.mark.parametrize("stage", ["1.1", "1.2a", "1.2b", "1.2c"])
+@pytest.mark.parametrize("stage", list(run.STAGES))
 def test_mutated_python_sources_still_compile(stage: str) -> None:
     """A mutation that breaks syntax would be judged by an import error, not by a test."""
     for mutation in run.load_stage(stage):

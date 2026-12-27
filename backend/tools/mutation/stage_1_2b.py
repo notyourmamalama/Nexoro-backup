@@ -1465,7 +1465,7 @@ MUTATIONS: list[tuple[str, list[tuple[str, str, str]], str]] = [
         [
             (
                 "app/db/inspection.py",
-                "    validated = validated_policy()  # M3: only approvals backed by valid DECISIONS.md records",
+                "    validated = validated_policy(env)  # M3: only approvals backed by valid DECISIONS.md records",
                 '    _p = __import__("app.db.ddl_hook_policy", fromlist=["_"])\n    validated = __import__("app.db.approval_records", fromlist=["_"]).ValidatedPolicy(\n        _p.APPROVED_EVENT_TRIGGERS, _p.APPROVED_RLS_AUTO_ENABLE,\n        _p.SUPABASE_EVENT_TRIGGER_FACTS, (), True,\n    )',
             ),
         ],
