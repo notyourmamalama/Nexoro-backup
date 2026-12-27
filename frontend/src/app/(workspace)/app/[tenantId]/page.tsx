@@ -125,7 +125,7 @@ function Workspace() {
               disabled={busy || !lead}
               className="rounded-md border border-neutral-400 px-4 py-2 disabled:opacity-50"
             >
-              Open a conversation (to attach documents)
+              Open a conversation
             </button>
             {SUGGESTIONS.map((s) => (
               <button
