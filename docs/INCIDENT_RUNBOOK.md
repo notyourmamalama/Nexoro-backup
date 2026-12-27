@@ -1,6 +1,6 @@
 # Incident runbook (S8-T06 / M1)
 
-Status: **DRAFT, 2026-12-27. Not practised yet; section 9 lists what is missing.** Covers AUD-C6 and AUD-T5 (`docs/SECURITY_PLAN.md`).
+Status: **DRAFT, 2026-12-27. Stops practised on staging 2026-12-27, paper stories not yet; section 9 lists what is missing.** Covers AUD-C6 and AUD-T5 (`docs/SECURITY_PLAN.md`).
 Written for STAGING. Before the first real client: fill in section 8, repeat it for production, and have a qualified person review section 6.
 
 An incident is anything that may expose a client's data, let someone in who should not be, send something nobody approved, or stop the service.
@@ -27,11 +27,14 @@ Use the smallest stop that surely covers the problem. In doubt, the larger one.
 
 | Stop | Where | What it does | What it does NOT do |
 |---|---|---|---|
-| One agent | Studio → Emergency Controls → One agent | Its running tasks fail now; its queued tasks wait | Other agents carry on |
+| One agent | Studio → Emergency Controls → One agent. Needs two ids, see below | Its running tasks fail now; its queued tasks wait | Other agents carry on |
 | One client | Studio → Emergency Controls → One client workspace | The client loses access; its running tasks fail now | Does not cancel access at Google, Slack etc. |
 | Everything | Studio → Emergency Controls → All execution, every client | No new task starts; each running task stops at its next step; incoming messages are kept and wait | People can still sign in and read. A request already sent to an AI or email provider is not called back |
 | **Whole service** | Render → `nexoro-staging-api` and `nexoro-staging-worker` → Suspend | Nobody can use Nexoro, staff included | Data stays in Supabase. Google, Slack and other keys stay valid |
 
+- **Ids not at hand? Stop everything: that needs no id.** To find them: Studio → Client Workspaces → open the client by its workspace id → copy the agent's id from its AI workforce tab.
+  Agent Management stays empty until the client has been opened in that browser.
+- **Reload Studio before you trust what it shows.** A tab left in the background can show an old state.
 - Studio asks for a reason and writes it to the audit log. Stopped tasks stay failed after a resume; a person starts them again. After a client is resumed, its waiting tasks can take up to 5 minutes to start.
 - **Studio not opening, or an admin account may be stolen: go straight to "Whole service".** It needs only the Render account.
 - Suspending the worker makes the worker alert email arrive after about 15 minutes. That is expected.
@@ -46,10 +49,11 @@ Use the smallest stop that surely covers the problem. In doubt, the larger one.
 
 ### B. An admin account may be stolen (level 1)
 1. Suspend the API and the worker. **A token already issued works until it expires (1 hour by default)**, so changing the password alone is not enough.
-2. In Supabase → Authentication → Users, set a new password for that admin, or ban the account.
-3. Remove its authenticator (section 5), so the thief's app stops working too.
-4. Wait until every old token has expired (see 1), then resume the API.
-5. The admin signs in and sets up a new code. Read the audit log (section 7) for everything done under that account.
+2. The admin sets a new password at once: Studio sign-in page → **Forgot password?** → the link in the email. It works while the API is suspended and ends every open session.
+   Mailbox stolen too, or the admin cannot be reached: Supabase → Authentication → Users → the admin → **Ban user** instead. The Supabase page has no button that sets a password.
+3. Only if the thief may also have the phone or the authenticator app: section 5.
+4. Wait until every old token has expired: 1 hour after step 2. Then resume the API.
+5. The admin signs in (and sets up a new code after section 5). Read the audit log (section 7) for everything done under that account.
 
 ### C. The Supabase, Render, GitHub or email account is stolen (level 1)
 1. From a clean computer: change the password, sign out all sessions, check two-step sign-in and the recovery email and phone.
@@ -96,7 +100,7 @@ If it is being misused right now, cancel the old one first and accept the outage
 ## 5. Remove an admin's authenticator (tried on staging 2026-12-27: worked)
 Until the new code is set up, anyone with the password can set up their own. **Only for a confirmed person, and do all steps in one go.**
 1. Supabase → Authentication → Users → the admin → the button that removes the MFA factors. Not delete, not ban.
-2. If the account may be stolen, set a new password in the same visit.
+2. If the account may be stolen, do section 4, B first: removing the factors does not sign anyone out.
 3. In the authenticator app, delete **every** old Nexoro entry for this account. They look the same as the new one and their codes are refused.
 4. Open ONE private window, sign in, and scan the new QR code, with two devices if possible. Do not refresh: each new setup page cancels the QR code before it.
 5. Type the code the app shows now. Then sign out and in once: only the code is asked for.
@@ -125,7 +129,7 @@ Sources: [CERT-In directions, government note](https://pib.gov.in/PressReleasePa
 
 ## 7. Find out, recover, learn
 **Where to look**
-- **What staff did:** Supabase SQL editor, read-only: `SELECT at, admin_user_id, function, detail FROM nexoro.audit_logs ORDER BY at DESC LIMIT 100;`
+- **What staff did:** Supabase SQL editor, read-only: `SELECT at, admin_user_id, function, detail FROM nexoro.audit_logs ORDER BY at DESC LIMIT 100;` Times are UTC: add 5:30 for India.
 - **What agents did:** Studio → Agent Activity, and the client's own Tasks and Replies.
 - **Who signed in:** Supabase → Logs → Auth. **What the service did:** Render → Logs. Both are kept for a limited time, so **export them on the first day**.
 
@@ -149,7 +153,8 @@ No password or recovery code here.
 ## 9. Known gaps
 | Gap | Needed before |
 |---|---|
-| Practice run (section 10) | First real client |
+| Practice run (section 10): the live part passed 2026-12-27; the three paper stories were explained, not practised | First real client |
+| A list of workspace ids, kept with the contacts. Studio cannot list clients by name | First real client |
 | Contacts, second person, legal review of section 6 | First real client |
 | **No way to take admin rights away in Nexoro.** Today: ban the person in Supabase | A second admin |
 | Practised steps for changing `NEXORO_APP_DB_PASSWORD` | First real client |
@@ -158,6 +163,7 @@ No password or recovery code here.
 | Automatic backups (S8-T10) | First real client |
 
 ## 10. Practice run (about 45 minutes, staging, synthetic data)
+Exact steps and answers: `docs/INCIDENT_PRACTICE_RUN.md`.
 Read each story aloud, follow this runbook, and write down the time and every place where it was unclear. Only story 1 presses real buttons.
 1. **Live:** an agent sends odd replies. Stop the agent, then everything, check that a new task waits, resume, find both actions in the audit log.
 2. **On paper:** your laptop with Studio open is stolen. What is first? How long can the thief still act?
