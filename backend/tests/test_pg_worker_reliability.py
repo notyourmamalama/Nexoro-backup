@@ -155,10 +155,12 @@ def running(cluster: Cluster, task: UUID) -> bool:
 def test_a_model_call_longer_than_the_lease_keeps_its_claim_and_runs_exactly_once(
     cluster: Cluster, tenant: Tenant, launch: Any
 ) -> None:
-    task = tenant.task()
     a = launch(tenant, "w-a", 12)  # twice the 6 s lease
+    b = launch(tenant, "w-b", 12)  # one of the two looks for work the whole time
+    for p in (a, b):  # both up before there is work; a stop during start-up is not a clean exit
+        assert wait_until(lambda p=p: "worker started" in p.text(), 60, 0.1), p.text()[-1500:]
+    task = tenant.task()
     assert wait_until(lambda: running(cluster, task), 60, 0.1), a.text()[-1500:]
-    b = launch(tenant, "w-b", 12)  # a second worker, looking for work the whole time
     time.sleep(8)  # past the ORIGINAL lease
     assert state(cluster, task)[:2] == ("running", 1)
     assert (
