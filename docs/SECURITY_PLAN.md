@@ -64,7 +64,7 @@ conflict stated. It is never implemented quietly.
 | 8 | Browser execution isolation | Egress allow-list approved; detailed design **mandatory before Phase 7**, not designed | Yes (RG2, if browser tools enabled) |
 | 9 | File upload and storage | Designed (partly approved); malware scanning mandatory, not designed | Yes (RG1 if uploads enabled) |
 | 10 | API security, rate limiting, abuse | Two controls **Tested**; idempotency approved; rest Designed (outline) | Yes (RG1) |
-| 11 | Audit logs and incident response | Audit Designed; runbook mandatory, **not designed** | Yes (RG1) |
+| 11 | Audit logs and incident response | Audit Designed; runbook mandatory, **draft, not practised** | Yes (RG1) |
 | 12 | Backup and recovery | **Not designed** — mandatory (RPO/RTO, key escrow) | Yes (RG1) |
 | 13 | Database connection transport security (TLS, libpq environment, client authentication) | Engine protections implemented and tested offline (Stage 1.1, committed `13b9a3b`; CA certificate `3529a97`). Stage 1.2b TLS probes and channel-binding / SCRAM-only capability checks implemented and tested offline. **DBT-T5–T7 passed live before SCRAM enforcement** (A2, 2026-11-12, `nexoro-test`). **DBT-C7 (SCRAM-SHA-256 enforcement, L-3 Phase 2): implemented and tested offline only**; the post-enforcement live re-check of DBT-T5–T7 is **pending** (separate authorization). Channel binding not supported (V10); **RR-4 open** | Yes (RG1) |
 
@@ -670,7 +670,7 @@ provider; none of these are established by its documentation):**
 | AUD-C3 | Structured logs with request ID and tenant ID; no secrets (SEC-C4) | Designed (approved) |
 | AUD-C4 | Tenants see only their own audit trail; cross-tenant audit only through S4 (itself audited) | Designed (approved) |
 | AUD-C5 | Kill switches: pause all runs, suspend a tenant, disable a tool or integration, rotate the context key, revoke keys | Designed (proposed) |
-| AUD-C6 | Incident-response runbook: severity levels, contacts, contain → investigate → notify → recover → post-mortem; legal notification duties reviewed by a qualified person | **Not designed — mandatory** (§6, M1) |
+| AUD-C6 | Incident-response runbook: severity levels, contacts, contain → investigate → notify → recover → post-mortem; legal notification duties reviewed by a qualified person | **Draft** (`docs/INCIDENT_RUNBOOK.md`, 2026-12-27); contacts, legal review and practice run open. Still mandatory (§6, M1) |
 | AUD-C7 | Log retention period and external log destination | Not designed |
 
 **Tests**
