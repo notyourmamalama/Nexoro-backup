@@ -11,6 +11,7 @@ from app.files.service import FileSettings
 from app.files.storage import LocalFileStorage
 
 STORAGE_DIR_VARIABLE: Final = "NEXORO_FILE_STORAGE_DIR"
+UPLOADS_VARIABLE: Final = "NEXORO_UPLOADS"
 MAX_BYTES_VARIABLE: Final = "NEXORO_FILE_MAX_BYTES"
 PER_MESSAGE_VARIABLE: Final = "NEXORO_FILE_MAX_PER_MESSAGE"
 MAX_PAGES_VARIABLE: Final = "NEXORO_FILE_MAX_PDF_PAGES"
@@ -35,6 +36,15 @@ def storage_from_environ(environ: Mapping[str, str] | None = None) -> LocalFileS
     env = os.environ if environ is None else environ
     root = env.get(STORAGE_DIR_VARIABLE, "").strip()
     return LocalFileStorage(Path(root)) if root else None
+
+
+def uploads_from_environ(environ: Mapping[str, str] | None = None) -> bool:
+    """Whether clients may send files at all. Off unless ``on``: nothing scans them yet (M3)."""
+    env = os.environ if environ is None else environ
+    value = env.get(UPLOADS_VARIABLE, "").strip() or "off"
+    if value not in ("on", "off"):
+        raise ValueError(f"{UPLOADS_VARIABLE} must be on or off")
+    return value == "on"
 
 
 def settings_from_environ(environ: Mapping[str, str] | None = None) -> FileSettings:

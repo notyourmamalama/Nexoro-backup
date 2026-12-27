@@ -193,7 +193,7 @@ class World:
 def build_world(*, registry: Mapping[TenantRole, frozenset[Permission]] | None = None) -> World:
     """A fully wired app. Users: ``owner_a`` (owner of A, viewer of B), ``member_a``, ``viewer_a``,
     ``outsider`` (no memberships), ``admin`` (platform admin, no memberships), ``inactive``."""
-    app = create_app(Settings(_env_file=None, environment="test"))
+    app = create_app(Settings(_env_file=None, environment="test"), uploads_allowed=True)
     verifier = FakeTokenVerifier()
     users = FakeUserDirectory()
     memberships = FakeMembershipDirectory()

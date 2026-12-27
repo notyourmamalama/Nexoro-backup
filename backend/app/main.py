@@ -77,6 +77,7 @@ def create_app(
     files: PostgresFileRepository | None = None,
     file_storage: FileStorage | None = None,
     file_settings: FileSettings | None = None,
+    uploads_allowed: bool = False,
     readiness: Mapping[str, Callable[[], None]] | None = None,
     tier_aliases: Mapping[str, str] | None = None,
     channels: ChannelRepository | None = None,
@@ -175,6 +176,7 @@ def create_app(
     app.state.file_repository = files
     app.state.file_storage = file_storage
     app.state.file_settings = file_settings
+    app.state.uploads_allowed = uploads_allowed  # off: every route that takes a file answers 403
     app.state.tier_aliases = (
         dict(tier_aliases) if tier_aliases else None
     )  # tier -> gateway alias for turns

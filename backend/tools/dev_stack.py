@@ -477,6 +477,7 @@ def runtime_env(args: argparse.Namespace, ref: str, url: str, storage: str) -> d
         "NEXORO_ESCALATION": json.dumps({"targets": {}, "tier_aliases": {t: t for t in ALIASES}}),
         "NEXORO_WORKER_POLL_SECONDS": "0.5",
         "NEXORO_FILE_STORAGE_DIR": storage,
+        "NEXORO_UPLOADS": os.environ.get("NEXORO_UPLOADS", "on"),  # local synthetic files only
         "AUTH_JWT_ALGORITHMS": "ES256",
         **provider_key,
     }

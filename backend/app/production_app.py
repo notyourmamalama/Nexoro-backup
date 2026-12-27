@@ -62,7 +62,7 @@ from app.execution.runtime import (
     model_keys_check,
 )
 from app.files.postgres import PostgresFileRepository
-from app.files.wiring import settings_from_environ, storage_from_environ
+from app.files.wiring import settings_from_environ, storage_from_environ, uploads_from_environ
 from app.knowledge.postgres import PostgresKnowledgeRepository
 from app.llm.config import ModelConfigError, load_model_settings
 from app.memory.postgres import PostgresRepository as PostgresMemoryRepository
@@ -161,6 +161,7 @@ def build_api(environ: Mapping[str, str], engine: Engine, settings: Settings) ->
         draft_ledger=PostgresDraftLedger(engine, signer),
         file_storage=storage_from_environ(environ),
         file_settings=settings_from_environ(environ),
+        uploads_allowed=uploads_from_environ(environ),
         readiness=checks,
         tier_aliases=models.tier_aliases if models is not None else None,
         webhook_identities=identities.resolve,

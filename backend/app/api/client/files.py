@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from starlette.concurrency import run_in_threadpool
 
 from app.api.client.memory import get_memory_service  # noqa: I001
-from app.api.deps import no_store, parse_tenant_id, require
+from app.api.deps import no_store, parse_tenant_id, require, require_uploads
 from app.core.security.contracts import Permission, TenantPrincipal
 from app.core.security.infrastructure import InfrastructureReason, InfrastructureUnavailableError
 from app.files.models import FileOut, file_out
@@ -68,6 +68,7 @@ async def _body(request: Request, limit: int) -> bytes:
     "/conversations/{conversation_id}/files",
     response_model=FileOut,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_uploads)],
 )
 async def upload_file(
     conversation_id: str,
@@ -89,6 +90,13 @@ async def upload_file(
     except UploadRefusedError as error:
         raise _refuse(error) from None
     return file_out(record)
+
+
+@router.get("/uploads")
+def uploads_allowed(request: Request, _: Principal) -> dict[str, bool]:
+    """Whether the chat may offer to attach a file. The upload itself is checked again."""
+    state = request.app.state
+    return {"allowed": state.uploads_allowed and state.file_storage is not None}
 
 
 @router.get("/conversations/{conversation_id}/files", response_model=list[FileOut])

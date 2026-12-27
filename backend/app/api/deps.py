@@ -15,7 +15,7 @@ from functools import lru_cache
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, Request, Response
+from fastapi import Depends, HTTPException, Request, Response
 from fastapi import Path as PathParam
 
 from app.core.config import get_settings
@@ -219,3 +219,11 @@ class TenantGuard:
 def require(permission: Permission) -> TenantGuard:
     """Build the guard a client route declares: ``Depends(require(Permission.TENANT_READ))``."""
     return TenantGuard(permission)
+
+
+def require_uploads(
+    request: Request, _: Annotated[TenantPrincipal, Depends(require(Permission.TENANT_READ))]
+) -> None:
+    """Guard of every route that accepts a client's file: off unless switched on."""
+    if not getattr(request.app.state, "uploads_allowed", False):
+        raise HTTPException(status_code=403, detail="uploads_off")

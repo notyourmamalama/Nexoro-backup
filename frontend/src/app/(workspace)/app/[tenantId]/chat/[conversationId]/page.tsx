@@ -8,7 +8,7 @@ import { DraftChip, FileCard, useDrafts } from "@/components/attachments";
 import { EmailAnswer } from "@/components/email-answer";
 import { TurnProgress } from "@/components/turn-progress";
 import { useGuard } from "@/components/use-guard";
-import { getMe, listMessages, sendTurn, type Message } from "@/lib/api/nexoro";
+import { getMe, listMessages, sendTurn, uploadsAllowed, type Message } from "@/lib/api/nexoro";
 import { ACCEPT, canSend, readyIds } from "@/lib/api/files";
 import { turnTask } from "@/lib/api/timeline";
 
@@ -18,6 +18,7 @@ function Chat() {
   const { signedOut, explain } = useGuard();
   const [messages, setMessages] = useState<Message[]>([]);
   const [owner, setOwner] = useState(false);
+  const [files, setFiles] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -60,6 +61,15 @@ function Chat() {
           setOwner(me.memberships.some((m) => m.tenant_id === tenantId && m.role === "owner"));
       })
       .catch(() => {}); // only hides the email button; the message list reports any real problem
+    return () => {
+      off = true;
+    };
+  }, [tenantId]);
+  useEffect(() => {
+    let off = false;
+    void uploadsAllowed(tenantId).then((allowed) => {
+      if (!off) setFiles(allowed);
+    });
     return () => {
       off = true;
     };
@@ -176,15 +186,17 @@ function Chat() {
             e.target.value = "";
           }}
         />
-        <button
-          type="button"
-          onClick={() => picker.current?.click()}
-          aria-label="Attach a file"
-          title="Attach a PDF or text file"
-          className="rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700"
-        >
-          📎
-        </button>
+        {files ? (
+          <button
+            type="button"
+            onClick={() => picker.current?.click()}
+            aria-label="Attach a file"
+            title="Attach a PDF or text file"
+            className="rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700"
+          >
+            📎
+          </button>
+        ) : null}
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}

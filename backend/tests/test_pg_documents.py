@@ -171,6 +171,7 @@ class Product:
             {},
         )
         env["NEXORO_FILE_STORAGE_DIR"] = str(self.storage)
+        env["NEXORO_UPLOADS"] = "on"
         env.update(limits)
         self.worker_env = env
         self.client = TestClient(

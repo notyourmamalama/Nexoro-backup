@@ -114,6 +114,12 @@ export const sendTurn = (
     method: "POST",
     body: { content, idempotency_key: key, attachment_ids: files },
   });
+/** Whether this server takes files at all. Not knowing counts as no: the button is only shown when it works. */
+export const uploadsAllowed = (t: string) =>
+  apiFetch<{ allowed: boolean }>(`${tenant(t)}/uploads`).then(
+    (answer) => answer.allowed === true,
+    () => false,
+  );
 export const uploadFile = (t: string, c: string, file: File) =>
   apiFetch<FileInfo>(
     `${tenant(t)}/conversations/${c}/files?filename=${encodeURIComponent(file.name)}`,

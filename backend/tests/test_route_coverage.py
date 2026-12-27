@@ -67,6 +67,7 @@ MEMORY_PATHS = {
         "/conversations/{conversation_id}/files",
         "/files/{file_id}",
         "/files/{file_id}/content",
+        "/uploads",
         "/context",
     )
 }

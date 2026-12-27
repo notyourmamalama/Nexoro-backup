@@ -30,6 +30,8 @@ Fixed in the file: `ENVIRONMENT=staging`, `LOG_LEVEL`, `DATABASE_SSL_ROOT_CERT=/
 API only: `CORS_ORIGINS`. Worker only: `NEXORO_DISPATCHER_KEY_ID`, `NEXORO_DISPATCHER_KEY`. The worker's clients come from the database (`NEXORO_DISPATCH_SOURCE=database`, needs migration `dp1_0001`), not from an environment list.
 Worker only, optional: `NEXORO_ALERT_WORKER_URL`, `NEXORO_ALERT_FAILURES_URL`, `NEXORO_ALERT_QUEUE_URL` (secret ping addresses; setup in `docs/S8-T05_ALERTS_OPTIONS.md`).
 
+**Leave unset:** `NEXORO_UPLOADS`. Clients cannot send files unless it is `on`, and it must stay off until files are scanned (M3, `docs/S8-T06_UPLOAD_SAFETY_OPTIONS.md`).
+
 **Not yet listed (add when the feature is wanted):** `NEXORO_MODEL_ROUTES`, `NEXORO_MODEL_ALLOWED`, `NEXORO_MODEL_DEFAULT_ALLOWED` (the aliases every client without its own entry may use; set it with the routes so a new client can use a model without a restart),
 `NEXORO_PROVIDER_KEY_VARIABLES` and the provider key variable it names (model tasks); `NEXORO_SANDBOX_BACKEND`,
 `NEXORO_E2B_API_KEY` (sandboxes; the E2B provision limit is exhausted, D2); the Gmail variables. The API and

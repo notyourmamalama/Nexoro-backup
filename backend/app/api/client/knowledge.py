@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api.client.memory import get_memory_repository, get_memory_service
 from app.api.client.tasks import get_task_repository
-from app.api.deps import no_store, parse_tenant_id, require
+from app.api.deps import no_store, parse_tenant_id, require, require_uploads
 from app.core.security.contracts import Permission, TenantPrincipal
 from app.core.security.infrastructure import InfrastructureReason, InfrastructureUnavailableError
 from app.knowledge.models import (
@@ -105,7 +105,9 @@ def _media_type(request: Request) -> str:
 # ---------------------------------------------------------------------- sources
 
 
-@router.post("/knowledge/sources", response_model=SourceOut)
+@router.post(
+    "/knowledge/sources", response_model=SourceOut, dependencies=[Depends(require_uploads)]
+)
 async def upload_source(
     request: Request,
     response: Response,
@@ -130,7 +132,11 @@ async def upload_source(
     return SourceOut.model_validate(source.model_dump(exclude={"tenant_id"}))
 
 
-@router.put("/knowledge/sources/{source_id}", response_model=SourceOut)
+@router.put(
+    "/knowledge/sources/{source_id}",
+    response_model=SourceOut,
+    dependencies=[Depends(require_uploads)],
+)
 async def replace_source(
     source_id: str,
     request: Request,

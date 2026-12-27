@@ -590,7 +590,7 @@ provider; none of these are established by its documentation):**
 | FILE-C4 | Short-lived signed upload and download URLs | Designed (approved, AS6–AS7) |
 | FILE-C5 | Server-side size and type allow-lists, checking file content as well as the declared type | Designed (proposed) |
 | FILE-C6 | Downloads served as attachments with no content sniffing; user HTML or SVG never rendered inline | Designed (proposed) |
-| FILE-C7 | Malware scanning of uploads | **Not designed — mandatory** (§6, M3) |
+| FILE-C7 | Malware scanning of uploads | **Not built; uploads are off instead** (owner, 2026-12-27; `NEXORO_UPLOADS`, `docs/S8-T06_UPLOAD_SAFETY_OPTIONS.md`). Mandatory before uploads are switched on (§6, M3) |
 | FILE-C8 | Uploaded content treated as untrusted agent input (4.7) | Designed (approved, rule 6) |
 
 **Tests**
