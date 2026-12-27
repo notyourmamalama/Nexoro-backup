@@ -70,6 +70,7 @@ export function SecondStep({
         <div className="lg-setup">
           <ol>
             <li>Install an authenticator app, such as Google Authenticator.</li>
+            <li>Delete any older Nexoro entry in your app first.</li>
             <li>
               Scan this picture with it. Scan it with a second device too, in case you lose one.
             </li>

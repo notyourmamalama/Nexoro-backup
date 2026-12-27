@@ -1,6 +1,6 @@
 # Incident runbook (S8-T06 / M1)
 
-Status: **DRAFT, 2026-12-27. Not practised yet; section 9 lists what is untested or missing.** Covers AUD-C6 and AUD-T5 (`docs/SECURITY_PLAN.md`).
+Status: **DRAFT, 2026-12-27. Not practised yet; section 9 lists what is missing.** Covers AUD-C6 and AUD-T5 (`docs/SECURITY_PLAN.md`).
 Written for STAGING. Before the first real client: fill in section 8, repeat it for production, and have a qualified person review section 6.
 
 An incident is anything that may expose a client's data, let someone in who should not be, send something nobody approved, or stop the service.
@@ -93,14 +93,16 @@ If it is being misused right now, cancel the old one first and accept the outage
 1. Use the second device that scanned the QR code.
 2. No second device: check who is asking by a phone call to a known number, then section 5.
 
-## 5. Remove an admin's authenticator (UNTESTED: try it on staging first)
-This lets the next person with the password set up a new code. **Only for a confirmed person.**
-1. Supabase → Authentication → Users → the admin. If the page offers to remove their MFA factors, use it.
-2. If it does not, use Supabase's admin API ("delete a factor for a user"). It needs the service-role key, so do not improvise: a small tool is on the list in section 9.
-3. If the account may be stolen, set a new password in the same visit.
-4. The admin signs in at once and scans the new QR code with two devices.
+## 5. Remove an admin's authenticator (tried on staging 2026-12-27: worked)
+Until the new code is set up, anyone with the password can set up their own. **Only for a confirmed person, and do all steps in one go.**
+1. Supabase → Authentication → Users → the admin → the button that removes the MFA factors. Not delete, not ban.
+2. If the account may be stolen, set a new password in the same visit.
+3. In the authenticator app, delete **every** old Nexoro entry for this account. They look the same as the new one and their codes are refused.
+4. Open ONE private window, sign in, and scan the new QR code, with two devices if possible. Do not refresh: each new setup page cancels the QR code before it.
+5. Type the code the app shows now. Then sign out and in once: only the code is asked for.
 
-Supabase says removing a working authenticator signs the person out everywhere. A token already issued may still work until it expires.
+"That code was not accepted" again and again: start again from step 3, and check that the phone sets its time automatically.
+A session that was already open may keep working until its token expires (not checked). If that matters, suspend the API first (section 4, B).
 
 ## 6. Who must be told
 **This is a starting point, not legal advice. A qualified person must confirm which rules apply to Nexoro and its clients before real customer data.**
@@ -149,7 +151,6 @@ No password or recovery code here.
 |---|---|
 | Practice run (section 10) | First real client |
 | Contacts, second person, legal review of section 6 | First real client |
-| Remove an authenticator: try it on staging; build a small tool if the dashboard has no button | First real client |
 | **No way to take admin rights away in Nexoro.** Today: ban the person in Supabase | A second admin |
 | Practised steps for changing `NEXORO_APP_DB_PASSWORD` | First real client |
 | Re-lock tool for the credential key | First real client |

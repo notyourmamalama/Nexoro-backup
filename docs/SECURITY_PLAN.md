@@ -97,7 +97,7 @@ pre-Phase-1 review; AS1–AS9 and V1–V9 are defined in `DECISIONS.md`.
 | AUTH-C6 | Non-members get **404**, not 403, so tenant existence is not revealed | Designed (approved) |
 | AUTH-C7 | Invite-only accounts; public sign-up disabled in Supabase Auth | Designed (approved, D6/E1) |
 | AUTH-C8 | Tokens never in URLs or logs; WebSocket authenticates with a token sent in its first message | Designed (approved) |
-| AUTH-C9 | Strong second factor (MFA) for platform admins | **Designed (owner-approved 2026-12-26)**, `docs/S8-T06_ADMIN_MFA_DESIGN.md`; API rule and screens live on staging, owner's checks passed 2026-12-27; lost-phone steps untested. Still mandatory (§6, M4) |
+| AUTH-C9 | Strong second factor (MFA) for platform admins | **Designed (owner-approved 2026-12-26)**, `docs/S8-T06_ADMIN_MFA_DESIGN.md`; API rule and screens live on staging, owner's checks and the lost-phone steps passed 2026-12-27. Still mandatory (§6, M4) |
 | AUTH-C10 | Production disables interactive API docs; CORS allows only configured origins | **Tested** (Phase 0 unit tests; also checked against a local live server). Not yet verified in a deployed environment |
 
 **Tests**
