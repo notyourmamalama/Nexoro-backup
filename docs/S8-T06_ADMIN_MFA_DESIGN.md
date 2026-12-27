@@ -1,6 +1,6 @@
 # S8-T06 / M4: a second sign-in step for platform admins (DESIGN, 2026-12-26)
 
-Status: **D1 to D3 APPROVED by the owner (2026-12-26). The API rule and the screens are built and tested locally against a stand-in for Supabase. NOT deployed; the check on staging with real Supabase is open.** Covers AUTH-C9 and ADM-C7 (`docs/SECURITY_PLAN.md`), required before real customer data (RG1).
+Status: **D1 to D3 APPROVED by the owner (2026-12-26). The API rule and the screens are built and tested locally against a stand-in for Supabase. Live on staging, where the owner's four checks passed on 2026-12-27 (`docs/evidence/S8-T06.md`). The lost-phone steps are untested.** Covers AUTH-C9 and ADM-C7 (`docs/SECURITY_PLAN.md`), required before real customer data (RG1).
 
 ## The problem
 A platform admin can manage every client from Master Studio. Today a stolen password is enough to do so.
