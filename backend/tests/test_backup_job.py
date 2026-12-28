@@ -16,14 +16,15 @@ import pytest
 
 from app.backup import copying, job
 from app.backup.copying import DrillError
-from tests.pg_support import Cluster, pg_bin, provisioned_cluster, scalar
+from tests.pg_support import Cluster, pg_bin, provisioned_cluster, scalar, wait_until
 from tests.test_restore_hosted import connection, supabase_like
-from tools import backup_open
+from tools import backup_login, backup_open
 from tools import restore_hosted as drill
 
 BIN = pg_bin()
 needs_pg = pytest.mark.skipif(BIN is None, reason="set NEXORO_IT_PG_BIN")
 PING = "https://watch.example/secret-address"
+LOGIN_PASSWORD = "it-backup-password-0123456789-abcdef"
 GOOD = ["listBuckets", "writeFiles", "writeFileRetentions"]
 
 
@@ -76,8 +77,7 @@ def source() -> Iterator[Cluster]:
             conn.execute("GRANT nexoro_owner TO boss")
         # as Supabase's ``postgres``, which is not a superuser
         with cluster.admin() as conn:
-            conn.execute("CREATE ROLE backup_reader LOGIN BYPASSRLS CONNECTION LIMIT 3")
-            conn.execute("GRANT pg_read_all_data TO backup_reader")
+            conn.execute(backup_login.statements(LOGIN_PASSWORD).encode())
         with psycopg.connect(**{**connection(cluster), "user": "boss"}) as conn:
             for _ in range(2):
                 user, tenant = uuid4(), uuid4()
@@ -112,6 +112,65 @@ def test_the_backup_login_reads_everything_and_writes_nothing(source: Cluster) -
         ):
             conn.execute(sql.encode())
     assert "no-select" not in copying.fingerprint(reader(source))
+
+
+@needs_pg
+def test_the_printed_sql_sets_the_shown_password_and_not_a_masked_one(source: Cluster) -> None:
+    assert LOGIN_PASSWORD not in backup_login.statements(LOGIN_PASSWORD)
+    hba = source.data / "pg_hba.conf"
+    trusting = hba.read_text()
+    try:
+        hba.write_text(f"host all backup_reader 127.0.0.1/32 scram-sha-256\n{trusting}")
+        with psycopg.connect(**{**connection(source), "user": "boss"}, autocommit=True) as boss:
+            boss.execute("SELECT pg_reload_conf()")
+        assert wait_until(lambda: not signs_in(source, "**********"))
+        assert signs_in(source, LOGIN_PASSWORD)
+    finally:
+        hba.write_text(trusting)
+        with psycopg.connect(**{**connection(source), "user": "boss"}, autocommit=True) as boss:
+            boss.execute("SELECT pg_reload_conf()")
+        assert wait_until(lambda: signs_in(source, "anything"))
+
+
+def signs_in(cluster: Cluster, password: str) -> bool:
+    try:
+        psycopg.connect(**reader(cluster), password=password).close()
+    except psycopg.OperationalError:
+        return False
+    return True
+
+
+@needs_pg
+def test_the_login_check_passes_and_notices_any_right_to_change(
+    source: Cluster, capsys: Any
+) -> None:
+    assert BIN is not None
+    assert backup_login.check(reader(source), BIN)
+    boss = {**connection(source), "user": "boss"}
+    for grant, undo, shown in (
+        (
+            "GRANT UPDATE (email) ON auth.users TO backup_reader",
+            "REVOKE UPDATE (email) ON auth.users FROM backup_reader",
+            "table auth.users",
+        ),
+        (
+            "GRANT CREATE ON SCHEMA nexoro TO backup_reader",
+            "REVOKE CREATE ON SCHEMA nexoro FROM backup_reader",
+            "schema nexoro",
+        ),
+        (
+            "GRANT nexoro_owner TO backup_reader",
+            "REVOKE nexoro_owner FROM backup_reader",
+            "member of nexoro_owner",
+        ),
+    ):
+        with psycopg.connect(**boss, autocommit=True) as conn:
+            conn.execute(grant.encode())
+            try:
+                assert not backup_login.check(reader(source), BIN)
+            finally:
+                conn.execute(undo.encode())
+        assert shown in capsys.readouterr().out
 
 
 @needs_pg

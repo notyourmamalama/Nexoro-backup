@@ -1,6 +1,6 @@
 # S8-T10: automatic backups (OPTIONS, 2026-12-27)
 
-Status: **D1 to D4 approved by the owner (2026-12-27); built and tested on this computer only. Nothing bought, deployed or switched on.** Prices and limits were read from the providers' pages on 2026-12-27.
+Status: **D1 to D4 approved by the owner (2026-12-27); built and tested on this computer; the read-only login exists on staging. Nothing bought, deployed or switched on.** Prices and limits were read from the providers' pages on 2026-12-27.
 
 **Must prove:** "Backups run automatically and one of them restores successfully." Needed before the first real client.
 **Targets already chosen for real clients** (`docs/M2_BACKUP_TARGETS_OPTIONS.md`, B): lose at most 24 hours of work, be back within 4 hours.
@@ -59,7 +59,7 @@ Status: **D1 to D4 approved by the owner (2026-12-27); built and tested on this 
 
 **Choose Backblaze B2.** Staging's copy was about 0.7 MB, so 30 days of copies is under 100 MB: free.
 
-## Built (2026-12-27, local tests only)
+## Built (local tests)
 - **Job:** `backend/app/backup/job.py`, image `backend/Dockerfile.backup` (not built yet: there is no Docker on this computer).
 - **Your side:** `backend/tools/backup_open.py` makes the key pair and opens a stored copy; `tools/restore_hosted.py` restores it.
 - **Tests:** `backend/tests/test_backup_job.py`, on a local PostgreSQL with a stand-in for Backblaze:
@@ -70,8 +70,12 @@ Status: **D1 to D4 approved by the owner (2026-12-27); built and tested on this 
 - **Changed from the plan:** the job cannot compare its size with the last copy, because its storage key may not read. It refuses an empty copy and
   reports the size with each run instead.
 
+## Proved on staging
+- **The read-only login (2026-12-28).** The owner created `backup_reader` with `tools/backup_login.py` and pasted the check's result:
+  `PASS: one full copy made, 736387 bytes, and deleted`. The check passes only if the login holds no right to change the Nexoro, sign-in,
+  storage or public tables. It reads the whole database, so its password is as sensitive as a backup. To undo: `DROP ROLE backup_reader;`
+
 ## Still to prove, on the real services
-- **Whether Supabase allows the read-only login** (`backup_reader`: `BYPASSRLS` plus `pg_read_all_data`). If it does not, stop and ask the owner.
 - That Backblaze's key and 30-day lock work as documented, and that locked copies are cleaned up after 30 days (a rule set on the bucket).
 - The image, the schedule, the missed-backup email, and a restore of a copy the job made by itself: only that meets the task.
 - **Being back within 4 hours.** The data load took 12 minutes for a tiny database; the steps after it were never practised.
