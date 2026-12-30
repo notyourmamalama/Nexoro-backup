@@ -9,7 +9,12 @@ from uuid import uuid4
 
 import pytest
 
-from app.sandbox.browser_driver import BrowserDriver, DriverRefusal, NavigationBlocked
+from app.sandbox.browser_driver import (
+    BrowserDriver,
+    DriverRefusal,
+    NavigationBlocked,
+    RawPage,
+)
 from app.sandbox.egress import EgressPolicy
 from app.sandbox.environment import CredentialRejected, environment_key, issue
 from tests.fake_browser import El, FakeBrowserEngine, Spec
@@ -281,3 +286,23 @@ def test_back_returns_to_the_previous_page(env: Env) -> None:
     page = env.call("browser.navigate", url=HOME)
     env.call("browser.click", ref=env.refs(page)["Next"])
     assert env.call("browser.back")["url"] == HOME
+
+
+def test_a_screenshot_needs_a_screen_and_a_page_the_policy_allows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    shot = {"width": 2, "height": 1, "image": "aa"}
+    with pytest.raises(DriverRefusal, match="action_refused"):
+        Env().call("computer.screenshot")
+    rig = Env(screen=lambda: shot)
+    for url, allowed in (("about:blank", True), (HOME, True), ("https://evil.test/", False)):
+        monkeypatch.setattr(rig.engine, "snapshot", lambda u=url: RawPage(u, "", ""))
+        if allowed:
+            assert rig.call("computer.screenshot")["image"] == "aa"
+        else:
+            with pytest.raises(DriverRefusal, match="redirect_outside_policy"):
+                rig.call("computer.screenshot")
+    with pytest.raises(DriverRefusal, match="action_refused"):  # no field is accepted
+        rig.call("computer.screenshot", region="all")
+    with pytest.raises(DriverRefusal, match="action_refused"):  # not before S4-T17
+        rig.call("computer.click", x=1, y=1)

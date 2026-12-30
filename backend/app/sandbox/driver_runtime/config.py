@@ -27,6 +27,9 @@ MAX_LIFETIME_SECONDS = (
     3600  # the daemon exits on its own: a backstop behind the provider's sandbox timeout
 )
 _FIELDS = {"key", "handle", "tenant", "agent", "task", "attempt", "policy", "hosts"}
+DISPLAY = ":99"  # the virtual screen of a desktop
+DISPLAY_SOCKET = "/tmp/.X11-unix/X99"  # noqa: S108 - where every X server puts it
+SCREEN_WIDTH, SCREEN_HEIGHT = 1024, 768  # inside the computer connector's limits
 
 
 class ConfigError(Exception):
@@ -44,6 +47,13 @@ class DriverConfig:
     task: UUID
     attempt: int
     policy: EgressPolicy
+    desktop: bool = False
+
+
+def _flag(value: object) -> bool:
+    if not isinstance(value, bool):
+        raise ConfigError
+    return value
 
 
 def parse_config(raw: str) -> DriverConfig:
@@ -51,7 +61,7 @@ def parse_config(raw: str) -> DriverConfig:
     entries, and a policy digest that matches those hosts. Anything else is ``ConfigError``."""
     try:
         data = json.loads(raw)
-        if not isinstance(data, dict) or set(data) != _FIELDS:
+        if not isinstance(data, dict) or set(data) - {"desktop"} != _FIELDS:
             raise ConfigError
         key = bytes.fromhex(data["key"])
         handle, hosts = data["handle"], data["hosts"]
@@ -70,7 +80,7 @@ def parse_config(raw: str) -> DriverConfig:
             raise ConfigError  # the hosts must be canonical and match the digest the credentials carry
         return DriverConfig(
             key, handle, UUID(data["tenant"]), UUID(data["agent"]), UUID(data["task"]),
-            data["attempt"], policy,
+            data["attempt"], policy, _flag(data.get("desktop", False)),
         )  # fmt: skip
     except ConfigError:
         raise

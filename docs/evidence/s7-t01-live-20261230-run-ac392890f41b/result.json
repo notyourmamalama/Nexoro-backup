@@ -1,0 +1,67 @@
+{
+  "scope": "in-memory repositories; not the hosted worker or API",
+  "template": "nexoro-desktop",
+  "ready_seconds": [
+    30.2,
+    30.2,
+    13.4
+  ],
+  "ledger_attempts": 18,
+  "checks": [
+    {
+      "name": "all three tasks completed",
+      "ok": true,
+      "detail": "completed/ok completed/ok completed/ok"
+    },
+    {
+      "name": "both agents' machines existed and answered at the same moment",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "each belonged to its own agent",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "a second task of a working agent got no desktop",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "three different machines: two for agent A, one for agent B",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "each agent was on its own page",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "every picture shows a whole screen, and no two are the same",
+      "ok": true,
+      "detail": "sizes=[94292, 44224, 27240]"
+    },
+    {
+      "name": "every desktop is closed after its task",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "a destroyed machine no longer answers",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no machine of these tasks runs at the provider",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no key in results, audit or records",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

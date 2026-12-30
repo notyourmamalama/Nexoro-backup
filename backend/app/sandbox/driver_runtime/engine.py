@@ -111,7 +111,12 @@ class PlaywrightEngine:
 
     @classmethod
     def connect(
-        cls, cdp_url: str, gate: RequestGate, *, factory: Callable[[], Any] | None = None
+        cls,
+        cdp_url: str,
+        gate: RequestGate,
+        *,
+        factory: Callable[[], Any] | None = None,
+        desktop: bool = False,
     ) -> "PlaywrightEngine":
         if factory is None:
             from playwright.sync_api import sync_playwright  # lazy: only the template has it
@@ -123,6 +128,7 @@ class PlaywrightEngine:
             context = browser.new_context(
                 accept_downloads=False, service_workers="block", permissions=[], java_script_enabled=True,
                 ignore_https_errors=False, locale="en-US",
+                **({"no_viewport": True} if desktop else {}),  # the page is as large as its window
             )  # fmt: skip
             return cls(handles, browser, context, context.new_page(), gate)
         except Exception:

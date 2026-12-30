@@ -29,6 +29,8 @@ from app.sandbox.driver_runtime.config import (
     CDP_HOST,
     CDP_PORT,
     CONFIG_PATH,
+    DISPLAY,
+    DISPLAY_SOCKET,
     DRIVER_USER,
     RUN_DIR,
     SOCKET_PATH,
@@ -37,6 +39,7 @@ from app.sandbox.driver_runtime.config import (
     parse_config,
 )
 
+DISPLAY_WAIT = 5.0
 BROWSER_WAIT = 30.0
 DAEMON_WAIT = 30.0
 PING_WAIT = 5.0  # the daemon has said ``ready``: it must also answer, quickly
@@ -45,7 +48,7 @@ TAIL = 1500  # bytes of each log shown on a failure
 REASONS = {
     2: "config_invalid", 3: "browser_not_installed", 4: "browser_spawn_failed", 5: "run_dir_failed",
     6: "browser_not_ready", 7: "daemon_spawn_failed", 8: "daemon_not_ready", 9: "daemon_not_answering",
-    10: "key_file_not_removed",
+    10: "key_file_not_removed", 11: "display_not_ready",
 }  # fmt: skip
 KEY_FILE_NOT_REMOVED = 10  # a SECURITY failure: the environment key would still be on disk
 PYTHON = "/opt/nexoro/venv/bin/python"
@@ -125,6 +128,22 @@ def _report(code: int, log_dir: str, key_file_left: bool = False) -> None:
     print("\n".join(lines), file=sys.stderr)  # noqa: T201 - the one place this module prints
 
 
+def display_ready(path: str = DISPLAY_SOCKET) -> bool:
+    """The virtual screen accepts a connection."""
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:  # type: ignore[attr-defined,unused-ignore]
+            sock.settimeout(1)
+            sock.connect(path)
+        return True
+    except OSError:
+        return False
+
+
+def browser_environment(desktop: bool) -> dict[str, str]:
+    env = {"HOME": f"/home/{BROWSER_USER}", "PATH": "/usr/bin:/bin"}
+    return {**env, "DISPLAY": DISPLAY} if desktop else env
+
+
 def _wait(
     check: Callable[[], bool], seconds: float, process: Any, sleep: Callable[[float], None]
 ) -> bool:
@@ -175,6 +194,7 @@ def _start(
     *,
     spawn: Callable[[list[str], str, dict[str, str]], Any] = _spawn,
     browser_ready: Callable[[], bool] = cdp_ready,
+    screen_ready: Callable[[], bool] = display_ready,
     ping: Callable[[], bool] = _ping,
     config_path: str = CONFIG_PATH,
     run_dir: str = RUN_DIR,
@@ -212,13 +232,23 @@ def _start(
         os.makedirs(LOG_DIR, mode=0o700, exist_ok=True)
     except OSError:
         pass  # no logs then: diagnostics never decide whether the environment starts
-    browser_env = {"HOME": f"/home/{BROWSER_USER}", "PATH": "/usr/bin:/bin"}
+    browser_env = browser_environment(config.desktop)
+    if config.desktop:
+        try:
+            display = spawn(launcher.display_args(), BROWSER_USER, browser_env)
+        except OSError:
+            return 11
+        started.append(display)
+        if not _wait(screen_ready, DISPLAY_WAIT, display, sleep):
+            return fail(11)
     try:
         browser = spawn(
-            launcher.chromium_args(binary, config.policy.hosts), BROWSER_USER, browser_env
+            launcher.chromium_args(binary, config.policy.hosts, config.desktop),
+            BROWSER_USER,
+            browser_env,
         )
     except OSError:
-        return 4
+        return fail(4)
     started.append(browser)
     if not _wait(browser_ready, BROWSER_WAIT, browser, sleep):
         return fail(6)

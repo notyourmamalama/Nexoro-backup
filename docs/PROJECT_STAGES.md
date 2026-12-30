@@ -23,7 +23,7 @@ Single central progress record. Last updated: **2026-12-06**. Branch `prototype/
 | # | Decision | Needed from | Affects | Blocks now? |
 |---|---|---|---|---|
 | D1 | **Hosted database migration gap.** `fl1_0001` and `dl1_0001` exist only on the local dev database. `docs/DECISIONS.md` (2026-11-22) records the migration SQL as not applied to any live database; no later hosted application is recorded. When and where to apply it. 2026-12-06: the chain through `rw1_0001` is applied to hosted STAGING (S1-T06, `docs/evidence/S1-T06.md`); the dev database and S8-T04 remain. | Owner | S1-T06, S8-T04 | No |
-| D2 | **E2B provision limit.** `MAX_PROVISIONS` is 15 (uncommitted) and the local ledger has 15 attempts after S3-T16's two live runs on 2026-12-03, so NO provision remains. Any further live E2B run needs a new owner decision to raise the limit. | Owner | any new live E2B work | No |
+| D2 | **E2B provision limit.** The owner raised `MAX_PROVISIONS` from 15 to 18 on 2026-12-30 for S7-T01's live run; the local ledger has 18 attempts, so NO provision remains. Any further live E2B run needs a new owner decision to raise the limit. | Owner | any new live E2B work | No |
 | D3 | **Leftover files.** Nine untracked files (SQL-editor captures and `migrate.py.recovery-copy`) are in `backend/`; none is used by code or tests. Commit, move to `docs/evidence`, or delete. | Owner | none | No |
 | D4 | **Live evidence is not protected.** The offline tests write their results and event logs to the same temp-folder names as live runs (about 287 event files on 2026-11-24 alone). The real run's results JSON was overwritten that way. Offline runs should write under a pytest temp directory, and a live run's results should be copied into `docs/evidence`. | Owner | S3-T15 confirmation | No |
 | D5 | **Model differentiation (product/configuration decision, not a runtime defect).** All three tier aliases (`nano`, `worker`, `boss`) currently resolve to `nvidia/nemotron-3.5-lightning-30b-a3b` in live runs (the dev stack uses `dev-scripted`). Nexoro routes by tier and enforces the permission boundaries; the tiers do not use different underlying models. Decide later: keep one model for all tiers initially, or configure distinct models and define the intended capability, cost, latency and escalation relationship. Nothing is configured now. A separate entry here is enough; no new Stage 2 task is needed. | Owner | S2-T03, S2-T09 (interpretation only) | No |
@@ -53,11 +53,11 @@ foundations. Nexoro pays AI providers; customers supply no model keys.
 | 4 | Integrations & Agent Identities | 19 | 23 | Email loop verified end to end (unattended intake, a real draft, one human-approved real send) and integration permissions proven at the real execution boundary, including a live revocation check |
 | 5 | Master Studio | 11 | 11 | Staff gate (S5-T01), client creation (S5-T02), the default Lead Agent of a new client (S5-T03), adding specialists under the Lead (S5-T04), publishing a new agent version with its token limit (S5-T05), assigning and removing skills (S5-T06), connections and mailboxes for a client (S5-T07), agent access to mailboxes and connections (S5-T08), per-client features and limits (S5-T09) agent and task monitoring (S5-T10) and emergency stop of all execution, one client or one agent (S5-T11) verified at local and throwaway-stack scope |
 | 6 | Client Application | 13 | 13 | Sign-in and tenant separation verified with two real accounts on a local app; other screens verified at local scope. Approving a real action (S6-T07) and live Gmail connect, reauthorise and disconnect (S6-T10) verified on 2026-12-06 with a throwaway account; some checks remain offline-only (see S6-T10) |
-| 7 | Agent Desktop Visibility & Human Takeover | 1 | 9 | Browser sandbox only |
-| 8 | Commercial Readiness & Product Integration | 2 | 9 | Hosted deployment (S8-T04) and customer onboarding (S8-T07, built-in email sender only) verified on staging; the other seven tasks are not complete |
+| 7 | Agent Desktop Visibility & Human Takeover | 2 | 9 | Browser sandbox (S7-T02) and one isolated desktop per agent (S7-T01, live with two agents); nobody can watch or take over a desktop yet |
+| 8 | Commercial Readiness & Product Integration | 5 | 10 | Hosted deployment (S8-T04), alerts (S8-T05), customer onboarding (S8-T07, built-in email sender only), recovery and load (S8-T08) and the customer workflows (S8-T09) verified on staging; the other five tasks are not complete |
 <!-- STAGE-TABLE-END -->
 
-**Verified task count: 92 out of 109** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09, S8-T05 and S8-T08 on 2026-12-26: 15 + 10 + 18 + 19 + 11 + 13 + 1 + 5; S8-T10 was added on 2026-12-26) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
+**Verified task count: 93 out of 109** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09, S8-T05 and S8-T08 on 2026-12-26 and S7-T01 on 2026-12-30: 15 + 10 + 18 + 19 + 11 + 13 + 2 + 5; S8-T10 was added on 2026-12-26) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
 
 ---
 
@@ -1104,14 +1104,14 @@ claimed as rerun.
 # STAGE 7 — Agent Desktop Visibility & Human Takeover
 
 ### S7-T01 — Per-agent isolated desktop environment
-- **Status:** IN PROGRESS
+- **Status:** VERIFIED (owner, 2026-12-30; scope below)
 - **Dependencies:** S3-T15
 - **Completion criteria:**
-  - [ ] Each agent gets its own graphical desktop bound to it alone, with ownership, health check, reset and shutdown; two agents never share one.
+  - [x] Each agent gets its own graphical desktop bound to it alone, with ownership, health check, reset and shutdown; two agents never share one.
 - **Evidence required:** live run with two agents.
-- **Current evidence:** the E2B template is a headless browser sandbox bound to a task (E4); no graphical desktop. **Offline 2026-12-09 (design `docs/S7-T01_DESKTOP_DESIGN.md`, D1-D5 approved):** migration `dk1_0001` (`agent_desktops`: one live desktop per agent by a partial unique index, only the agent's own task attachable by a composite key, forced RLS, frozen closed rows, no delete) and `app/sandbox/desktop.py` (ensure, attach with queueing, release with reset, health check with replacement, shutdown, tenant shutdown, platform cap) with a fake backend and a PostgreSQL repository. Tests: `tests/test_desktop_manager.py` (8), `tests/test_pg_desktops.py` (5, real PostgreSQL 17), plus revision/catalog tests (110 passed in the focused run).
+- **Current evidence:** `docs/evidence/S7-T01.md`: on 2026-12-30 the desktop image was built at E2B and two agents used their own real desktops at the same time (11 of 11 checks, three pictures). **Offline 2026-12-09 (design `docs/S7-T01_DESKTOP_DESIGN.md`, D1-D5 approved):** migration `dk1_0001` (`agent_desktops`: one live desktop per agent by a partial unique index, only the agent's own task attachable by a composite key, forced RLS, frozen closed rows, no delete) and `app/sandbox/desktop.py` (ensure, attach with queueing, release with reset, health check with replacement, shutdown, tenant shutdown, platform cap) with a fake backend and a PostgreSQL repository. Tests: `tests/test_desktop_manager.py` (8), `tests/test_pg_desktops.py` (5, real PostgreSQL 17), plus revision/catalog tests (110 passed in the focused run). **Offline 2026-12-30 ("As built" in the design):** the worker gives a task with a `computer.*` tool a new machine recorded as its agent's desktop, destroyed after the task; a second task of the agent waits in the claim; plan limit; ping and replacement; end on agent, tenant and global stop, suspension and a dead worker; the template definition with a virtual screen and a windowed browser. Behind `NEXORO_DESKTOPS`, off. Tests: `tests/test_desktop_manager.py` (14), `tests/test_pg_desktops.py` (8), and the driver, smoke, template and E2B tests; full backend suite 6,634 passed, 50 skipped, and 2 that timed out with three groups running at once and passed when run alone.
 - **Verification:** two concurrent agent desktops.
-- **Notes:** the largest open item in the product vision. NOT VERIFIED: no real desktop exists. Open: the template with a virtual display and headed browser (a live-gated build), the live run with two agents (needs E2B approval, spending limit, provisions), wiring into the worker, agent-stop and global-stop propagation, an idle timer, a per-client cap (waits for S8-T01), `dk1_0001` not applied beyond throwaway databases.
+- **Notes:** verified on the owner's decision: two agents, one run, real machines, in-memory records. Not part of this verification: the hosted worker or real database together with a real machine; ending a desktop on a stop, a suspension, missed pings or a dead worker, and one that waits for an approval (tested offline only); click and type (S4-T17). Desktops are off (`NEXORO_DESKTOPS`) on staging.
 
 ### S7-T02 — Browser interaction inside the sandbox
 - **Status:** VERIFIED
@@ -1131,7 +1131,7 @@ claimed as rerun.
 - **Evidence required:** live run.
 - **Current evidence:** none; technology not chosen.
 - **Verification:** two tenants.
-- **Notes:** none.
+- **Notes:** owner request 2026-12-28 (for later): clicking an agent's mascot in the client workspace also opens that agent's live screen. Today the click opens the agent's panel (`frontend/src/components/agent-panel.tsx`), which is where the screen would go.
 
 ### S7-T04 — Observation (screen capture for the model)
 - **Status:** IMPLEMENTED — UNVERIFIED
@@ -1225,7 +1225,7 @@ claimed as rerun.
 - **Evidence required:** end-to-end run.
 - **Current evidence:** **Offline 2026-12-09 (design `docs/S8-T03_ENFORCEMENT_DESIGN.md`, D1-D5 approved):** one shared reader (`app.entitlements.current`); the worker's claim reads the plan every time: a client at `max_concurrent_tasks` has its next task wait (queued, with a per-client lock so two workers cannot both take the last place), and after a downgrade the tasks of agents beyond `max_agents` (oldest kept) fail with `agent_limit_reached`, steps cancelled and an event written; a mailbox tool call is denied with `mailboxes_not_enabled` (before any provider call) when the plan has no mailboxes. `max_concurrent_tasks` was added to `pl1_0001` (amended, not a new revision: applied only to throwaway databases). Tests: `tests/test_pg_plans.py` (8, real PostgreSQL 17), `tests/test_entitlement_enforcement.py`.
 - **Verification:** exceed a limit.
-- **Notes:** NOT VERIFIED end to end: no hosted worker; inbound mail is still stored when mailboxes are off (the agent just cannot act on it); desktops are checked by the desktop manager but no worker builds one yet (S7-T01); over-limit running tasks finish normally; the token budget stays separate from plans (D5).
+- **Notes:** NOT VERIFIED end to end: no hosted worker; inbound mail is still stored when mailboxes are off (the agent just cannot act on it); the desktop limit is enforced by the claim and by the desktop record, tested offline only (S7-T01); over-limit running tasks finish normally; the token budget stays separate from plans (D5).
 
 ### S8-T04 — Hosted deployment
 - **Status:** VERIFIED (owner, 2026-12-25; scope below)
@@ -1326,6 +1326,12 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2026-12-30 — S7-T01 verified: two agents on their own real desktops
+- **Affected tasks:** S7-T01 moves IN PROGRESS to VERIFIED on the owner's decision; count 92 to 93 of 109 (Stage 7: 2 of 9). D2 updated. The Stage 8 summary row, left at 2 of 9, corrected to 5 of 10.
+- **Change:** a task with a `computer.*` tool gets a new machine recorded as its agent's desktop; desktop image; off by default; no new migration.
+- **Evidence:** `docs/evidence/S7-T01.md`.
+- **Not done:** desktops on hosted staging, stops and health failures on a real machine, click and type (S4-T17).
 
 ### 2026-12-26 — S8-T08 verified at staging scope; automated backups split off as S8-T10
 - **Affected tasks:** S8-T08 moves NOT STARTED to VERIFIED on the owner's decision, with "automated" backups moved to the new S8-T10 (NOT STARTED); count 91 of 108 to 92 of 109 (Stage 8: 5 of 10).

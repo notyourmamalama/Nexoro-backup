@@ -7,7 +7,8 @@ The template installs, pinned: Playwright and its Chromium (into ``/opt/nexoro/b
 (the bundled driver modules import it). It creates two unprivileged system users, ``nexoro-driver``
 (owns the key file and the daemon) and ``nexoro-browser`` (runs Chromium; cannot read the key), installs the
 driver bundle plus two shims: ``/opt/nexoro/bin/start`` and ``/opt/nexoro/bin/act``, the contract
-``E2BBackend`` depends on, and finally smoke-tests Chromium. The shims clear the environment (``env -i``)
+``E2BBackend`` depends on, and finally smoke-tests Chromium, headless and then in a window on the virtual screen (S7-T01: ``xvfb`` is
+the screen, ``maim`` takes its picture). The shims clear the environment (``env -i``)
 so nothing ambient reaches the driver. The image's name resolution is NOT changed: no DNS server is
 reachable at runtime (firewall ``dns_servers=[]``), Chromium maps every name but the pinned hosts to
 NOTFOUND, and the pinned hosts come from ``/etc/hosts``. (An earlier ``hosts: files`` edit ran before the
@@ -36,7 +37,7 @@ BUNDLE = (
     "backend.py", "models.py", "isolation.py", "egress.py", "environment.py", "browser_driver.py",
     "driver_runtime/__init__.py", "driver_runtime/config.py", "driver_runtime/launcher.py",
     "driver_runtime/engine.py", "driver_runtime/server.py", "driver_runtime/client.py",
-    "driver_runtime/start.py", "driver_runtime/smoke.py",
+    "driver_runtime/start.py", "driver_runtime/smoke.py", "driver_runtime/screen.py",
 )  # fmt: skip
 START_SHIM = f"#!/bin/sh\nexec env -i PATH=/usr/bin:/bin PYTHONPATH={OPT}/lib {OPT}/venv/bin/python -m app.sandbox.driver_runtime.start\n"
 ACT_SHIM = f"#!/bin/sh\nexec env -i PATH=/usr/bin:/bin PYTHONPATH={OPT}/lib {OPT}/venv/bin/python -m app.sandbox.driver_runtime.client\n"
@@ -92,7 +93,7 @@ def definition(context: Path) -> Any:
     return (
         Template(file_context_path=str(context))
         .from_python_image("3.12")
-        .apt_install(["util-linux", "ca-certificates"], no_install_recommends=True)
+        .apt_install(["util-linux", "ca-certificates", "xvfb", "maim"], no_install_recommends=True)
         .run_cmd(
             run + "for u in nexoro-driver nexoro-browser; do "
             "useradd --system --create-home --home-dir /home/$u --shell /usr/sbin/nologin $u; done; "

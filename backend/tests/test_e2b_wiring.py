@@ -239,3 +239,15 @@ def test_a_different_tenant_cannot_use_the_sandbox_of_another_task() -> None:
     # the sandbox of a finished task is gone: a later action on its handle is refused by the adapter
     with pytest.raises(EnvironmentFault, match="environment_unknown"):
         backend.execute("sbx1", "any-credential", {"tool": "browser.snapshot"})
+
+
+def test_desktops_are_off_unless_switched_on_and_need_e2b() -> None:
+    from app.execution.runtime import desktops_enabled
+
+    _, off = build_connector_catalog(ENV)
+    _, on = build_connector_catalog({**ENV, "NEXORO_DESKTOPS": "on"})
+    assert off.tool("computer.screenshot") is None and on.tool("computer.screenshot") is not None
+    assert not desktops_enabled({})
+    for bad in ({"NEXORO_DESKTOPS": "on"}, {**ENV, "NEXORO_DESKTOPS": "yes"}):
+        with pytest.raises(DatabaseConfigError, match="NEXORO_DESKTOPS"):
+            desktops_enabled(bad)

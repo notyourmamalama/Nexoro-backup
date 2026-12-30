@@ -59,6 +59,7 @@ class FakeEnvironmentBackend:
         self._lock = threading.Lock()
         self._live: dict[str, _Env] = {}
         self.provisioned = 0
+        self.answers = True  # to a health check
         self.executed: list[dict[str, Any]] = []
 
     def provision(self, spec: SandboxSpec) -> str:
@@ -67,6 +68,9 @@ class FakeEnvironmentBackend:
             self._live[handle] = _Env(spec, environment_key(self._master, handle))
             self.provisioned += 1
         return handle
+
+    def ping(self, handle: str) -> bool:
+        return self.answers and handle in self._live
 
     def destroy(self, handle: str) -> None:
         with self._lock:

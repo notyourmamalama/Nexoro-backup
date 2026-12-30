@@ -11,7 +11,8 @@ input schemas forbid any other property.
 
 shortcut: a connection is required by the executor and the connector has no secret, so a connection
 holds a fixed placeholder key; add ``AuthType.NONE`` (a schema change) before real use.
-Not registered in the production registry: no real environment backend exists yet."""
+Registered only when ``NEXORO_DESKTOPS=on`` (see ``app.execution.runtime``). Until a person can
+review the screen (S4-T17) the executor lets only the screenshot run."""
 
 import base64
 import binascii

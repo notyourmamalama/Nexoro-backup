@@ -763,3 +763,84 @@ def test_the_backend_the_client_the_daemon_and_the_driver_work_as_one_and_refuse
     assert other.value.code == "credential_binding"
     b.destroy(handle)
     assert sdk.killed == [handle]
+
+
+# ---------------------------------------------------------------------------- a desktop (S7-T01)
+
+
+def test_a_desktop_starts_the_screen_first_and_the_browser_in_a_window_on_it(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h.cfg.write_text(json.dumps({**valid(), "desktop": True}))
+    screen: dict[str, bool] = {"up": True}
+    spawned: list[tuple[list[str], str, dict[str, str]]] = []
+    procs: list[Proc] = []
+
+    def spawn(args: list[str], user: str, env: dict[str, str]) -> Proc:
+        spawned.append((args, user, env))
+        procs.append(Proc())
+        if len(spawned) == 3:
+            h.status.write_text("ready")
+        return procs[-1]
+
+    def run() -> int:
+        return start.main(
+            spawn=spawn, browser_ready=lambda: True, screen_ready=lambda: screen["up"], ping=lambda: True,
+            config_path=str(h.cfg), run_dir=str(h.tmp / "run"), status_path=str(h.status),
+            find_browser=lambda: "/opt/chrome", sleep=lambda s: None, chown=lambda p, u: None,
+        )  # fmt: skip
+
+    assert run() == 0
+    (display, owner, _), (browser, user, env), (_, _, daemon_env) = spawned
+    assert display == launcher.display_args() and owner == user == config.BROWSER_USER
+    assert "-nolisten" in display and env["DISPLAY"] == config.DISPLAY
+    assert "DISPLAY" not in daemon_env
+    assert not any("headless" in a or "no-sandbox" in a for a in browser)
+    headless = launcher.chromium_args("/opt/chrome", HOSTS)
+    assert set(headless) - set(launcher.chromium_args("/opt/chrome", HOSTS, True)) == {
+        "--headless=new"
+    }  # nothing else about the browser's safety changes
+    monkeypatch.setattr(start, "DISPLAY_WAIT", 0.05)
+    screen["up"] = False
+    spawned.clear()
+    procs.clear()
+    h.cfg.write_text(json.dumps({**valid(), "desktop": True}))
+    assert run() == 11 and len(spawned) == 1 and procs[0].killed
+
+
+def test_a_screen_fits_the_connector_and_a_screenshot_fits_every_limit_on_its_way() -> None:
+    from app.connectors.computer import MAX_HEIGHT, MAX_IMAGE_CHARS, MAX_WIDTH
+    from app.sandbox.driver_runtime import client, screen
+    from app.sandbox.e2b_backend import E2BSettings
+    from app.sandbox.models import Limits
+
+    assert config.SCREEN_WIDTH <= MAX_WIDTH and config.SCREEN_HEIGHT <= MAX_HEIGHT
+    encoded = 4 * -(-screen.MAX_PNG // 3)
+    assert encoded <= MAX_IMAGE_CHARS < client.MAX_REPLY == E2BSettings.max_reply_bytes
+    assert client.MAX_REPLY <= Limits().max_output_bytes
+
+
+def test_the_picture_is_taken_with_a_fixed_command_and_a_bad_one_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import base64
+
+    from app.sandbox.browser_driver import DriverRefusal
+    from app.sandbox.driver_runtime import screen
+    from tests.fake_environment import screen_png
+
+    calls: list[tuple[Any, Any]] = []
+    out = [base64.b64decode(screen_png(1024, 768))]
+
+    def run(args: Any, **kw: Any) -> Any:
+        calls.append((args, kw["env"]))
+        return subprocess.CompletedProcess(args, 0, stdout=out[0])
+
+    monkeypatch.setattr(subprocess, "run", run)
+    shot = screen.capture()
+    assert (shot["width"], shot["height"]) == (1024, 768)
+    assert calls == [(screen.CAPTURE, {"DISPLAY": ":99"})]
+    for bad, code in ((b"", "screenshot_failed"), (b"x" * 600_001, "screenshot_too_large")):
+        out[0] = bad
+        with pytest.raises(DriverRefusal, match=code):
+            screen.capture()

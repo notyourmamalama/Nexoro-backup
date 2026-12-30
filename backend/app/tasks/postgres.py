@@ -27,6 +27,7 @@ from app.db.tenant_context import TenantContextSigner
 from app.db.tenant_tx import run_in_tenant_transaction
 from app.entitlements import AGENT_LIMIT, current, serialise
 from app.memory.postgres import Row, _build, _corrupt, _one, _rows  # shared row helpers
+from app.sandbox.desktop import MAX_PER_CLIENT
 from app.skills.errors import ConflictError
 from app.tasks.models import (
     Approval,
@@ -92,6 +93,14 @@ _ASSIGN = (
     "WHERE tenant_id = %s AND id = %s AND status IN ('pending', 'queued', 'retrying') "
     f"RETURNING {TASK}"
 )
+_LIVE_DESKTOP = "FROM nexoro.agent_desktops AS d WHERE d.state NOT IN ('closed', 'failed') "
+_DESKTOP_FREE = (  # a task that needs a screen waits while its agent's desktop, or the plan's last one, is in use
+    "(NOT EXISTS (SELECT 1 FROM pg_catalog.unnest(tool_scope) AS u(tool) "
+    "WHERE pg_catalog.starts_with(u.tool, 'computer.')) "
+    f"OR (NOT EXISTS (SELECT 1 {_LIVE_DESKTOP} AND d.agent_id = tasks.agent_id "
+    "AND d.attached_task_id IS DISTINCT FROM tasks.id) "
+    f"AND (SELECT count(*) {_LIVE_DESKTOP} AND d.attached_task_id IS DISTINCT FROM tasks.id) < %s)) "
+)
 _CLAIM = (
     "UPDATE nexoro.tasks SET status = 'running', attempts = attempts + 1, claimed_by = %s, "
     "claim_expires_at = pg_catalog.now() + pg_catalog.make_interval(secs => %s), "
@@ -102,6 +111,7 @@ _CLAIM = (
     "AND NOT nexoro_auth.tenant_suspended() AND NOT nexoro_admin.execution_stopped() "
     "AND agent_id NOT IN (SELECT a.id FROM nexoro.agents AS a WHERE a.staff_stopped) "
     "AND (status = 'queued' OR (status = 'retrying' AND available_at <= pg_catalog.now())) "
+    f"AND {_DESKTOP_FREE}"
     "ORDER BY priority DESC, created_at, id FOR UPDATE SKIP LOCKED LIMIT 1) "
     f"RETURNING {TASK}"
 )
@@ -485,7 +495,9 @@ class PostgresTaskRepository:
                 serialise(c, f"claims:{tenant}")  # two workers cannot both take the last place
                 if c.exec_driver_sql(_RUNNING, (tenant,)).scalar_one() >= plan.max_concurrent_tasks:
                     return None  # the task waits in the queue
-            row = _one(_rows(c, _CLAIM, (worker, float(lease_seconds), tenant, tenant)))
+            # no desktops in the plan (0): claimed all the same, so it fails with that reason
+            room = min(plan.max_desktops or MAX_PER_CLIENT, MAX_PER_CLIENT)
+            row = _one(_rows(c, _CLAIM, (worker, float(lease_seconds), tenant, tenant, room)))
             if row is None:
                 return None
             task = _task(row, tenant)

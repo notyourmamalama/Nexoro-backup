@@ -1,7 +1,8 @@
 # ruff: noqa: E501 - prose docstrings
 """How the browser is started: pure functions, so the decisions are testable without a browser.
 
-The browser runs as its own unprivileged user, headless, with no proxy, no extensions, no sync and no
+The browser runs as its own unprivileged user, headless (or, on a desktop, in a window that fills the
+virtual screen), with no proxy, no extensions, no sync and no
 background networking, and with a resolver rule that makes EVERY name unresolvable except the allowed
 hosts (which resolve from the pinned hosts file). There is deliberately no ``--no-sandbox``: if
 Chromium's own sandbox cannot start inside the environment, startup fails and says so; it is never
@@ -11,7 +12,14 @@ import glob
 import json
 from collections.abc import Sequence
 
-from app.sandbox.driver_runtime.config import BROWSERS_PATH, CDP_HOST, CDP_PORT
+from app.sandbox.driver_runtime.config import (
+    BROWSERS_PATH,
+    CDP_HOST,
+    CDP_PORT,
+    DISPLAY,
+    SCREEN_HEIGHT,
+    SCREEN_WIDTH,
+)
 
 PROFILE_DIR = "/home/nexoro-browser/profile"
 POLICY_DIR = "/etc/chromium/policies/managed"
@@ -47,10 +55,18 @@ def resolver_rules(hosts: Sequence[str]) -> str:
     return ", ".join(["MAP * ~NOTFOUND", *(f"EXCLUDE {h}" for h in sorted(hosts))])
 
 
-def chromium_args(binary: str, hosts: Sequence[str]) -> list[str]:
+def display_args() -> list[str]:
+    """The virtual screen. No network listener; ``-ac``: any user of this one-agent machine may connect, which
+    is the browser user that owns it and the driver that takes the screenshots."""
+    size = f"{SCREEN_WIDTH}x{SCREEN_HEIGHT}x24"
+    return ["/usr/bin/Xvfb", DISPLAY, "-screen", "0", size, "-nolisten", "tcp", "-ac", "-noreset"]
+
+
+def chromium_args(binary: str, hosts: Sequence[str], desktop: bool = False) -> list[str]:
+    window = [f"--window-size={SCREEN_WIDTH},{SCREEN_HEIGHT}", "--window-position=0,0"]
     return [
         binary,
-        "--headless=new",
+        *(window if desktop else ["--headless=new"]),
         f"--remote-debugging-address={CDP_HOST}",
         f"--remote-debugging-port={CDP_PORT}",
         f"--user-data-dir={PROFILE_DIR}",

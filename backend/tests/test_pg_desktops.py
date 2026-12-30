@@ -109,55 +109,115 @@ def test_closed_rows_are_frozen_identity_is_immutable_and_nothing_is_deleted(sta
     )
 
 
-def test_the_manager_runs_the_whole_lifecycle_on_real_postgres(stack: Stack) -> None:
-    from app.sandbox.desktop import DesktopManager, DesktopState, FakeDesktopBackend
+SHOT = ("computer.screenshot",)
+
+
+def repository(stack: Stack):  # type: ignore[no-untyped-def]
     from app.sandbox.desktop_postgres import PostgresDesktopRepository
+
+    return PostgresDesktopRepository(stack.engine, stack.signer)
+
+
+def history(stack: Stack, who):  # type: ignore[no-untyped-def]
+    return stack.read(
+        who, "SELECT state, close_reason FROM nexoro.agent_desktops ORDER BY created_at, closed_at"
+    )
+
+
+def test_the_repository_runs_the_whole_lifecycle(stack: Stack) -> None:
+    from app.sandbox.desktop import DesktopError, DesktopState, check
     from app.skills.errors import ConflictError
-    from tests.test_pg_integration import principal_of
+    from tests.test_pg_integration import principal_of  # type: ignore[attr-defined]
 
     who = stack.member()
-    p = principal_of(who)
-    backend = FakeDesktopBackend()
-    manager = DesktopManager(PostgresDesktopRepository(stack.engine, stack.signer), backend)
+    p, repo = principal_of(who), repository(stack)
     mine, theirs = stack.agent(who), stack.agent(who)
-    desktop, other = manager.ensure(p, mine), manager.ensure(p, theirs)
-    assert desktop.id != other.id and manager.ensure(p, mine).id == desktop.id
-    foreign = stack.task(who, theirs)
-    with pytest.raises(ConflictError):  # the database refuses another agent's task
-        manager.attach(p, desktop, foreign.id)
-    busy = manager.attach(p, desktop, stack.task(who, mine).id)
-    assert busy is not None and busy.state is DesktopState.BUSY
-    assert manager.attach(p, desktop, stack.task(who, mine).id) is None  # queued
-    ready = manager.release(p, busy)
-    assert ready is not None and ready.state is DesktopState.READY
-    backend.unhealthy.add(next(h for h, (_, a) in backend.live.items() if a == mine))
-    assert manager.check(p, ready) is not None and manager.check(p, ready) is None  # two misses
-    assert manager.shutdown_tenant(p, "tenant_suspended") == 1 and backend.live == {}
-    states = stack.read(
-        who, "SELECT state, close_reason FROM nexoro.agent_desktops ORDER BY created_at"
-    )
-    assert sorted(states) == [("closed", "tenant_suspended"), ("failed", "health_failed")]
+    task, foreign = stack.task(who, mine), stack.task(who, theirs)
+    with pytest.raises(ConflictError):  # another agent's task; nothing stays behind
+        repo.open(p, mine, foreign.id, "e2b")
+    assert repo.list_live(p) == []
+    desktop = repo.open(p, mine, task.id, "e2b")
+    assert (desktop.state, desktop.attached_task_id) == (DesktopState.BUSY, task.id)
+    with pytest.raises(DesktopError, match="desktop_busy"):
+        repo.open(p, mine, stack.task(who, mine).id, "e2b")
+    assert repo.open(p, theirs, foreign.id, "e2b").id != desktop.id
+    assert repo.open(p, mine, task.id, "e2b").id != desktop.id  # the next attempt: a new one
+    assert check(repo, p, task.id, True) and check(repo, p, task.id, False)
+    assert not check(repo, p, task.id, False)  # the second miss in a row
+    assert repo.close(p, foreign.id, "task_ended") and not repo.close(p, foreign.id, "task_ended")
+    assert repo.health(p, foreign.id, True) is None and repo.list_live(p) == []
+    assert sorted(history(stack, who)) == [
+        ("closed", "replaced"), ("closed", "task_ended"), ("failed", "health_failed"),
+    ]  # fmt: skip
 
 
-def test_the_manager_reads_the_plan_limit_from_the_entitlements_on_real_postgres(
-    stack: Stack,
-) -> None:
+def test_two_workers_opening_at_once_get_one_desktop(stack: Stack) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.sandbox.desktop import DesktopError
+    from tests.test_pg_integration import principal_of  # type: ignore[attr-defined]
+
+    who = stack.member()
+    p, repo, agent = principal_of(who), repository(stack), stack.agent(who)
+    tasks = [stack.task(who, agent).id for _ in range(4)]
+
+    def attempt(task):  # type: ignore[no-untyped-def]
+        try:
+            return repo.open(p, agent, task, "e2b")
+        except DesktopError as refused:
+            return refused.code
+
+    with ThreadPoolExecutor(4) as pool:
+        got = list(pool.map(attempt, tasks))
+    assert got.count("desktop_busy") == 3 and len(repo.list_live(p)) == 1
+
+
+def test_a_task_that_needs_a_screen_waits_for_its_agents_desktop(stack: Stack) -> None:
+    from tests.test_pg_integration import principal_of  # type: ignore[attr-defined]
+
+    who = stack.member()
+    p, repo = principal_of(who), repository(stack)
+    agent, other = stack.agent(who), stack.agent(who)
+    first = stack.task(who, agent, scope=SHOT)
+    assert (claimed := stack.claim(who, "w1")) is not None and claimed.id == first.id
+    repo.open(p, agent, first.id, "e2b")
+    second = stack.task(who, agent, scope=SHOT)
+    assert stack.claim(who, "w2") is None  # it stays queued: no attempt is spent
+    plain, elsewhere = stack.task(who, agent), stack.task(who, other, scope=SHOT)
+    taken = [stack.claim(who, "w2"), stack.claim(who, "w2"), stack.claim(who, "w2")]
+    assert [t and t.id for t in taken] == [plain.id, elsewhere.id, None]
+    repo.close(p, first.id, "task_ended")
+    assert (freed := stack.claim(who, "w2")) is not None and freed.id == second.id
+    assert freed.attempts == 1
+
+
+def test_the_plan_limit_makes_tasks_wait_and_none_fails_them(stack: Stack) -> None:
     from app.admin.postgres import PostgresAdminTenantRepository
     from app.db.tenant_context import PlanDefinition, SubscriptionChange
-    from app.sandbox.desktop import DesktopError, DesktopManager, FakeDesktopBackend
-    from app.sandbox.desktop_postgres import PostgresDesktopRepository
+    from app.sandbox.desktop import DesktopError
     from tests.test_pg_admin_tenant import Staff
-    from tests.test_pg_integration import principal_of
+    from tests.test_pg_integration import principal_of  # type: ignore[attr-defined]
 
     who = stack.member()
-    p, staff = principal_of(who), Staff(stack.cluster)
-    repo = PostgresDesktopRepository(stack.engine, stack.signer)
-    assert repo.max_desktops(p) is None  # no entitlements row: no plan limit
+    p, staff, repo = principal_of(who), Staff(stack.cluster), repository(stack)
     admin = PostgresAdminTenantRepository(stack.engine, stack.signer)
-    admin.set_plan(staff.user, PlanDefinition("one-desk", "One", True, None, 1, None, True))
-    admin.set_subscription(staff.user, SubscriptionChange(who.tenant, "one-desk", "active"))
-    assert repo.max_desktops(p) == 1
-    manager = DesktopManager(repo, FakeDesktopBackend())
-    manager.ensure(p, stack.agent(who))
-    with pytest.raises(DesktopError):
-        manager.ensure(p, stack.agent(who))
+
+    def plan(code: str, desktops: int) -> None:
+        admin.set_plan(staff.user, PlanDefinition(code, "P", True, None, desktops, None, True))
+        admin.set_subscription(staff.user, SubscriptionChange(who.tenant, code, "active"))
+
+    plan("one-desk", 1)
+    one, two = stack.agent(who), stack.agent(who)
+    first = stack.task(who, one, scope=SHOT)
+    assert stack.claim(who, "w1") is not None
+    repo.open(p, one, first.id, "e2b")
+    waiting = stack.task(who, two, scope=SHOT)
+    assert stack.claim(who, "w2") is None
+    with pytest.raises(DesktopError, match="desktop_cap_reached"):
+        repo.open(p, two, waiting.id, "e2b")
+    repo.close(p, first.id, "task_ended")
+    plan("no-desk", 0)
+    claimed = stack.claim(who, "w2")  # claimed, so that it can fail with the reason
+    assert claimed is not None and claimed.id == waiting.id
+    with pytest.raises(DesktopError, match="desktops_not_enabled"):
+        repo.open(p, two, waiting.id, "e2b")

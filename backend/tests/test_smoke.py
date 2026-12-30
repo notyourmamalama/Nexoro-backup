@@ -193,3 +193,19 @@ def test_wipe_removes_the_browsers_files_but_keeps_the_home_directory(tmp_path: 
     smoke.wipe(home, temp)
     assert home.is_dir() and list(home.iterdir()) == []
     assert not (temp / ".org.chromium.abc").exists() and (temp / "keep.txt").exists()
+
+
+def test_the_build_also_checks_the_browser_in_a_window_and_its_picture(rig: Rig) -> None:
+    size = {"width": config.SCREEN_WIDTH, "height": config.SCREEN_HEIGHT}
+
+    def run(shot: dict[str, int]) -> int:
+        return smoke.main(
+            spawn=rig.spawn, browser_ready=lambda: True, find_browser=lambda: rig.binary,
+            sleep=lambda s: None, playwright=lambda: rig.fake, home=rig.home,
+            desktop=True, screen_ready=lambda: True, picture=lambda: shot,
+        )  # fmt: skip
+
+    assert run(size) == 0
+    assert [args[0] for args, _, _ in rig.spawned] == ["/usr/bin/Xvfb", "/opt/chrome"]
+    assert rig.spawned[1][2]["DISPLAY"] == config.DISPLAY
+    assert run({"width": 1, "height": 1}) == 1

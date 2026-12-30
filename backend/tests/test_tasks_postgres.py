@@ -265,7 +265,13 @@ def test_claiming_is_one_update_over_a_skip_locked_subselect_ordered_by_priority
     assert "ORDER BY priority DESC, created_at, id" in sql
     assert "attempts = attempts + 1" in sql and "status = 'queued'" in sql
     assert "status = 'retrying' AND available_at <= pg_catalog.now()" in sql
-    assert params == ("w1", 60.0, TENANT, TENANT)  # the lease is a duration; time is the database's
+    assert params == (
+        "w1",
+        60.0,
+        TENANT,
+        TENANT,
+        20,
+    )  # the lease is a duration; time is the database's
     assert event_types(db) == ["task.started"] and events(db)[0][5].obj == {"attempt": "1"}
 
 

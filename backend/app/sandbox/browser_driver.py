@@ -46,6 +46,7 @@ FIELDS = {
     "browser.type": {"ref", "text"},
     "browser.back": set(),
 }
+SCREENSHOT = "computer.screenshot"  # only where the environment has a screen
 
 
 class DriverRefusal(Exception):  # noqa: N818 - a policy outcome, not a fault
@@ -141,7 +142,9 @@ class BrowserDriver:
         policy: EgressPolicy,
         engine: BrowserEngine,
         wall: Callable[[], float] = time.time,
+        screen: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
+        self._screen, self._frame = screen, 0
         self._key, self._handle, self._policy, self._engine, self._wall = (
             key,
             handle,
@@ -193,6 +196,8 @@ class BrowserDriver:
 
     def _perform(self, action: dict[str, Any]) -> dict[str, Any]:
         tool = action.get("tool")
+        if self._screen is not None and action == {"tool": SCREENSHOT}:
+            return self._photograph(self._screen)
         allowed = FIELDS.get(tool) if isinstance(tool, str) else None
         if allowed is None or set(action) - {"tool"} != allowed:
             raise DriverRefusal("action_refused")  # unknown tool, missing or extra field
@@ -217,6 +222,17 @@ class BrowserDriver:
                     raise DriverRefusal("action_refused")
                 page = self._engine.type_text(element.ref, text, gate)
         return self._observe(page, gate)
+
+    def _photograph(self, screen: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        """The whole screen, only while the page on it is one the policy allows (or none is open yet)."""
+        url = self._engine.snapshot().url
+        if url != "about:blank":
+            try:
+                self._policy.check_url(url)
+            except UrlRejected:
+                raise DriverRefusal("redirect_outside_policy") from None
+        self._frame += 1
+        return {"frame": self._frame, **screen()}
 
     def _element(self, ref: object) -> Element:
         element = self._refs.get(ref) if isinstance(ref, str) else None

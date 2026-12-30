@@ -116,6 +116,7 @@ from app.llm.contracts import (
 from app.llm.prompt import build_system
 from app.memory.repository import ClaimFence, StaleClaimError
 from app.sandbox.context import LimitError, SandboxConfigurationError, SandboxViolation
+from app.sandbox.desktop import NOT_ENABLED, DesktopError
 from app.sandbox.egress import EgressPolicyError
 from app.sandbox.isolation import IsolationUnavailableError
 from app.sandbox.service import SandboxManager, SandboxOpenError, SandboxSession
@@ -285,13 +286,18 @@ class TaskRunner:
 
         def waiting(task_id: UUID) -> bool:
             try:
-                status = self._tasks.get(principal, task_id).status
+                task = self._tasks.get(principal, task_id)
+                if self._tasks.stop_reason(principal, task.agent_id):
+                    return False  # staff stopped the agent, the tenant or everything
             except Exception:  # noqa: BLE001 - unsure means keep; its deadline still applies
                 return True
-            return status in (TaskStatus.AWAITING_APPROVAL, TaskStatus.QUEUED)
+            return task.status in (TaskStatus.AWAITING_APPROVAL, TaskStatus.QUEUED)
 
         self._sandbox.release_parked(principal, waiting)
         return self._sandbox.recover_orphans(principal, live)
+
+    def drop_tenant(self, tenant_id: UUID) -> int:
+        return self._sandbox.drop_tenant(tenant_id)
 
     def run_once(
         self,
@@ -389,6 +395,9 @@ class TaskRunner:
                 return self._end(principal, task, worker, cause.code, False, 0, None)
             if isinstance(cause, IsolationUnavailableError):  # never run on a weaker boundary
                 return self._end(principal, task, worker, "isolation_unavailable", True, 0, None)
+            if isinstance(cause, DesktopError):  # normally the claim waits; this is the lost race
+                again = cause.code != NOT_ENABLED
+                return self._end(principal, task, worker, cause.code, again, 0, None)
             if isinstance(cause, TenantNotFoundError):
                 return self._end(principal, task, worker, "invalid_reference", False, 0, None)
             if isinstance(cause, SandboxConfigurationError):

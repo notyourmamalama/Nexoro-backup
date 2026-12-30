@@ -33,6 +33,7 @@ from app.sandbox.driver_runtime.config import (
     ConfigError,
     parse_config,
 )
+from app.sandbox.driver_runtime.screen import capture
 from app.sandbox.environment import CredentialRejected
 
 MAX_REPLY = 60_000  # below the backend's cap (65 536): a reply is made to fit, never cut mid-JSON
@@ -42,6 +43,8 @@ HANG_SECONDS = 30.0  # one action: above the engine's 15 s navigation and 8 s ac
 
 def fit_reply(observation: dict[str, Any], limit: int = MAX_REPLY) -> dict[str, Any]:
     """The observation, shrunk until its JSON fits ``limit`` bytes: drop the element list, then cut the text."""
+    if "image" in observation:
+        return observation  # a screenshot: already bounded (``screen.MAX_PNG``) and never cut
     obs = dict(observation)
 
     def size() -> int:
@@ -200,7 +203,9 @@ def main(
         if engine_factory is None:
             from app.sandbox.driver_runtime.engine import PlaywrightEngine
 
-            engine = PlaywrightEngine.connect(f"http://{CDP_HOST}:{CDP_PORT}", gate)
+            engine = PlaywrightEngine.connect(
+                f"http://{CDP_HOST}:{CDP_PORT}", gate, desktop=config.desktop
+            )
         else:
             engine = engine_factory(gate)
     except Exception:
@@ -209,6 +214,7 @@ def main(
     driver = BrowserDriver(
         key=config.key, handle=config.handle, tenant=config.tenant, agent=config.agent, task=config.task,
         attempt=config.attempt, policy=config.policy, engine=engine,
+        screen=capture if config.desktop else None,
     )  # fmt: skip
     halt = stop if stop is not None else threading.Event()
     if install_signals:

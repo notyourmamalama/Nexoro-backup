@@ -37,7 +37,10 @@ from app.core.security.contracts import (
     TenantRole,
     UserDirectory,
 )
-from app.core.security.infrastructure import InfrastructureUnavailableError
+from app.core.security.infrastructure import (
+    InfrastructureReason,
+    InfrastructureUnavailableError,
+)
 from app.db.errors import DatabaseConfigError
 from app.execution.runner import RunReport, TaskRunner
 
@@ -155,6 +158,7 @@ class Dispatcher:
         try:
             principal = self._identity(target)
             if isinstance(principal, str):
+                self._drop(tenant)
                 return self._rest(tenant, "skipped", principal)
             if self._look is not None:
                 self._look(principal)
@@ -170,6 +174,8 @@ class Dispatcher:
                 reports.append(report)
             return TenantResult(tenant, "ran" if reports or processed else "idle", reports=reports)
         except InfrastructureUnavailableError as error:  # context rejected, database down...
+            if error.reason is InfrastructureReason.PRINCIPAL_REJECTED:  # suspended, not an outage
+                self._drop(tenant)
             return self._rest(tenant, "backoff", error.reason.value)
         except PermissionDeniedError:
             return self._rest(tenant, "backoff", "forbidden")
@@ -205,6 +211,13 @@ class Dispatcher:
             raise  # the database is down: the tenant rests, as for any other call
         except Exception:  # noqa: BLE001
             logger.warning("crash recovery failed for one tenant (details withheld)")
+
+    def _drop(self, tenant: UUID) -> None:
+        """A tenant that may not be served keeps no machine waiting."""
+        try:
+            self._runner.drop_tenant(tenant)
+        except Exception:  # noqa: BLE001
+            logger.warning("dropping one tenant's waiting machines failed (details withheld)")
 
     def _identity(self, target: Target) -> TenantPrincipal | str:
         """The verified principal for the target, or the fixed reason it is not usable."""

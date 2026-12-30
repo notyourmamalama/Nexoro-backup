@@ -300,6 +300,7 @@ def test_the_session_holds_no_credential_and_the_backend_is_told_only_identities
         "isolation_required",
         "egress_allow",
         "egress_digest",
+        "desktop",
     }
     assert spec.tools == (SEARCH, GET) and spec.agent_version == 1 and spec.tenant_id == TENANT_A
     session._close("completed")

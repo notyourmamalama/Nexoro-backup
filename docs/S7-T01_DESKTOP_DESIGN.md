@@ -1,6 +1,6 @@
 # S7-T01 — Per-agent isolated desktop: design note (approved 2026-12-09)
 
-**Status: design APPROVED 2026-12-09 (D1-D5 as recommended); offline build done (dk1_0001, desktop.py, fake backend). Nothing live, nothing applied beyond throwaway databases.**
+**Status: design APPROVED 2026-12-09 (D1-D5 as recommended); offline build finished 2026-12-30, including the worker and the image definition (see "As built"). The image was built at E2B on 2026-12-30 (`docs/evidence/S7-T01.md`); two agents used their own real desktops at the same time the same day (Part 2).**
 Criterion (`PROJECT_STAGES.md`): "Each agent gets its own graphical desktop bound to it alone, with ownership, health
 check, reset and shutdown; two agents never share one." Evidence required: a live run with two agents.
 
@@ -43,6 +43,27 @@ time; tasks of another agent can never attach.
 6. **Graphical session.** A virtual display with a lightweight window manager and a headed Chromium, screenshots and
    input through the existing driver (the per-action credential stays), no remote-viewing server inside the VM in this
    task. Streaming to a person is S7-T03 and is NOT introduced here.
+
+## As built (2026-12-30), where it differs from the shape above
+- **A new machine for every task, not one that is cleaned.** The rule in point 4 ("any doubt means destroy and
+  recreate") is now the only path, so cookies, files or clipboard cannot survive by a missed cleaning step. Cost: every
+  task waits for a machine to start, and there is no idle grace because nothing is kept idle.
+- **`SandboxManager` owns the machine; `agent_desktops` says whose it is.** The row is written, already attached to the
+  task, before the machine is created, and closed after it is destroyed. States `ready`, `resetting` and `closing` stay in
+  the table but are not used.
+- **Queueing is in the claim.** A task with a `computer.*` tool stays queued while its agent's desktop, or the plan's last
+  one (`max_desktops`; platform ceiling 20 per client), is in use. A plan with 0 desktops fails the task with
+  `desktops_not_enabled`.
+- **Waiting for a person.** The desktop is kept up to 15 minutes, as browser sessions are, and pinged about every 30
+  seconds while the worker sweeps; two misses end it. A desktop's provider lifetime is 30 minutes instead of 6, which would
+  have ended before the 15 minutes.
+- **Stops.** Agent stop, tenant stop and global stop end a waiting desktop at the next sweep. A suspended client's waiting
+  machines are destroyed by the worker without the database; the records are settled if the client is served again.
+- **Image.** `xvfb` (the screen, 1024 x 768, no network listener) and `maim` (the picture) are added to our template. No
+  window manager: one browser window fills the screen. The build's smoke test runs the browser headless and then on the
+  screen. Ordinary browser tasks stay headless.
+- **Off by default.** `NEXORO_DESKTOPS=on`, on the API and the worker, with the e2b backend and a template built from this
+  version. Click and type are still refused until a person can review the screen (S4-T17); only the screenshot runs.
 
 ## Decisions I need from you
 | # | Question | Recommendation | Why it matters |

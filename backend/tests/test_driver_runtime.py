@@ -355,7 +355,9 @@ def test_the_client_rejects_an_oversized_or_invalid_reply() -> None:
         threading.Thread(target=run, daemon=True).start()
         return listener.getsockname()  # type: ignore[no-any-return]
 
-    assert client.exchange(b"{}", serve_once(b"x" * 70_000)) == {"error": "reply_too_large"}
+    assert client.exchange(b"{}", serve_once(b"x" * (client.MAX_REPLY + 1))) == {
+        "error": "reply_too_large"
+    }
     assert client.exchange(b"{}", serve_once(b"not json\n")) == {"error": "reply_invalid"}
     assert client.exchange(b"{}", serve_once(b"[1]\n")) == {"error": "reply_invalid"}
 
@@ -575,3 +577,15 @@ def test_the_production_hang_handler_ends_the_process_without_cleanup() -> None:
     source = inspect.getsource(server._die)
     assert "os._exit(9)" in source  # no cleanup that could itself hang
     assert server.HANG_SECONDS > 15 + 8  # above the engine's navigation and action limits
+
+
+def test_a_screenshot_is_served_whole_and_only_where_there_is_a_screen() -> None:
+    big = {"width": 1024, "height": 768, "image": "x" * 700_000}
+    rig = Rig()
+    assert not rig.config.desktop
+    assert parse_config(json.dumps({**rig.cfg, "desktop": True})).desktop
+    for wrong in ("yes", 1, None):
+        with pytest.raises(ConfigError):
+            parse_config(json.dumps({**rig.cfg, "desktop": wrong}))
+    shot = {"frame": 1, **big}
+    assert server.fit_reply(shot) == shot

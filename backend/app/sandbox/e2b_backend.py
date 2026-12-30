@@ -110,12 +110,17 @@ class E2BSettings:
     max_timeout: int = (
         3600  # the plan's ceiling (Hobby); a longer request is clamped, never refused
     )
+    # a desktop may wait 15 minutes for a person's approval and then go on working (``PARK_SECONDS``)
+    desktop_timeout: int = 1800
+    ping_timeout: int = 10
     action_timeout: int = 40  # seconds one action may take at the provider
     setup_timeout: int = 60  # seconds one bootstrap step may take
     # `start` alone: it waits up to 30 s (browser) + 30 s (daemon) + 5 s (ping), so its failure report must
     # arrive before this limit cuts the command off (a test holds the margin)
     start_timeout: int = 90
-    max_reply_bytes: int = 65_536
+    max_reply_bytes: int = (
+        1_000_000  # a screenshot; the daemon keeps every other reply under 60 000
+    )
 
     @classmethod
     def from_environ(cls, environ: Mapping[str, str]) -> "E2BSettings":
@@ -435,9 +440,10 @@ class E2BBackend:
             raise EnvironmentFault("egress_policy_mismatch")  # the spec and its digest must agree
         pinned = pin_hosts(policy, self._resolver)  # before anything is created
         network, internet = build_network(policy)
-        timeout = min(
-            spec.limits.wall_seconds + self._settings.timeout_margin, self._settings.max_timeout
-        )
+        wanted = spec.limits.wall_seconds + self._settings.timeout_margin
+        if spec.desktop:
+            wanted = max(wanted, self._settings.desktop_timeout)
+        timeout = min(wanted, self._settings.max_timeout)
         handle = self._sdk.create(
             template=self._settings.template,
             timeout=timeout,
@@ -465,6 +471,8 @@ class E2BBackend:
                 "key": environment_key(self._master, handle).hex(), "handle": handle,
                 "tenant": str(spec.tenant_id), "agent": str(spec.agent_id), "task": str(spec.task_id),
                 "attempt": spec.attempt, "policy": spec.egress_digest, "hosts": list(spec.egress_allow),
+                # only when asked for: a template built before desktops refuses the field, never ignores it
+                **({"desktop": True} if spec.desktop else {}),
             }
         )  # fmt: skip
         self._setup(
@@ -511,6 +519,17 @@ class E2BBackend:
         if isinstance(code, str) and _CODE.match(code):
             raise EnvironmentFault(code)  # the driver's own fixed refusal code, passed through
         raise EnvironmentFault("environment_reply_invalid")
+
+    def ping(self, handle: str) -> bool:
+        """Does the daemon in this environment still answer? Any fault is a no."""
+        try:
+            result = self._sdk.run(
+                handle, ACT_COMMAND, user=DRIVER_USER, timeout=self._settings.ping_timeout,
+                stdin_data='{"ping": true}', max_output=4096,
+            )  # fmt: skip
+            return bool(json.loads(result.stdout) == {"ok": {"ready": True}})
+        except (EnvironmentFault, ValueError):
+            return False
 
     # ------------------------------------------------------------------ destroy
 

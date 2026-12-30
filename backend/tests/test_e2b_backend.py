@@ -417,7 +417,7 @@ def test_an_action_runs_as_the_driver_user_with_the_credential_on_stdin_only() -
         ACT_COMMAND,
         DRIVER_USER,
         40,
-        65_536,
+        1_000_000,
     )
     assert (
         json.loads(last["stdin"]) == {"credential": "CRED", "action": {"tool": "browser.snapshot"}}
@@ -909,3 +909,20 @@ def test_the_real_adapter_passes_the_key_only_to_the_provider_control_plane_neve
     assert all(
         "api_key" not in call for call in box.commands.calls
     )  # no key argument on any command call
+
+
+def test_a_desktop_is_asked_for_by_name_lives_long_enough_and_answers_a_ping() -> None:
+    sdk = FakeSdk()
+    box = backend(sdk)
+    plain, desk = box.provision(spec()), box.provision(spec().model_copy(update={"desktop": True}))
+    configs = [json.loads(r["stdin"]) for r in sdk.runs if r["stdin"] and '"key"' in r["stdin"]]
+    assert ["desktop" in c for c in configs] == [False, True]  # an old template never sees the word
+    short, long = (made["timeout"] for made in sdk.created)
+    assert short < 900 < long <= SETTINGS.max_timeout  # it outlives the wait for a person
+    assert "agent" not in sdk.created[1]["metadata"]
+    sdk.reply = RunResult(0, '{"ok": {"ready": true}}', False)
+    assert box.ping(desk) and plain != desk
+    sdk.reply = RunResult(1, '{"error": "driver_unavailable"}', False)
+    assert not box.ping(desk)
+    sdk.raise_on = ACT_COMMAND
+    assert not box.ping(desk)

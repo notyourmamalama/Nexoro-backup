@@ -14,7 +14,7 @@ from app.sandbox.driver_runtime.config import MAX_REQUEST, SOCKET_PATH
 
 CONNECT_TIMEOUT = 5.0
 REPLY_TIMEOUT = 35.0  # below the backend's 40 s command timeout
-MAX_REPLY = 65_536
+MAX_REPLY = 1_000_000  # a screenshot; see ``E2BSettings.max_reply_bytes``
 
 
 def _connect(address: Any) -> socket.socket:

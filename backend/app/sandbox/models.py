@@ -57,6 +57,7 @@ class SandboxSpec(_Strict):
     isolation_required: IsolationLevel = "logical"  # from the tools in scope, never from the model
     egress_allow: tuple[str, ...] = ()  # the resolved hosts (deny all when empty); server-side only
     egress_digest: str = ""  # of the policy above; the environment refuses a credential for another
+    desktop: bool = False  # a machine with a screen: the browser runs in a window on it
 
 
 class SandboxExecution(_Strict):

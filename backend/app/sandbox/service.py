@@ -46,7 +46,7 @@ from app.connectors.models import InvokeRequest, InvokeResult
 from app.core.security.contracts import PermissionDeniedError, TenantNotFoundError, TenantPrincipal
 from app.core.security.infrastructure import InfrastructureUnavailableError
 from app.memory.repository import ClaimFence, StaleClaimError
-from app.sandbox.backend import RecoverableBackend, SandboxBackend
+from app.sandbox.backend import PingableBackend, RecoverableBackend, SandboxBackend
 from app.sandbox.context import (
     ActiveSandboxes,
     LimitError,
@@ -54,6 +54,7 @@ from app.sandbox.context import (
     SandboxContext,
     SandboxViolation,
 )
+from app.sandbox.desktop import DesktopRepository, check, needs_desktop
 from app.sandbox.egress import EgressPolicy, parse_hosts, resolve_policy
 from app.sandbox.environment import Environment, EnvironmentBackend
 from app.sandbox.isolation import IsolationUnavailableError, meets
@@ -64,6 +65,7 @@ from app.tasks.models import Task
 
 LEASE_SHARE = 0.9  # the deadline is at most this share of the task lease
 PARK_SECONDS = 900  # how long a session waits for a person (an idle desktop costs money)
+HEALTH_SECONDS = 30  # between two health checks of a desktop that waits for a person
 MAX_PARKED = 5  # per process; beyond it a paused session is destroyed
 
 __all__ = ["LimitError", "SandboxManager", "SandboxOpenError", "SandboxSession", "list_executions"]
@@ -87,7 +89,7 @@ def _status_for(outcome: str, code: str | None) -> SandboxStatus:
     return SandboxStatus.TIMED_OUT if code == "sandbox_timeout" else SandboxStatus.FAILED
 
 
-@dataclass(frozen=True)
+@dataclass
 class _Parked:
     handle: str
     environment: Environment
@@ -99,6 +101,7 @@ class _Parked:
     deadline: float
     row: UUID  # the execution record that still counts this environment as running
     counts: dict[str, int]
+    checked: float  # when the desktop last had a health check
 
 
 class SandboxSession:
@@ -116,8 +119,9 @@ class SandboxSession:
         clock: Callable[[], float],
         started: float,
         park: Callable[["SandboxSession"], bool],
+        free: Callable[[TenantPrincipal, UUID, Iterable[str], str], None],
     ) -> None:
-        self._park = park
+        self._park, self._free = park, free
         self.id = execution.id
         self.isolation = execution.isolation
         self.context = context
@@ -186,6 +190,7 @@ class SandboxSession:
             telemetry.count("nexoro.sandbox.cleanup_failed", backend=self._backend.name)
         status = _status_for(outcome, code)
         ctx = self.context
+        self._free(self._principal, ctx.task_id, ctx.tools, cleanup)
         try:
             saved = self._repo.close(
                 self._principal, self.id,
@@ -229,7 +234,9 @@ class SandboxManager:
         environment_key: bytes | None = None,
         platform_egress: Iterable[str] = (),
         park_seconds: float = PARK_SECONDS,
+        desktops: DesktopRepository | None = None,
     ) -> None:
+        self._desktops = desktops
         self._platform_egress = parse_hosts(platform_egress)  # malformed: refuse to start
         self._environment_key = environment_key  # the master key; an environment never holds it
         self._repo = repository
@@ -286,7 +293,7 @@ class SandboxManager:
                 handle=session._handle, environment=environment, session_id=context.session_id,
                 screen=context.screen, agent=(context.agent_id, context.agent_version),
                 tools=context.tools, policy=context.egress.digest if context.egress else "",
-                deadline=self._clock() + self.park_seconds, row=session.id,
+                deadline=self._clock() + self.park_seconds, row=session.id, checked=self._clock(),
                 counts={
                     "steps_run": context.steps, "tool_calls": context.calls,
                     "denied_calls": context.denied, "output_bytes": context.output_bytes,
@@ -322,6 +329,7 @@ class SandboxManager:
         except Exception:  # noqa: BLE001 - recorded as a failed cleanup
             cleanup = "failed"
             telemetry.count("nexoro.sandbox.cleanup_failed", backend=self._backend.name)
+        self._free(principal, task_id, parked.tools, cleanup)
         self._close_parked(principal, parked, code, cleanup)
         return True
 
@@ -354,7 +362,69 @@ class SandboxManager:
             for (owner, task_id), parked in list(self._parked.items())
             if owner == tenant and (now >= parked.deadline or not waiting(task_id))
         ]
-        return sum(self._discard(principal, task_id, "session_released") for task_id in due)
+        released = sum(self._discard(principal, task_id, "session_released") for task_id in due)
+        return released + self._check_parked(principal)
+
+    def _check_parked(self, principal: TenantPrincipal) -> int:
+        """Health checks of the desktops that wait for a person (a working one proves itself with every
+        action). One that stopped answering is destroyed; its task then ends as a lost session."""
+        if self._desktops is None or not isinstance(self._backend, PingableBackend):
+            return 0
+        lost = 0
+        for (owner, task_id), parked in list(self._parked.items()):
+            now = self._clock()
+            if owner != principal.tenant.tenant_id or now - parked.checked < HEALTH_SECONDS:
+                continue
+            parked.checked = now
+            if not check(self._desktops, principal, task_id, self._backend.ping(parked.handle)):
+                lost += self._discard(principal, task_id, "session_lost")
+        return lost
+
+    def drop_tenant(self, tenant_id: UUID) -> int:
+        """The tenant can no longer be served (suspended): destroy the machines that wait for one of its
+        people. Its database context may be refused too, so no record is touched here: ``recover_orphans``
+        settles them once the tenant is served again."""
+        with self._parking:
+            keys = [key for key in self._parked if key[0] == tenant_id]
+            handles = [self._parked.pop(key).handle for key in keys]
+        for handle in handles:
+            try:
+                self._backend.destroy(handle)
+            except Exception:  # noqa: BLE001 - the provider's own timeout is the backstop
+                telemetry.count("nexoro.sandbox.cleanup_failed", backend=self._backend.name)
+        return len(handles)
+
+    # ------------------------------------------------------------------ the agent's desktop
+
+    def _free(
+        self, principal: TenantPrincipal, task_id: UUID, tools: Iterable[str], cleanup: str
+    ) -> None:
+        """The machine is gone (or could not be destroyed): the agent may have a new desktop. Best effort:
+        ``_sweep_desktops`` frees what this could not."""
+        if self._desktops is None or not needs_desktop(tools):
+            return
+        failed = cleanup != "done"
+        try:
+            self._desktops.close(
+                principal, task_id, "cleanup_failed" if failed else "task_ended", failed=failed
+            )
+        except Exception:  # noqa: BLE001
+            telemetry.count("nexoro.desktop.release_failed")
+
+    def _sweep_desktops(self, principal: TenantPrincipal, now: datetime) -> None:
+        """End desktops whose task no longer has a running sandbox record (a worker died in between)."""
+        if self._desktops is None or not (live := self._desktops.list_live(principal)):
+            return
+        # read AFTER the desktops: a record is always written before its desktop
+        running = self._repo.list_running(principal, now + timedelta(minutes=5), 1000)
+        if len(running) >= 1000:
+            return  # not the whole list: ending a desktop on it could end a working one
+        busy = {row.task_id for row in running}
+        for desktop in live:
+            if desktop.attached_task_id is not None and desktop.attached_task_id not in busy:
+                self._desktops.close(
+                    principal, desktop.attached_task_id, "worker_lost", failed=True
+                )
 
     # ------------------------------------------------------------------ lifecycle
 
@@ -421,6 +491,7 @@ class SandboxManager:
             agent_version=task.agent_version, tools=tuple(task.tool_scope), limits=limits,
             isolation_required=required,
             egress_allow=policy.hosts if policy else (), egress_digest=policy.digest if policy else "",
+            desktop=needs_desktop(task.tool_scope),
         )  # fmt: skip
         # The audit record comes FIRST: no row, no provider call. A crash after this line leaves a row that
         # another process can find and clean up (``recover_orphans``); a lost claim provisions nothing.
@@ -444,6 +515,8 @@ class SandboxManager:
                 if parked.policy != spec.egress_digest:
                     raise ConflictError  # opened under another network policy: never reused
             else:
+                if self._desktops is not None and spec.desktop:  # whose it is, before it exists
+                    self._desktops.open(principal, task.agent_id, task.id, self._backend.name)
                 handle = self._backend.provision(spec)
             started = self._clock()
             context = SandboxContext(
@@ -467,6 +540,7 @@ class SandboxManager:
             self.registry.register(context)
         except BaseException:
             cleanup = self._cleanup_failed_open(handle, task)  # never leaves an environment behind
+            self._free(principal, task.id, task.tool_scope, cleanup)
             if parked is not None:
                 self._close_parked(principal, parked, "session_released", cleanup)
             self._repo.close(
@@ -492,7 +566,7 @@ class SandboxManager:
         return SandboxSession(
             context=context, execution=stored, principal=principal, executor=self._executor,
             backend=self._backend, handle=handle, repository=self._repo, registry=self.registry,
-            clock=self._clock, started=started, park=self._park,
+            clock=self._clock, started=started, park=self._park, free=self._free,
         )  # fmt: skip
 
     def _egress(
@@ -598,7 +672,9 @@ class SandboxManager:
             r.task_id: max(x.attempt for x in orphans if x.task_id == r.task_id) + 1
             for r in orphans
         }
-        return self._abandon(principal, orphans, by_task) if orphans else 0
+        closed = self._abandon(principal, orphans, by_task) if orphans else 0
+        self._sweep_desktops(principal, now or datetime.now(UTC))
+        return closed
 
     def reap(self, principal: TenantPrincipal, opened_before: datetime) -> int:
         """Mark executions that were never closed (a crashed worker) as abandoned."""

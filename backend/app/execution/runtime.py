@@ -42,6 +42,7 @@ from app.comms.service import ChannelService, channel_guards
 from app.comms.worker import InboundWorker
 from app.connectors import agentidentity, agentidentity_phone, agentmail, crypto, gmail, slack
 from app.connectors.browser import BrowserProvider
+from app.connectors.computer import ComputerProvider
 from app.connectors.executor import ToolExecutor
 from app.connectors.postgres import PostgresConnectorRepository
 from app.connectors.provider import Provider, ToolRegistry
@@ -93,6 +94,7 @@ from app.memory.turns import TurnService
 from app.monitoring.alerts import Alerts, alerts_from_environ
 from app.sandbox.backend import InProcessBackend, SandboxBackend
 from app.sandbox.context import ActiveSandboxes
+from app.sandbox.desktop_postgres import PostgresDesktopRepository
 from app.sandbox.e2b_backend import (
     E2BBackend,
     E2BConfigError,
@@ -131,6 +133,9 @@ _NAME = re.compile(r"[A-Za-z0-9._-]{1,64}")
 RUNTIME_ENVIRONMENTS = frozenset({"staging", "production"})
 SANDBOX_BACKEND_VARIABLE = "NEXORO_SANDBOX_BACKEND"  # unset or in_process (default) | e2b
 SANDBOX_KEY_VARIABLE = "NEXORO_SANDBOX_ENV_KEY"  # the environment master key: 64+ hex characters
+DESKTOPS_VARIABLE = (
+    "NEXORO_DESKTOPS"  # on: agents may use a desktop (needs e2b, a template with a screen)
+)
 PLATFORM_EGRESS_VARIABLE = (
     "NEXORO_SANDBOX_PLATFORM_EGRESS"  # comma-separated hosts any tenant may allow
 )
@@ -188,6 +193,15 @@ def sandbox_backend_name(environ: Mapping[str, str]) -> str:
     return name
 
 
+def desktops_enabled(environ: Mapping[str, str]) -> bool:
+    value = environ.get(DESKTOPS_VARIABLE, "").strip().lower()
+    if value not in ("", "off", "on"):
+        raise DatabaseConfigError(f"{DESKTOPS_VARIABLE} must be on or off")
+    if value == "on" and sandbox_backend_name(environ) != "e2b":
+        raise DatabaseConfigError(f"{DESKTOPS_VARIABLE}=on needs {SANDBOX_BACKEND_VARIABLE}=e2b")
+    return value == "on"
+
+
 def build_sandbox_backend(
     environ: Mapping[str, str], sdk: Sdk | None = None, resolver: Resolver = resolve_ipv4
 ) -> tuple[SandboxBackend, bytes | None]:
@@ -218,8 +232,8 @@ def build_connector_catalog(
 ) -> tuple[crypto.CredentialCipher | None, ToolRegistry]:
     """The credential cipher and the provider catalog from ``environ`` (half-set values raise,
     naming the variable). Shared by the worker and the API so both see the same providers. The ``browser``
-    connector is listed only when a real environment backend (E2B) is selected: a connector that cannot
-    work must not appear to be available."""
+    connector is listed only when a real environment backend (E2B) is selected, and ``computer`` only when
+    desktops are switched on: a connector that cannot work must not appear to be available."""
     providers: list[Provider] = [
         gmail.GmailProvider(gmail.load_config(environ)),
         agentmail.AgentMailProvider(),
@@ -229,6 +243,8 @@ def build_connector_catalog(
     ]
     if sandbox_backend_name(environ) == "e2b":
         providers.append(BrowserProvider())
+    if desktops_enabled(environ):
+        providers.append(ComputerProvider())
     return crypto.load_cipher(environ), ToolRegistry(providers)
 
 
@@ -340,6 +356,7 @@ def build_runtime(
         platform_egress=[
             h for h in environ.get(PLATFORM_EGRESS_VARIABLE, "").split(",") if h.strip()
         ],
+        desktops=PostgresDesktopRepository(engine, signer) if desktops_enabled(environ) else None,
     )
     gateway = build_gateway(models, environ) if models is not None else None
     escalation = (

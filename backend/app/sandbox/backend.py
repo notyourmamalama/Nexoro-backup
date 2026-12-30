@@ -48,6 +48,13 @@ class RecoverableBackend(SandboxBackend, Protocol):
         ...
 
 
+@runtime_checkable
+class PingableBackend(SandboxBackend, Protocol):
+    def ping(self, handle: str) -> bool:
+        """Does the environment still answer? Never raises."""
+        ...
+
+
 class InProcessBackend:
     """Logical isolation only: the same process, the capability gateway and the limits."""
 

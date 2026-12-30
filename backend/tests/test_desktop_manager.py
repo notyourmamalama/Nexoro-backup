@@ -1,160 +1,172 @@
 # ruff: noqa: E501
-"""The desktop lifecycle over the in-memory repository and the fake backend (no provider, no database)."""
+"""The agent's desktop through the real sandbox manager, runner and executor, over a scripted machine (S7-T01)."""
 
-from datetime import UTC, datetime
+from typing import Any
 from uuid import uuid4
 
 import pytest
 
-from app.core.security.contracts import TenantPrincipal, TenantRole, TenantScope
-from app.sandbox.desktop import (
-    MAX_MISSES,
-    Desktop,
-    DesktopError,
-    DesktopManager,
-    DesktopState,
-    FakeDesktopBackend,
-    InMemoryDesktops,
-)
+from app.sandbox import service
+from app.sandbox.desktop import DesktopError, DesktopState, InMemoryDesktops
+from app.sandbox.service import SandboxOpenError
 from app.skills.errors import ConflictError
-from tests.test_memory_postgres import principal
+from app.tasks.models import TaskCancel, TaskCreate
+from tests.test_computer_environment import CLICK, SHOT, TOOL_IDS, Rig, desktop
+from tests.test_connectors import MEMBER, OWNER, OWNER_B
 
 
-@pytest.fixture
-def rig() -> tuple[DesktopManager, FakeDesktopBackend, InMemoryDesktops]:
-    backend, repo = FakeDesktopBackend(), InMemoryDesktops()
-    return DesktopManager(repo, backend, max_live=2), backend, repo
+def desk() -> tuple[Rig, InMemoryDesktops]:
+    rig, repo = desktop(), InMemoryDesktops()
+    rig.sandbox._desktops = repo
+    return rig, repo
 
 
-def test_each_agent_gets_its_own_desktop_and_ensure_is_idempotent(rig) -> None:  # type: ignore[no-untyped-def]
-    manager, backend, _ = rig
-    p, a, b = principal(), uuid4(), uuid4()
-    first, again, second = manager.ensure(p, a), manager.ensure(p, a), manager.ensure(p, b)
-    assert first.id == again.id != second.id
-    assert first.state is DesktopState.READY and len(backend.live) == 2
-    assert {who[1] for who in backend.live.values()} == {a, b}
+def ends(repo: InMemoryDesktops) -> list[tuple[str, str | None]]:
+    return [(r.state.value, r.close_reason) for r in repo.rows.values()]
 
 
-def test_a_second_task_waits_and_attaches_after_release(rig) -> None:  # type: ignore[no-untyped-def]
-    manager, backend, _ = rig
-    p, agent = principal(), uuid4()
-    desktop = manager.ensure(p, agent)
-    busy = manager.attach(p, desktop, uuid4())
-    assert busy is not None and busy.state is DesktopState.BUSY
-    assert manager.attach(p, desktop, uuid4()) is None  # queued, not failed
-    handle = next(iter(backend.live))
-    backend.dirty.add(handle)
-    ready = manager.release(p, busy)
-    assert ready is not None and ready.state is DesktopState.READY and handle not in backend.dirty
-    assert manager.attach(p, ready, uuid4()) is not None
+def paused() -> tuple[Rig, InMemoryDesktops, Any]:
+    rig, repo = desk()
+    task = rig.task([rig.step(SHOT), rig.step(CLICK, x=1, y=1)])
+    assert rig.run().outcome == "awaiting_approval"
+    return rig, repo, task
 
 
-def test_a_failed_reset_destroys_the_desktop_instead_of_reusing_it(rig) -> None:  # type: ignore[no-untyped-def]
-    manager, backend, repo = rig
-    p, agent = principal(), uuid4()
-    busy = manager.attach(p, manager.ensure(p, agent), uuid4())
-    backend.fail_reset = True
-    assert busy is not None and manager.release(p, busy) is None
-    assert backend.live == {} and repo.get_live(p, agent) is None
+def test_every_task_gets_a_new_machine_that_belongs_to_its_agent_and_is_gone_after_it() -> None:
+    rig, repo = desk()
+    seen: list[tuple[Any, Any]] = []
+    provision = rig.backend.provision
+
+    def watch(spec: Any) -> str:
+        [live] = repo.list_live(OWNER)  # the owner is on record before the machine exists
+        seen.append((live.agent_id, live.attached_task_id))
+        assert spec.desktop
+        return str(provision(spec))
+
+    rig.backend.provision = watch
+    first, second = rig.task([rig.step(SHOT)]), rig.task([rig.step(SHOT)])
+    assert [rig.run().outcome, rig.run().outcome] == ["completed", "completed"]
+    assert {agent for agent, _ in seen} == {rig.agent}
+    assert {task for _, task in seen} == {first.id, second.id}
+    assert rig.backend.provisioned == 2 and rig.backend.live() == 0
+    assert ends(repo) == [("closed", "task_ended")] * 2
 
 
-def test_two_missed_health_checks_replace_the_desktop(rig) -> None:  # type: ignore[no-untyped-def]
-    manager, backend, repo = rig
-    p, agent = principal(), uuid4()
-    old = manager.ensure(p, agent)
-    handle = next(iter(backend.live))
-    row: Desktop | None = manager.check(p, old)
-    assert row is not None and row.health_misses == 0 and row.last_health_at is not None
-    backend.unhealthy.add(handle)
-    for _ in range(MAX_MISSES - 1):
-        assert manager.check(p, old) is not None
-    assert manager.check(p, old) is None and backend.live == {}
-    new = manager.ensure(p, agent)
-    assert new.id != old.id and new.state is DesktopState.READY
+def test_a_task_without_computer_tools_takes_no_desktop() -> None:
+    rig, repo = desk()
+    rig.tasks.create(OWNER, TaskCreate(title="t", agent_id=rig.agent, steps=[{"title": "a"}]))
+    rig.run()
+    assert rig.backend.provisioned == 1 and repo.rows == {}
 
 
-def test_shutdown_kills_exactly_once_and_is_idempotent(rig) -> None:  # type: ignore[no-untyped-def]
-    manager, backend, repo = rig
-    p, agent = principal(), uuid4()
-    manager.ensure(p, agent)
-    assert manager.shutdown(p, agent, "agent_stopped") is True
-    assert manager.shutdown(p, agent, "agent_stopped") is False
-    assert len(backend.kills) == 1 and repo.get_live(p, agent) is None
+def test_two_agents_never_share_and_one_agent_has_one() -> None:
+    repo, one, other, task = InMemoryDesktops(), uuid4(), uuid4(), uuid4()
+    mine, theirs = repo.open(OWNER, one, task, "x"), repo.open(OWNER, other, uuid4(), "x")
+    assert mine.id != theirs.id and mine.state is DesktopState.BUSY
+    with pytest.raises(DesktopError, match="desktop_busy"):
+        repo.open(OWNER, one, uuid4(), "x")
+    again = repo.open(OWNER, one, task, "x")  # a retry of the same task replaces its own
+    assert again.id != mine.id and repo.rows[mine.id].close_reason == "replaced"
+    assert repo.list_live(OWNER_B) == [] and not repo.close(OWNER_B, task, "x")
 
 
-def test_tenant_shutdown_ends_every_desktop_and_recovery_finds_an_orphan(rig) -> None:  # type: ignore[no-untyped-def]
-    manager, backend, _ = rig
-    p, agent = principal(), uuid4()
-    manager.ensure(p, agent)
-    manager.ensure(p, uuid4())
-    assert manager.shutdown_tenant(p, "tenant_suspended") == 2 and backend.live == {}
-    orphan = backend.provision(
-        p.tenant.tenant_id, agent
-    )  # a desktop a dead worker left, with no row
-    assert manager.shutdown(p, agent, "recover") is False and orphan not in backend.live
+def test_a_taken_desktop_starts_no_machine_and_the_task_is_tried_again() -> None:
+    rig, repo = desk()
+    repo.open(OWNER, rig.agent, uuid4(), "x")
+    rig.task([rig.step(SHOT)], max_attempts=2)
+    report = rig.run()
+    assert (report.outcome, report.error_code) == ("retrying", "desktop_busy")
+    assert rig.backend.provisioned == 0 and len(repo.list_live(OWNER)) == 1  # the other's stays
 
 
-def test_the_cap_refuses_an_extra_desktop_and_a_provider_failure_leaves_no_live_row(rig) -> None:  # type: ignore[no-untyped-def]
-    manager, backend, repo = rig
-    p = principal()
-    manager.ensure(p, uuid4())
-    manager.ensure(p, uuid4())
-    with pytest.raises(DesktopError) as capped:
-        manager.ensure(p, uuid4())
-    assert capped.value.code == "desktop_cap_reached"
-    manager.shutdown_tenant(p, "done")
-    backend.fail_provision = True
-    agent = uuid4()
-    with pytest.raises(DesktopError) as failed:
-        manager.ensure(p, agent)
-    assert failed.value.code == "provision_failed" and repo.get_live(p, agent) is None
+def test_the_plan_decides_how_many_and_none_fails_for_good() -> None:
+    rig, repo = desk()
+    repo.limits[OWNER.tenant.tenant_id] = 1
+    repo.open(OWNER, uuid4(), uuid4(), "x")
+    with pytest.raises(DesktopError, match="desktop_cap_reached"):
+        repo.open(OWNER, uuid4(), uuid4(), "x")
+    repo.limits[OWNER.tenant.tenant_id] = 0
+    rig.task([rig.step(SHOT)], max_attempts=3)
+    report = rig.run()
+    assert (report.outcome, report.error_code) == ("failed", "desktops_not_enabled")
 
 
-def test_the_repository_refuses_a_second_live_desktop_and_other_tenants_cannot_move_one() -> None:
-    repo, agent = InMemoryDesktops(), uuid4()
-    mine, other = (
-        principal(),
-        TenantPrincipal(user_id=uuid4(), tenant=TenantScope(uuid4(), TenantRole.MEMBER)),
-    )
-    row = repo.create(mine, agent, "fake")
-    with pytest.raises(ConflictError):
-        repo.create(mine, agent, "fake")
-    assert repo.move(other, row.id, (DesktopState.PROVISIONING,), DesktopState.READY) is None
-    assert datetime.now(UTC) >= row.created_at
+@pytest.mark.parametrize(
+    ("fault", "end"),
+    [("provision", ("closed", "task_ended")), ("destroy", ("failed", "cleanup_failed"))],
+)
+def test_a_provider_fault_never_leaves_the_agent_without_a_desktop(
+    fault: str, end: tuple[str, str]
+) -> None:
+    rig, repo = desk()
+
+    def broken(_: Any) -> Any:
+        raise RuntimeError("provider down")
+
+    setattr(rig.backend, fault, broken)
+    rig.task([rig.step(SHOT)], max_attempts=1)
+    rig.run()
+    assert repo.list_live(OWNER) == []
+    assert ends(repo) == [end]  # "failed" when there is no proof that the machine is gone
 
 
-def test_the_sweep_ends_stopped_idle_and_overage_desktops_but_not_busy_or_fresh_ones() -> None:
-    from datetime import timedelta
-
-    now = [datetime(2026, 12, 9, tzinfo=UTC)]
-    backend, repo = FakeDesktopBackend(), InMemoryDesktops(clock=lambda: now[0])
-    manager = DesktopManager(
-        repo, backend, idle=timedelta(minutes=5), max_age=timedelta(hours=1), clock=lambda: now[0]
-    )
-    p, stopped, idle, working = principal(), uuid4(), uuid4(), uuid4()
-    for agent in (stopped, idle, working):
-        manager.ensure(p, agent)
-    manager.attach(p, manager.ensure(p, working), uuid4())
-    assert manager.sweep(p) == 0  # nothing is old yet; the idle grace starts here
-    assert manager.sweep(p, lambda a: "agent_stopped" if a == stopped else None) == 1
-    now[0] += timedelta(minutes=6)
-    assert manager.sweep(p) == 1  # the unused one is idle; the busy one is not
-    assert repo.get_live(p, idle) is None and repo.get_live(p, working) is not None
-    now[0] += timedelta(hours=2)
-    assert manager.sweep(p) == 1 and backend.live == {}  # max lifetime ends even a busy one
+def test_the_desktop_waits_with_its_task_for_the_person() -> None:
+    rig, repo, task = paused()
+    rig.runner.sweep(MEMBER)
+    assert [d.attached_task_id for d in repo.list_live(OWNER)] == [task.id]
+    rig.tasks.cancel(OWNER, task.id, TaskCancel())
+    rig.runner.sweep(MEMBER)
+    assert rig.backend.live() == 0 and ends(repo) == [("closed", "task_ended")]
 
 
-def test_the_clients_plan_limit_lowers_the_cap_and_zero_means_none(rig) -> None:  # type: ignore[no-untyped-def]
-    manager, _, repo = rig  # platform cap is 2
-    p = principal()
-    repo.limits[p.tenant.tenant_id] = 1
-    manager.ensure(p, uuid4())
-    with pytest.raises(DesktopError) as capped:
-        manager.ensure(p, uuid4())
-    assert capped.value.code == "desktop_cap_reached"
-    repo.limits[p.tenant.tenant_id] = None  # no plan limit: only the platform cap applies
-    manager.ensure(p, uuid4())
-    repo.limits[p.tenant.tenant_id] = 0
-    manager.shutdown_tenant(p, "x")
-    with pytest.raises(DesktopError):
-        manager.ensure(p, uuid4())
+@pytest.mark.parametrize("stop", ["agent", "everything"])
+def test_a_staff_stop_ends_a_waiting_desktop_at_the_next_sweep(stop: str) -> None:
+    rig, repo, _ = paused()
+    if stop == "agent":
+        rig.env.task_repo.stopped_agents.add(rig.agent)
+    else:
+        rig.env.task_repo.halted = True
+    rig.runner.sweep(MEMBER)
+    assert rig.backend.live() == 0 and repo.list_live(OWNER) == []
+
+
+def test_a_suspended_tenant_keeps_no_machine_even_when_its_records_cannot_be_reached() -> None:
+    rig, repo, _ = paused()
+    assert rig.runner.drop_tenant(OWNER_B.tenant.tenant_id) == 0 and rig.backend.live() == 1
+    assert rig.runner.drop_tenant(OWNER.tenant.tenant_id) == 1 and rig.backend.live() == 0
+    assert len(repo.list_live(OWNER)) == 1  # settled by the sweep once the tenant is served again
+
+
+def test_two_missed_health_checks_end_a_waiting_desktop(monkeypatch: pytest.MonkeyPatch) -> None:
+    rig, repo, _ = paused()
+    monkeypatch.setattr(service, "HEALTH_SECONDS", 0)
+    rig.runner.sweep(MEMBER)
+    [row] = repo.list_live(OWNER)
+    assert row.health_misses == 0 and row.last_health_at is not None
+    rig.backend.answers = False
+    rig.runner.sweep(MEMBER)
+    assert rig.backend.live() == 1  # one miss is not enough
+    rig.runner.sweep(MEMBER)
+    assert rig.backend.live() == 0 and ends(repo) == [("failed", "health_failed")]
+
+
+def test_a_desktop_of_a_dead_worker_is_freed_by_the_sweep() -> None:
+    rig, repo = desk()
+    repo.open(OWNER, rig.agent, uuid4(), "x")  # no sandbox record says its task runs
+    rig.runner.sweep(MEMBER)
+    assert ends(repo) == [("failed", "worker_lost")]
+
+
+def test_a_refused_attachment_opens_nothing() -> None:
+    rig, repo = desk()
+
+    def refuse(*_: Any) -> Any:
+        raise ConflictError  # as the database does for another agent's task
+
+    repo.open = refuse  # type: ignore[method-assign,assignment]
+    rig.task([rig.step(SHOT)])
+    task = rig.tasks.claim(OWNER, "w1", 60)
+    assert task is not None and task.tool_scope == TOOL_IDS
+    with pytest.raises(SandboxOpenError):
+        rig.sandbox.run(OWNER, task, "w1", 60, lambda s: None, lambda r: ("completed", None))
+    assert rig.backend.provisioned == 0

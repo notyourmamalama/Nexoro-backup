@@ -23,8 +23,14 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from app.sandbox.driver_runtime import launcher, start
-from app.sandbox.driver_runtime.config import BROWSER_USER, CDP_HOST, CDP_PORT
+from app.sandbox.driver_runtime import launcher, screen, start
+from app.sandbox.driver_runtime.config import (
+    BROWSER_USER,
+    CDP_HOST,
+    CDP_PORT,
+    SCREEN_HEIGHT,
+    SCREEN_WIDTH,
+)
 
 NAV_MS = 15_000
 SETTLE_MS = 5_000
@@ -80,7 +86,12 @@ def browser_checks(page: Any, base: str) -> None:
 
 def wipe(home: Path, temp: Path = Path("/tmp")) -> None:  # noqa: S108 - Chromium's own temp folders in the image
     """Remove what the browser wrote (profile, cache, cookies, temp), keeping the home directory itself."""
-    for root, pattern in ((home, "*"), (temp, ".org.chromium.*"), (temp, "playwright*")):
+    for root, pattern in (
+        (home, "*"),
+        (temp, ".org.chromium.*"),
+        (temp, "playwright*"),
+        (temp, ".X*"),
+    ):
         for entry in root.glob(pattern) if root.exists() else ():
             if entry.is_dir():
                 shutil.rmtree(entry, ignore_errors=True)
@@ -97,21 +108,30 @@ def main(
     sleep: Callable[[float], None] = time.sleep,
     playwright: Callable[[], Any] | None = None,
     home: Path = Path(f"/home/{BROWSER_USER}"),
+    desktop: bool = False,
+    screen_ready: Callable[[], bool] = start.display_ready,
+    picture: Callable[[], dict[str, Any]] = screen.capture,
 ) -> int:
-    step, browser, server = "find_browser", None, None
+    step, browser, server, display = "find_browser", None, None, None
     try:
         binary = find_browser()
         if binary is None:
             raise FileNotFoundError("no Chromium under the browsers path")
         server, port = serve()
         Path(start.LOG_DIR).mkdir(mode=0o700, parents=True, exist_ok=True)
+        env = {**start.browser_environment(desktop), "HOME": str(home)}
+        if desktop:
+            step = "display"
+            display = spawn(launcher.display_args(), BROWSER_USER, env)
+            if not start._wait(screen_ready, start.DISPLAY_WAIT, display, sleep):
+                raise TimeoutError("the virtual screen did not come up")
         step = "start_browser"
         browser = spawn(
             launcher.chromium_args(
-                binary, (LOOPBACK,)
+                binary, (LOOPBACK,), desktop
             ),  # the loopback pages are the one name it may resolve
             BROWSER_USER,
-            {"HOME": str(home), "PATH": "/usr/bin:/bin"},
+            env,
         )
         step = "browser_ready"
         if not start._wait(browser_ready, start.BROWSER_WAIT, browser, sleep):
@@ -127,6 +147,11 @@ def main(
             page = context.pages[0] if context.pages else context.new_page()
             step = "navigate_click_back"
             browser_checks(page, f"http://{LOOPBACK}:{port}/")
+            if desktop:
+                step = "screenshot"
+                shot = picture()
+                if (shot["width"], shot["height"]) != (SCREEN_WIDTH, SCREEN_HEIGHT):
+                    raise AssertionError("the screenshot does not have the size of the screen")
         print("nexoro-smoke-ok")  # noqa: T201
         return 0
     except Exception as error:
@@ -139,11 +164,13 @@ def main(
             print(f"--- browser.log (last {start.TAIL} bytes) ---\n{tail}", file=sys.stderr)  # noqa: T201
         return 1
     finally:
-        if browser is not None:
+        for process in (browser, display):
+            if process is None:
+                continue
             try:
-                browser.kill()
-                if hasattr(browser, "wait"):
-                    browser.wait(timeout=5)  # it must be gone before its files are removed
+                process.kill()
+                if hasattr(process, "wait"):
+                    process.wait(timeout=5)  # it must be gone before its files are removed
             except Exception:  # noqa: BLE001, S110 - best effort: the build step ends right after
                 pass
         if server is not None:
@@ -152,7 +179,7 @@ def main(
         wipe(home)
 
 
-HANG_SECONDS = 150.0  # every step below is bounded (<= ~100 s); this ends a hang anywhere else (the Playwright driver)
+HANG_SECONDS = 250.0  # both runs are bounded (<= ~105 s each); this ends a hang anywhere else (the Playwright driver)
 
 
 def _die() -> None:
@@ -166,4 +193,4 @@ if __name__ == "__main__":
     watchdog = threading.Timer(HANG_SECONDS, _die)
     watchdog.daemon = True
     watchdog.start()
-    sys.exit(main())
+    sys.exit(main() or main(desktop=True))
