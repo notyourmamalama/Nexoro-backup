@@ -1,0 +1,166 @@
+# ruff: noqa: E501
+"""The live screen-review test, offline: the same code with a scripted model over a fake provider with the real driver.
+The approval goes through the real local HTTP server. No call to E2B or to a model."""
+
+import base64
+import json
+import re
+import secrets
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+import httpx
+import pytest
+
+from app.llm.contracts import ModelRequest, ModelResponse
+from app.sandbox.browser_driver import BrowserDriver, RequestGate
+from app.sandbox.e2b_backend import CONFIG_PATH, EnvironmentFault, RunResult
+from app.sandbox.egress import EgressPolicy
+from app.sandbox.live_gate import Ledger, require
+from tests.browser_agent_world import HIDDEN, call, response
+from tests.fake_browser import El, FakeBrowserEngine, Spec
+from tests.fake_environment import screen_png
+from tests.live import test_e2b_screen_review_live as live
+from tests.rbac_support import TENANT_A
+from tests.test_browser_environment import Rig
+from tests.test_e2b_wiring import DriverSdk
+from tests.test_live_modes import ENV
+
+GATE = require(ENV, sandboxes=1)
+SECOND = f"{GATE.target_url}second.html"
+SITE = {
+    GATE.target_url: Spec(title="Index", text="index", elements=[El("Next page", target=SECOND)]),
+    SECOND: Spec(title="Second", text=HIDDEN),
+}
+INDEX_PNG = live.PICTURE.read_bytes()
+SECOND_PNG = base64.b64decode(screen_png(1024, 768))
+
+
+class Engine(FakeBrowserEngine):
+    def click_at(self, x: int, y: int, gate: RequestGate) -> None:
+        if live.on_link((x, y)):
+            self.click("e1", gate)
+
+    def picture(self) -> dict[str, Any]:
+        png = SECOND_PNG if self._now == SECOND else INDEX_PNG
+        return {"width": 1024, "height": 768, "image": base64.b64encode(png).decode()}
+
+
+class DesktopSdk(DriverSdk):
+    def __init__(self) -> None:
+        super().__init__()
+        self.site = SITE
+
+    def run(self, sandbox_id: str, cmd: str, **kw: Any) -> RunResult:
+        if sandbox_id in self.killed:
+            raise EnvironmentFault("environment_gone")
+        data = kw["stdin_data"]
+        if data == '{"ping": true}':
+            return RunResult(0, '{"ok": {"ready": true}}', False)
+        result = super().run(sandbox_id, cmd, **kw)
+        if CONFIG_PATH in cmd and data:
+            config, engine = json.loads(data), Engine(self.site)
+            self.drivers[sandbox_id] = BrowserDriver(
+                key=bytes.fromhex(config["key"]), handle=config["handle"], tenant=UUID(config["tenant"]),
+                agent=UUID(config["agent"]), task=UUID(config["task"]), attempt=config["attempt"],
+                policy=EgressPolicy(tuple(config["hosts"])), engine=engine, screen=engine.picture,
+            )  # fmt: skip
+        return result
+
+
+class Seeing:
+    """Decides from the picture it is shown, as a real model must; ``point`` is where it believes the link is."""
+
+    name = "seeing"
+
+    def __init__(self, point: tuple[int, int] = (40, 267)) -> None:
+        self.point, self.calls = point, 0
+
+    def complete(self, request: ModelRequest) -> ModelResponse:
+        self.calls += 1
+        last = request.turns[-1]
+        if last.image is None:
+            return call("computer_screenshot", {}, f"look{self.calls}")
+        if base64.b64decode(last.image.data) == SECOND_PNG:
+            return response(text=HIDDEN)
+        x, y = self.point
+        return call("computer_click", {"x": x, "y": y}, f"act{self.calls}")
+
+
+def decide(verb: str) -> Any:
+    """What the approvals page does, over the real local server: look at the screen, then answer."""
+
+    def tell(rig: Rig, url: str) -> None:
+        base = f"{url}/api/v1/client/tenants/{TENANT_A}/approvals"
+        headers = {"Authorization": f"Bearer {rig.env.w.tokens['owner_a']}"}
+        with httpx.Client(headers=headers, timeout=10) as page:
+            [asked] = [a for a in page.get(base).json() if a["status"] == "pending"]
+            assert page.get(f"{base}/{asked['id']}/screen").content == INDEX_PNG
+            body = {"payload_digest": asked["payload_digest"]}
+            assert page.post(f"{base}/{asked['id']}/{verb}", json=body).status_code == 200
+
+    return tell
+
+
+def run(tmp: Path, sdk: DesktopSdk, model: Seeing, limit: int = 1, tell: Any = None) -> list[str]:
+    checks = live.run_review(
+        GATE, Ledger(tmp / "ledger.json", limit=limit), secrets.token_bytes(32),
+        live.Counted(model, live.MAX_CALLS), "seeing-1", port=0, tell=tell or decide("approve"),
+        sdk=sdk, resolver=lambda host: ["93.184.216.34"], running=lambda gate, task: [],
+        kill=lambda gate, box: None, verify=lambda gate: None, base_env={}, out_dir=tmp,
+    )  # fmt: skip
+    return [c.name for c in checks if not c.ok]
+
+
+def test_the_whole_run_passes_with_one_machine_and_one_approved_click(tmp_path: Path) -> None:
+    sdk, model = DesktopSdk(), Seeing()
+    assert run(tmp_path, sdk, model) == []
+    assert len(sdk.created) == 1 and set(sdk.killed) == set(sdk.drivers)
+    assert model.calls == 4  # look, click; after the approval: look, answer
+    assert Ledger(tmp_path / "ledger.json").attempts() == 1
+    assert not (tmp_path / "ledger.lock").exists()
+    [folder] = tmp_path.glob("nexoro-screen-live-*")
+    assert (folder / "1-asked.png").read_bytes() == INDEX_PNG
+    assert (folder / "2-after.png").read_bytes() == SECOND_PNG
+    kept = (folder / "result.json").read_text(encoding="utf-8")
+    assert ENV["NEXORO_E2B_API_KEY"] not in kept and not re.search("tok-[0-9]", kept)
+
+
+def test_a_click_beside_the_link_fails_the_run(tmp_path: Path) -> None:
+    failed = run(tmp_path, DesktopSdk(), Seeing((40, 347)))  # a 0-1000 answer read as pixels
+    assert "the click opened the next page, and the model read it on the screen" in failed
+
+
+def test_a_rejected_click_never_reaches_the_machine(tmp_path: Path) -> None:
+    sdk = DesktopSdk()
+    failed = run(tmp_path, sdk, Seeing(), tell=decide("reject"))
+    assert "one approval was used, once, decided by the owner" in failed
+    [folder] = tmp_path.glob("nexoro-screen-live-*")
+    checks = json.loads((folder / "result.json").read_text(encoding="utf-8"))["checks"]
+    [clicked] = [c for c in checks if c["name"].startswith("exactly the approved click")]
+    assert clicked["detail"] == "[]" and set(sdk.killed) == set(sdk.drivers)
+
+
+def test_when_nobody_answers_nothing_runs_and_the_machine_goes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(live, "LAST_SECONDS", GATE.sandbox_timeout - 1)
+    sdk = DesktopSdk()
+    failed = run(tmp_path, sdk, Seeing(), tell=lambda rig, url: None)
+    assert "the task paused for a person, then completed" in failed
+    assert set(sdk.killed) == set(sdk.drivers) and len(sdk.created) == 1
+    assert not (tmp_path / "ledger.lock").exists()
+
+
+def test_a_used_up_ledger_starts_no_machine(tmp_path: Path) -> None:
+    sdk = DesktopSdk()
+    with pytest.raises(pytest.fail.Exception, match="live_attempts_insufficient"):
+        run(tmp_path, sdk, Seeing(), limit=0)
+    assert sdk.created == []
+
+
+def test_the_model_check_accepts_pixels_and_refuses_another_scale() -> None:
+    assert all(live.on_link(p) for p in live.find_link(Seeing(), "m"))
+    assert not any(live.on_link(p) for p in live.find_link(Seeing((40, 347)), "m"))
+    assert not live.on_link((None, None))

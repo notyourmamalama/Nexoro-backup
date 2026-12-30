@@ -1327,6 +1327,12 @@ When asked to update Nexoro's progress:
 
 ## Progress history (newest first)
 
+### 2026-12-30 — S4-T17 the live run is prepared and rehearsed (offline)
+- **Affected tasks:** S4-T17 (stays IMPLEMENTED — UNVERIFIED).
+- **Change:** after an approval the worker performs exactly the approved action itself; the model is no longer asked to name the same pixel again.
+- **Evidence:** `docs/evidence/s4-t17-live-run-rehearsal-2026-12-30.md` (scripted model and desktop; no call to E2B or a model).
+- **Next, each with its own approval:** the model check without a machine; one more machine in the limit (18 of 18 used); the live run.
+
 ### 2026-12-30 — S4-T17 the desktop image is built; browser policy put in force
 - **Affected tasks:** S4-T17 (stays IMPLEMENTED — UNVERIFIED).
 - **Change:** the desktop shows only the page, exactly on the screen; the browser policy is written where the shipped browser reads it (by its source, it was not in force before; not measured) and every build checks both.

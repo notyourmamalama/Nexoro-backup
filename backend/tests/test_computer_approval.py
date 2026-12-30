@@ -128,7 +128,7 @@ def test_an_action_waits_for_approval_then_runs_once(move: Any, tool: str) -> No
     assert asked.status is ApprovalStatus.PENDING and asked.expires_at > asked.created_at
     assert screen_png(640, 480) not in asked.model_dump_json()
     desk.decide()
-    assert desk.run(SEE, move) == "completed" and desk.acted() == [tool]
+    assert desk.run() == "completed" and desk.acted() == [tool]
     assert desk.events() == [
         EventType.APPROVAL_REQUESTED,
         EventType.APPROVAL_APPROVED,
@@ -140,6 +140,36 @@ def test_an_action_waits_for_approval_then_runs_once(move: Any, tool: str) -> No
     assert sorted((e.status, e.error_code) for e in executions) == sorted(
         [(ExecutionStatus.DENIED, "approval_required"), (ExecutionStatus.SUCCEEDED, None)]
     )
+
+
+def test_the_approved_action_runs_even_if_the_model_would_now_choose_another_point() -> None:
+    """A real model rarely names the same pixel twice, so the worker does what was approved, itself."""
+    desk = Desk()
+    desk.run(SEE, click(10, 20))
+    desk.decide()
+    asked_before = len(desk.model.requests)
+    assert desk.run("pressed it") == "completed"
+    assert [a for a in desk.backend.executed if a["tool"] == CLICK] == [
+        {"tool": CLICK, "x": 10, "y": 20}
+    ]
+    [request] = desk.model.requests[asked_before:]  # one more question, not a new start
+    look, seen, act, result = request.turns[1:]
+    assert [u.name for u in look.tool_uses] == ["computer_screenshot"] and not seen.is_error
+    assert [(u.name, u.input) for u in act.tool_uses] == [("computer_click", {"x": 10, "y": 20})]
+    assert not result.is_error and request.turns[2].image is None  # that screen is history now
+    assert (look.tool_uses[0].id, act.tool_uses[0].id) == (seen.tool_use_id, result.tool_use_id)
+    [approval] = desk.approvals()
+    assert approval.status is ApprovalStatus.CONSUMED
+
+
+def test_a_resumed_model_is_shown_the_new_screen_when_it_changed() -> None:
+    desk = Desk()
+    desk.run(SEE, click(1, 1))
+    desk.decide()
+    desk.backend.screen_override = OTHER_SCREEN
+    assert desk.run("I see another page") == "completed" and desk.acted() == []
+    seen = desk.model.requests[-1].turns[-1]
+    assert seen.image is not None and seen.image.width == OTHER_SCREEN["width"]
 
 
 @pytest.mark.parametrize("move", [click(10, 20), TYPING])
@@ -246,15 +276,19 @@ def test_a_changed_screen_withdraws_the_approval_and_asks_again() -> None:
     assert EventType.APPROVAL_REVOKED in desk.events()
 
 
-def test_a_screen_that_changes_after_the_model_looked_stops_the_action() -> None:
+def test_a_screen_that_changes_between_the_last_look_and_the_action_stops_it() -> None:
     desk = Desk()
     desk.run(SEE, click(1, 1))
     old = desk.decide()
+    execute = desk.backend.execute
 
-    def change() -> None:
-        desk.backend.screen_override = OTHER_SCREEN
+    def changing(handle: str, credential: str, action: dict[str, Any]) -> dict[str, Any]:
+        seen = execute(handle, credential, action)
+        desk.backend.screen_override = OTHER_SCREEN  # right after the look, before the action
+        return seen
 
-    assert desk.run(SEE, change, click(1, 1)) == "completed"  # the model is told, and stops
+    desk.backend.execute = changing  # type: ignore[method-assign]
+    assert desk.run() == "completed"  # the model is told, and stops
     assert desk.model.requests[-1].turns[-1].text == "screen_changed"
     assert desk.acted() == [] and [a.id for a in desk.approvals(ApprovalStatus.REVOKED)] == [old.id]
 
@@ -264,8 +298,12 @@ def test_an_approval_for_one_action_does_not_authorise_another(other: Any) -> No
     desk = Desk()
     desk.run(SEE, click(1, 1))
     desk.decide()
-    assert desk.run(SEE, other) == "awaiting_approval" and desk.acted() == []
-    assert len(desk.approvals(ApprovalStatus.PENDING)) == 1
+    assert desk.run(SEE, other) == "completed"
+    assert [a for a in desk.backend.executed if a["tool"] != SHOT] == [
+        {"tool": CLICK, "x": 1, "y": 1}
+    ]  # what was approved, and nothing the model asked for afterwards
+    assert desk.model.requests[-1].turns[-1].text == "one_action_per_step"
+    assert len(desk.approvals()) == 1
 
 
 def test_repeats_cannot_run_an_action_twice() -> None:
@@ -278,7 +316,7 @@ def test_repeats_cannot_run_an_action_twice() -> None:
     assert desk.acted() == [CLICK]
     assert [t.text for t in desk.model.requests[-1].turns if t.is_error] == [
         "one_action_per_step"
-    ] * 2
+    ] * 3
     assert len(desk.approvals()) == 1 and desk.run() == "idle"
 
 

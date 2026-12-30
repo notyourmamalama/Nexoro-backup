@@ -25,7 +25,7 @@ import base64
 import hashlib
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
@@ -111,6 +111,7 @@ from app.llm.contracts import (
     ModelStepSpec,
     Tier,
     ToolSpec,
+    ToolUse,
     Turn,
 )
 from app.llm.prompt import build_system
@@ -124,6 +125,7 @@ from app.skills.errors import ConflictError
 from app.tasks.models import (
     MAX_DEPTH,
     MAX_PAYLOAD_BYTES,
+    ApprovalStatus,
     DelegateCreate,
     Step,
     StepCreate,
@@ -809,7 +811,8 @@ class TaskRunner:
         feed the results back, stop at an answer or ``max_turns``. The model decides what to ask
         for; it decides nothing about identity, scope, approvals or limits. A step that pauses
         for an approval restarts from its first turn when the task resumes (an approved call is
-        matched by its exact content and consumed once)."""
+        matched by its exact content and consumed once); an approved action on a screen is
+        performed first, by ``_resume_on_screen``."""
         if self._model is None:
             raise _StopError("model_unavailable")
         offered = self._offered_tools(principal, task)
@@ -901,6 +904,26 @@ class TaskRunner:
                 out["stopped"] = stopped
             return out
 
+        def performed(use_id: str, tool_id: str, done: dict[str, Any], images: list[Image]) -> Turn:
+            """Record a tool call that succeeded, and what the model is told about it."""
+            called: dict[str, Any] = {"tool_id": tool_id, "execution_id": done["execution_id"]}
+            if tool_id in JOURNALED_TOOLS or tool_id.startswith(
+                "computer."
+            ):  # the draft's exact content, or what was seen and done on a screen
+                called["result"] = done["result"]
+            calls.append(called)
+            spec_of = self._executor.tool_definition(tool_id)
+            text = (
+                untrusted.wrap(tool_id, done["result"], MAX_TOOL_RESULT_CHARS)
+                if spec_of is not None and spec_of.untrusted_output
+                else json.dumps(done["result"])[:MAX_TOOL_RESULT_CHARS]
+            )
+            return Turn(
+                role="tool", tool_use_id=use_id, text=text, image=images[0] if images else None
+            )
+
+        resumed = self._resume_on_screen(principal, task, step, worker, session, offered, performed)
+        request = request.model_copy(update={"turns": (*request.turns, *resumed)})
         for turn_no in range(min(turns, MAX_TURNS)):
             self._halt_if_stopped(principal, task, worker)
             try:
@@ -1098,26 +1121,7 @@ class TaskRunner:
                         )
                     )
                     continue
-                called: dict[str, Any] = {"tool_id": entry[1], "execution_id": done["execution_id"]}
-                if entry[1] in JOURNALED_TOOLS or entry[1].startswith(
-                    "computer."
-                ):  # the draft's exact content, or what was seen and done on a screen
-                    called["result"] = done["result"]
-                calls.append(called)
-                spec_of = self._executor.tool_definition(entry[1])
-                text = (
-                    untrusted.wrap(entry[1], done["result"], MAX_TOOL_RESULT_CHARS)
-                    if spec_of is not None and spec_of.untrusted_output
-                    else json.dumps(done["result"])[:MAX_TOOL_RESULT_CHARS]
-                )
-                results.append(
-                    Turn(
-                        role="tool",
-                        tool_use_id=use.id,
-                        text=text,
-                        image=images[0] if images else None,
-                    )
-                )
+                results.append(performed(use.id, entry[1], done, images))
             if started:
                 last = response
                 # A delegation does not end the Lead's turn: every result above (queued workers and
@@ -1138,6 +1142,64 @@ class TaskRunner:
                 earlier = tuple(t.model_copy(update={"image": None}) for t in earlier)
             request = request.model_copy(update={"turns": (*earlier, *results)})
         raise _StopError("model_turn_limit")
+
+    def _resume_on_screen(
+        self,
+        principal: TenantPrincipal,
+        task: Task,
+        step: Step,
+        worker: str,
+        session: SandboxSession,
+        offered: dict[str, tuple[ToolSpec, str, UUID, UUID]],
+        performed: Callable[[str, str, dict[str, Any], list[Image]], Turn],
+    ) -> tuple[Turn, ...]:
+        """After a person approved an action on a screen: look again and, if the screen is still
+        the one they saw, do exactly what they approved. The model goes on from there. Asked
+        again instead, it would name another pixel and need another approval. The executor
+        checks and consumes the approval as for any call."""
+        wires = {entry[1]: wire for wire, entry in offered.items()}
+        look = wires.get("computer.screenshot")
+        if look is None:
+            return ()
+        approved = next(
+            (
+                a
+                for a in self._tasks.list_approvals(
+                    principal, status=ApprovalStatus.APPROVED, task_id=task.id, limit=100
+                )
+                if a.step_id == step.id and "screen" in a.payload and a.tool_id in wires
+            ),
+            None,
+        )
+        if approved is None:
+            return ()
+
+        def run(use: ToolUse, images: list[Image]) -> Turn:
+            _, tool_id, connection_id, skill_id = offered[use.name]
+            done = self._call_tool(
+                principal, task, step, worker, session,
+                tool_id, connection_id, skill_id, use.input, images,
+            )  # fmt: skip
+            return performed(use.id, tool_id, done, images)
+
+        images: list[Image] = []
+        first = ToolUse(id="resumed01", name=look, input={})
+        seen = run(first, images)
+        turns = (Turn(role="assistant", tool_uses=(first,)), seen)
+        now = hashlib.sha256(base64.b64decode(images[0].data)).hexdigest()
+        if now != approved.payload["screen"]["sha256"]:
+            return turns  # the model decides again, on what is there now
+        action = {k: v for k, v in approved.payload.items() if k not in ("session", "screen")}
+        second = ToolUse(id="resumed02", name=wires[approved.tool_id], input=action)
+        asked = Turn(role="assistant", tool_uses=(second,))
+        try:
+            result = run(second, [])
+        except _StopError as stop:
+            if stop.code not in CORRECTABLE:
+                raise
+            refusal = Turn(role="tool", tool_use_id=second.id, is_error=True, text=stop.code)
+            return (*turns, asked, refusal)
+        return (turns[0], seen.model_copy(update={"image": None}), asked, result)
 
     @staticmethod
     def _answer(

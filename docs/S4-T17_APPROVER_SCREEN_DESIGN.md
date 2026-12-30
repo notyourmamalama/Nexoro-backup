@@ -27,6 +27,11 @@ two hold (`NEXORO_SCREEN_VIEW_KEY`, the existing AES-GCM helper). Plain HTTP the
 with a vision model, where a person approves one click; (4) later, on staging, the switch to a private service. Steps 2,
 3 and 4 each need their own approval, and 3 needs a higher machine limit (18 of 18 used).
 
+**After the approval (added 2026-12-30, while preparing step 3):** the worker itself performs the approved click or text. It
+looks at the screen again and, if it is exactly the approved one, does what was approved; the model continues from the
+result. Before, the model was asked again and had to name the same pixel, which we do not expect from a real model. All
+checks stay: single use, same screen, same session, one action per step.
+
 **To check before step 4:** whether the free API service may call a private service.
 
 Sources: [Render private networking](https://render.com/articles/how-render-handles-private-networking),
