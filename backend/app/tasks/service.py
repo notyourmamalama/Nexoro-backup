@@ -167,7 +167,9 @@ class TaskService:
         memory: MemoryService,
         context: ContextBuilder | None = None,
         on_failed: Callable[[TenantPrincipal, Task, str], None] | None = None,
+        screen_review: bool = False,
     ) -> None:
+        self._screen_review = screen_review  # the approver can see a waiting screen here
         self._context = context
         self._on_failed = on_failed
         self._repo = repository
@@ -941,6 +943,26 @@ class TaskService:
     ) -> Approval:
         return self._decide(principal, approval_id, data, approve=False)
 
+    def _decidable(self, principal: TenantPrincipal, approval_id: UUID) -> Approval:
+        """Only for a human owner of the SAME tenant (AGT-C3, AGT-T4), never whose call it is."""
+        if principal.tenant.role not in APPROVER_ROLES:
+            raise PermissionDeniedError
+        approval = self._repo.get_approval(principal, approval_id)
+        if approval is None:
+            raise TenantNotFoundError
+        if approval.requested_by == principal.user_id:
+            raise PermissionDeniedError  # nobody approves their own restricted action
+        return approval
+
+    def waiting_screen(self, principal: TenantPrincipal, approval_id: UUID) -> Approval:
+        """The approval whose screen this person may look at: one they could decide, that still
+        waits and is bound to a session. Changes nothing."""
+        approval = self._decidable(principal, approval_id)
+        bound = approval.tool_id.startswith("computer.") and "screen" in approval.payload
+        if approval.status is not ApprovalStatus.PENDING or not bound:
+            raise ConflictError
+        return approval
+
     def _decide(
         self,
         principal: TenantPrincipal,
@@ -950,23 +972,16 @@ class TaskService:
         approve: bool,
         from_inbox: bool = False,
     ) -> Approval:
-        """Only a human owner of the SAME tenant (AGT-C3, AGT-T4), never the one whose call it is,
-        and only for the exact payload they were shown. A second, late, expired, revoked or stale
+        """Only for the exact payload they were shown. A second, late, expired, revoked or stale
         decision is a conflict that changes nothing."""
-        if principal.tenant.role not in APPROVER_ROLES:
-            raise PermissionDeniedError
-        approval = self._repo.get_approval(principal, approval_id)
-        if approval is None:
-            raise TenantNotFoundError
-        if approval.requested_by == principal.user_id:
-            raise PermissionDeniedError  # nobody approves their own restricted action
+        approval = self._decidable(principal, approval_id)
         if from_inbox and any(
             (t.idempotency_key or "").startswith("reply:")
             for t in self._tasks_of(principal, approval.task_id)
         ):
             raise ConflictError  # an email is approved on its review (thread and agent checks)
-        if approve and approval.tool_id.startswith("computer."):
-            raise ConflictError  # no screen review yet (S4-T17): reject only, any caller
+        if approve and approval.tool_id.startswith("computer.") and not self._screen_review:
+            raise ConflictError  # its screen cannot be shown here (S4-T17): reject only
         if data.payload_digest != approval.payload_digest:
             raise ConflictError  # a decision about some other payload (AGT-T5)
         decided = self._repo.decide_approval(

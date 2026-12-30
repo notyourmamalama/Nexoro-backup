@@ -23,7 +23,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from app.sandbox.driver_runtime import launcher, screen, start
+from app.sandbox.driver_runtime import engine, launcher, screen, start
 from app.sandbox.driver_runtime.config import (
     BROWSER_USER,
     CDP_HOST,
@@ -82,6 +82,18 @@ def browser_checks(page: Any, base: str) -> None:
     )  # failed live without the bfcache flag
     if "Next page" not in page.inner_text("body"):
         raise AssertionError("back did not return to the first page")
+
+
+def kiosk_checks(context: Any, base: str) -> None:
+    """A desktop as the engine opens it: the page covers the screen, and a click at a point reaches the page."""
+    page = context.new_page()
+    engine.fill_screen(context, page)
+    page.goto(base, wait_until="domcontentloaded", timeout=NAV_MS)
+    if page.evaluate(engine.FILLS_JS) is not True:
+        raise AssertionError("the page does not cover the screen")
+    box = page.get_by_text("Next page").bounding_box(timeout=SETTLE_MS)
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.wait_for_url("**/second", timeout=SETTLE_MS)
 
 
 def wipe(home: Path, temp: Path = Path("/tmp")) -> None:  # noqa: S108 - Chromium's own temp folders in the image
@@ -148,6 +160,8 @@ def main(
             step = "navigate_click_back"
             browser_checks(page, f"http://{LOOPBACK}:{port}/")
             if desktop:
+                step = "kiosk"
+                kiosk_checks(attached.new_context(no_viewport=True), f"http://{LOOPBACK}:{port}/")
                 step = "screenshot"
                 shot = picture()
                 if (shot["width"], shot["height"]) != (SCREEN_WIDTH, SCREEN_HEIGHT):

@@ -104,6 +104,7 @@ from app.sandbox.e2b_backend import (
     resolve_ipv4,
 )
 from app.sandbox.postgres import PostgresSandboxRepository
+from app.sandbox.screen_view import ScreenServer, server_from_environ
 from app.sandbox.service import SandboxManager
 from app.skills.postgres import PostgresSkillRepository
 from app.tasks.models import Task
@@ -155,8 +156,11 @@ class Runtime:
     engine: Engine
     inbound: InboundWorker | None = None  # present only when webhook identities are configured
     alerts: Alerts | None = None
+    screens: ScreenServer | None = None  # present only when the approver's screen view is set up
 
     def close(self) -> None:
+        if self.screens is not None:
+            self.screens.stop()
         self.engine.dispose()
 
 
@@ -335,6 +339,8 @@ def build_runtime(
     draft_ledger = PostgresDraftLedger(engine, signer)
     agentidentity.bind_draft_gate(registry, LedgerDraftGate(channel_repository, draft_ledger))
     channel_service = ChannelService(channel_repository, connection_service, registry, agents)
+    # its manager exists only further down; nothing asks before the worker starts it
+    screens = server_from_environ(environ, lambda *who: sandbox.view(*who))
     executor = ToolExecutor(
         connectors, registry, connection_service, agents, skills, tasks,
         usage=usage, sandboxes=active,
@@ -345,6 +351,7 @@ def build_runtime(
             **channel_guards(registry, channel_service.guard),
         },
         journal=DraftJournal(channel_repository, draft_ledger),
+        screen_review=screens is not None,
     )  # fmt: skip
     backend, environment_key = build_sandbox_backend(environ, sandbox_sdk)
     sandbox = SandboxManager(
@@ -444,6 +451,7 @@ def build_runtime(
         engine,
         inbound,
         alerts,
+        screens,
     )
 
 

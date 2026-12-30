@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { approvalGate } from "./approval-view";
+import { approvalGate, computerAction, screenProblem } from "./approval-view";
+import { ApiError } from "./client";
 import type { Approval } from "./tasks";
 
 const approval = (over: Partial<Approval> = {}) =>
@@ -40,5 +41,32 @@ describe("approvalGate", () => {
   it("never approves a computer action blind, but allows rejecting it", () => {
     const gate = approvalGate(approval({ tool_id: "computer.click" }), owner, now);
     expect(gate).toMatchObject({ approve: false, reject: true });
+  });
+
+  const payload = { x: 511, y: 0, session: "s", screen: { sha256: "h", width: 1024, height: 768 } };
+  const waiting = (over: Record<string, unknown> = {}, tool_id = "computer.click") =>
+    approval({ tool_id, payload: { ...payload, ...over } });
+
+  it("approves a computer action only while its screen is shown and its payload is understood", () => {
+    expect(approvalGate(waiting(), owner, now).approve).toBe(false);
+    expect(approvalGate(waiting(), owner, now, true)).toMatchObject({ approve: true, note: null });
+    for (const odd of [waiting({ button: "right" }), waiting({}, "computer.drag")])
+      expect(approvalGate(odd, owner, now, true).approve).toBe(false);
+    expect(approvalGate(waiting(), { userId: "me", role: "member" }, now, true).approve).toBe(
+      false,
+    );
+  });
+
+  it("puts the marker on the middle of the pixel that will be clicked", () => {
+    expect(computerAction(waiting())).toMatchObject({ left: 49.951171875 });
+    expect(computerAction(waiting({ y: 767 }))).toMatchObject({ top: (767.5 / 768) * 100 });
+  });
+
+  it("says why there is no picture", () => {
+    const said = ["screen_changed", "session_lost", "too_soon", "screen_unavailable"].map((c) =>
+      screenProblem(new ApiError(409, "x", c)),
+    );
+    expect(new Set(said).size).toBe(4);
+    expect(screenProblem(new Error())).toBe(said[3]);
   });
 });

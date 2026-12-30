@@ -1,6 +1,35 @@
 # S4-T17: how the approver sees the waiting screen (design, proposed 2026-12-05)
 
-**Status: proposed, not approved, nothing built.**
+**Status: D1 to D4 approved by the owner (Atul) on 2026-12-30; step 1 (offline build) done, evidence in
+`docs/evidence/s4-t17-screen-view-offline-2026-12-30.md`. Steps 2 to 4 are not approved. Where the revision differs from the
+text below it, the revision counts.**
+
+## Revision 2026-12-30
+
+What changed since the first version: real desktops exist (S7-T01), staging runs on Render, and desktops have been
+photographed live.
+
+| # | Decision | Recommendation | Why |
+|---|---|---|---|
+| D1 | How the API reaches the worker. Render: a background worker cannot receive requests; a private service can, and costs the same ($7 a month for the current size). | Run the worker as a **private service** when this goes to staging. | The flow below stays as it is and the keys stay in the worker. The other way round (the worker sends pictures to the API) needs a new entrance on the public API and a picture kept there. |
+| D2 | What a click may do. The live pictures show the browser's own address bar and menus on the screen. | Show **only the web page** (kiosk window), and keep the rule that the browser only reads: **sending a form stays blocked**. | An approved click must not reach browser settings or an address outside the client's list. Sending forms acts on other people's sites and needs its own design. |
+| D3 | When the screen counts as changed. | Keep the **exact match**. | Our desktop has no clock and hides the mouse pointer, so an unchanged page may well give an identical picture; a blinking text cursor or animation will not. The live run measures it. Comparing only an area is weaker and is not added without that evidence. |
+| D4 | Limits and the security gate (last sections below). | One worker, 15 minutes to answer, and the director's written approval of this design. | A waiting desktop costs about 4 cents for 15 minutes. If the time runs out the task fails and nothing is clicked. |
+
+**The picture on its way:** Render's private network has no login between services, and we have not confirmed that it is
+encrypted. So the request is signed (step 3 below) and the worker encrypts the picture for the API with a key only those
+two hold (`NEXORO_SCREEN_VIEW_KEY`, the existing AES-GCM helper). Plain HTTP then exposes nothing readable.
+
+**Added work:** real mouse and keyboard in the desktop driver, inside the page only, and one new build of the image.
+
+**Order:** (1) offline build with the scripted environment, free; (2) image build at E2B, a few cents; (3) one live run
+with a vision model, where a person approves one click; (4) later, on staging, the switch to a private service. Steps 2,
+3 and 4 each need their own approval, and 3 needs a higher machine limit (18 of 18 used).
+
+**To check before step 4:** whether the free API service may call a private service.
+
+Sources: [Render private networking](https://render.com/articles/how-render-handles-private-networking),
+[Render pricing](https://render.com/pricing), [Render compute plans](https://render.com/docs/compute-plans).
 
 ## Goal
 
@@ -77,8 +106,6 @@ approval, event or session deadline; a browser check of the card.
 own design", and requires director approval of the browser-isolation design before Phase 7. The offline approval and
 parked-session work (E39, E40) already goes into that area. This document does not satisfy that approval.
 
-## Decisions needed
+## Decisions
 
-1. Approve this design for an offline build (scripted environment, one worker)?
-2. Is one worker acceptable for the first demonstration?
-3. Keep the 15-minute wait, or set another?
+D1 to D4 in the revision above, approved 2026-12-30; they replace the three questions of the first version.

@@ -94,8 +94,9 @@ JOURNALED_TOOLS = frozenset({"agentidentity.create_draft"})
 
 
 def _unreviewable(tool_id: str) -> bool:
-    """A ``computer.*`` tool that changes something. No screen review exists yet (S4-T17), so no
-    approval, old or new, lets it run. The screenshot only observes."""
+    """A ``computer.*`` tool that changes something. Unless a person can see the screen it acts on
+    (``ToolExecutor(screen_review=True)``, S4-T17), no approval, old or new, lets it run. The
+    screenshot only observes."""
     return tool_id.startswith("computer.") and tool_id != "computer.screenshot"
 
 
@@ -143,6 +144,7 @@ def _valid(schema: dict[str, Any], instance: object) -> bool:
     return next(iter(validator.iter_errors(instance)), None) is None
 
 
+SCREEN_APPROVAL_SECONDS = 900  # an approval bound to a screen: a waiting desktop costs money
 DEFAULT_APPROVAL_TTL_SECONDS = 86_400  # unresolved in SECURITY_PLAN ("approval expiry durations")
 
 
@@ -201,7 +203,9 @@ class ToolExecutor:
         sandboxes: ActiveSandboxes | None = None,
         resource_guards: Mapping[str, ResourceGuard] | None = None,
         journal: ToolJournal | None = None,
+        screen_review: bool = False,
     ) -> None:
+        self._screen_review = screen_review  # the approver can see the waiting screen
         self._journal = journal
         self._guards = dict(resource_guards or {})
         self._usage = usage
@@ -667,7 +671,7 @@ class ToolExecutor:
         digest = approval_digest(
             tool, request.agent_id, request.connection_id, request.task_id, payload
         )
-        blocked = _unreviewable(tool.id)
+        blocked = _unreviewable(tool.id) and not (self._screen_review and facts is not None)
         for _ in range(2):  # a decision can land between our consume and our request
             if (
                 not blocked
@@ -689,7 +693,9 @@ class ToolExecutor:
                     connection_id=request.connection_id,
                     payload=payload,
                     payload_digest=digest,
-                    ttl_seconds=self._approval_ttl,
+                    ttl_seconds=self._approval_ttl
+                    if facts is None
+                    else min(self._approval_ttl, SCREEN_APPROVAL_SECONDS),
                 ),
             )
             if asked is None:

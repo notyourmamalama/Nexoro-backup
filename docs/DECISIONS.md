@@ -1805,3 +1805,8 @@ Atul (human project owner).
 - **Rule:** the copy is locked before it leaves the job; no server holds the private key. Clients never hold a backup: one copy contains every client's data.
 - **Changed by the owner, 2026-12-29:** copies go to Amazon S3 instead of Backblaze B2, whose sign-up kept failing. The 30-day lock and the add-only key stay. New dependency `botocore`, installed only in the backup image, for signing and retries.
 - **Not authorised by this:** the storage account, the `backup_reader` login on staging, the paid Render job. Each needs its own approval.
+
+### 2026-12-30 — A person reviews the agent's screen before it clicks or types (S4-T17)
+- **Owner decisions (Atul), from `docs/S4-T17_APPROVER_SCREEN_DESIGN.md`:** (D1) the API asks the worker for the waiting screen; on staging the worker becomes a Render private service when this is switched on there. (D2) Only the web page is on the screen, and the browser still only reads: sending a form stays blocked. (D3) The screen must match exactly. (D4) One worker, 15 minutes to answer, and this approval of the design (SECURITY_PLAN §4.8.1, M6) for this flow only.
+- **Rule:** without `NEXORO_SCREEN_VIEW_KEY` and the worker's address, no click or text can be approved or run. The picture is never stored; it travels encrypted.
+- **Not authorised by this:** the image build at E2B, a higher machine limit, a live run with a vision model, the change on Render. Each needs its own approval.

@@ -732,3 +732,88 @@ def test_the_real_driver_over_this_engine_refuses_password_fields_and_unlisted_h
 
 def test_constants_the_template_and_the_engine_share_are_consistent() -> None:
     assert eng.NAV_MS > eng.ACTION_MS > 0 and "[type=hidden]" in INTERACTIVE
+
+
+# ---------------------------------------------------------------------------- a desktop (S4-T17)
+
+
+class DesktopPage(Page):
+    """Answers the two fixed scripts of a desktop, and records the page's own mouse and keyboard."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.fills: Any = True
+        self.focus = "text"
+        self.did: list[Any] = []
+        self.mouse = SimpleNamespace(click=self._click)
+        self.keyboard = SimpleNamespace(insert_text=lambda text: self.did.append(text))
+
+    def _click(self, x: int, y: int) -> None:
+        self.did.append((x, y))
+        if self.on_click:
+            self.on_click()
+
+    def evaluate(self, script: str) -> Any:
+        if script == eng.FILLS_JS:
+            return self.fills
+        return self.focus if script == eng.FOCUS_JS else super().evaluate(script)
+
+    def wait_for_function(self, script: str, timeout: int) -> None:
+        if not self.fills:
+            raise TimeoutError("never")
+
+
+def make_desktop(fills: bool = True) -> tuple[PlaywrightEngine, DesktopPage, list[Any]]:
+    f = Factory()
+    page = f.page = f.context.page = DesktopPage()
+    page.fills = fills
+    sent: list[Any] = []
+
+    def send(method: str, params: Any = None) -> dict[str, Any]:
+        sent.append((method, params))
+        return {"windowId": 7}
+
+    session = SimpleNamespace(send=send, detach=lambda: None)
+    f.context.new_cdp_session = lambda page: session  # type: ignore[attr-defined]
+    made = PlaywrightEngine.connect("http://x", RequestGate(POLICY), factory=f, desktop=True)
+    return made, page, sent
+
+
+def test_a_desktop_shows_only_the_page_or_does_not_start() -> None:
+    _, _, sent = make_desktop()
+    assert sent[-1] == (
+        "Browser.setWindowBounds",
+        {"windowId": 7, "bounds": {"windowState": "fullscreen"}},
+    )
+    with pytest.raises(DriverRefusal, match="browser_unavailable"):
+        make_desktop(fills=False)
+
+
+def test_a_click_reaches_the_page_only_while_picture_and_page_line_up() -> None:
+    made, page, _ = make_desktop()
+    made.click_at(10, 20, RequestGate(POLICY))
+    assert page.did == [(10, 20)]
+    page.fills = False
+    with pytest.raises(DriverRefusal, match="screen_layout"):
+        made.click_at(10, 20, RequestGate(POLICY))
+    assert page.did == [(10, 20)]
+
+
+def test_a_click_that_ends_outside_the_policy_is_refused() -> None:
+    made, page, _ = make_desktop()
+    page.on_click = lambda: setattr(page, "url", "https://evil.example.net/")
+    with pytest.raises(NavigationBlocked):
+        made.click_at(1, 1, RequestGate(POLICY))
+
+
+@pytest.mark.parametrize(
+    ("focus", "code"),
+    [("password", "password_field_refused"), ("", "no_text_field"), ("file", "no_text_field")],
+)
+def test_text_goes_only_into_an_open_text_field(focus: str, code: str) -> None:
+    made, page, _ = make_desktop()
+    made.insert_text("hello", RequestGate(POLICY))
+    page.focus = focus
+    with pytest.raises(DriverRefusal, match=code):
+        made.insert_text("secret", RequestGate(POLICY))
+    assert page.did == ["hello"]

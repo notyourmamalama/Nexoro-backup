@@ -63,7 +63,8 @@ def display_args() -> list[str]:
 
 
 def chromium_args(binary: str, hosts: Sequence[str], desktop: bool = False) -> list[str]:
-    window = [f"--window-size={SCREEN_WIDTH},{SCREEN_HEIGHT}", "--window-position=0,0"]
+    size = f"--window-size={SCREEN_WIDTH},{SCREEN_HEIGHT}"
+    window = ["--kiosk", size, "--window-position=0,0"]
     return [
         binary,
         *(window if desktop else ["--headless=new"]),

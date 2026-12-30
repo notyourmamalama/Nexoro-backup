@@ -16,7 +16,7 @@ Single central progress record. Last updated: **2026-12-06**. Branch `prototype/
 - **Not proven:** notifications from a real failing or pausing agent (S6-T02); callback logging in any hosting or proxy layer (S6-T10); cost calculation (no price list); live-model attachment use (S6-T11).
 - **Also open:** S1-T15, D1, D2, D5. (D6 resolved 2026-12-07.)
 
-**Current development focus:** completing the existing customer application. Parked: S4-T17 (including the proposed approver-screen design, not approved) and S4-T19a/b (paused indefinitely by the owner, 2026-12-05).
+**Current development focus:** completing the existing customer application. Parked: S4-T19a/b (paused indefinitely by the owner, 2026-12-05).
 
 ## Open decisions
 
@@ -797,7 +797,7 @@ claimed as rerun.
 - **Completion criteria:**
   - [ ] The model receives screen images and Nexoro validates and performs mouse and keyboard actions.
 - **Evidence required:** live run.
-- **Current evidence:** `app/connectors/computer.py`, `tests/test_computer_environment.py`. **Offline only, 2026-12-05 (E38):** the screen image reaches a scripted model as vision input (both adapters' request shapes checked against a mock transport) and clicks are validated against that screen. Not shown: a real vision model, a real desktop or screen, real input events, a viewable screenshot for the customer. **2026-12-05 (E39), offline:** click and type require an owner's approval bound to the action and screen hash. **2026-12-05 (E40), offline:** the session is preserved across the approval pause within one worker process. The criterion stays unchecked.
+- **Current evidence:** `app/connectors/computer.py`, `tests/test_computer_environment.py`. **Offline only, 2026-12-05 (E38):** the screen image reaches a scripted model as vision input (both adapters' request shapes checked against a mock transport) and clicks are validated against that screen. Not shown: a real vision model, a real desktop or screen, real input events, a viewable screenshot for the customer. **2026-12-05 (E39), offline:** click and type require an owner's approval bound to the action and screen hash. **2026-12-05 (E40), offline:** the session is preserved across the approval pause within one worker process. **2026-12-30, offline** (`docs/evidence/s4-t17-screen-view-offline-2026-12-30.md`): the owner sees the waiting screen and approves; click and text are built into the desktop driver. The criterion stays unchecked.
 - **Verification:** live computer-use task.
 - **Notes:** depends on S7-T01.
 
@@ -1326,6 +1326,12 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2026-12-30 — S4-T17 the approver sees the waiting screen (offline)
+- **Affected tasks:** S4-T17 (stays IMPLEMENTED — UNVERIFIED); no longer parked. Design D1 to D4 approved by the owner.
+- **Change:** encrypted screen view from worker to API, owner-only route, approval card with the click marked, click and text in the desktop driver. Off unless two settings are set; no migration, no new dependency.
+- **Evidence:** `docs/evidence/s4-t17-screen-view-offline-2026-12-30.md`.
+- **Not done:** the desktop image build, a live run with a vision model, staging.
 
 ### 2026-12-30 — S7-T01 verified: two agents on their own real desktops
 - **Affected tasks:** S7-T01 moves IN PROGRESS to VERIFIED on the owner's decision; count 92 to 93 of 109 (Stage 7: 2 of 9). D2 updated. The Stage 8 summary row, left at 2 of 9, corrected to 5 of 10.

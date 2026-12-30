@@ -47,6 +47,7 @@ from app.memory.postgres import PostgresRepository as PostgresMemoryRepository
 from app.memory.repository import MemoryRepository
 from app.sandbox.postgres import PostgresSandboxRepository
 from app.sandbox.repository import SandboxRepository
+from app.sandbox.screen_view import ScreenClient
 from app.skills.errors import register_domain_error_handlers
 from app.skills.postgres import PostgresSkillRepository
 from app.skills.repository import SkillRepository
@@ -87,6 +88,7 @@ def create_app(
     gmail_push: tuple[PushConfig, KeySource] | None = None,
     admin_tenants: AdminTenantRepository | None = None,
     owner_inviter: SupabaseInviter | None = None,
+    screen_client: ScreenClient | None = None,
 ) -> FastAPI:
     """Build the API application. Tests pass explicit ``Settings``.
 
@@ -173,6 +175,7 @@ def create_app(
     app.state.handover_repository = handovers
     app.state.usage_repository = usage
     app.state.sandbox_repository = sandbox
+    app.state.screen_client = screen_client  # none: no computer action can be approved
     app.state.file_repository = files
     app.state.file_storage = file_storage
     app.state.file_settings = file_settings

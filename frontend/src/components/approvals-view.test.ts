@@ -44,6 +44,7 @@ const render = (data: Partial<Inbox> = {}, over: Partial<Props> = {}) =>
       busy: false,
       notice: null,
       onDecide: () => {},
+      onScreen: async () => new Blob(),
       ...over,
     }),
   ).replaceAll("<!-- -->", "");
@@ -60,6 +61,27 @@ describe("approval inbox", () => {
     expect(html).toContain(">Approve</button>");
     expect(html).toContain(">Reject</button>");
     expect(html).toContain("cannot be edited");
+  });
+
+  it("shows a click or a text in words and keeps Approve locked until the screen is shown", () => {
+    const bound = { session: "s", screen: { sha256: "HASH", width: 1024, height: 768 } };
+    const click = render({
+      pending: [approval({ tool_id: "computer.click", payload: { x: 5, y: 6, ...bound } })],
+    });
+    expect(click).toContain("Support wants to click on its screen");
+    expect(click).toContain("Click once at 5, 6");
+    expect(click).toContain("Show the screen");
+    expect(click).toMatch(/disabled=""[^>]*>Approve</);
+    expect(click).not.toContain("HASH");
+    const type = render({
+      pending: [approval({ tool_id: "computer.type", payload: { text: "TYPE-THIS", ...bound } })],
+    });
+    expect(type).toContain("TYPE-THIS");
+    const member = render({
+      viewer: { userId: "me", role: "member" },
+      pending: [approval({ tool_id: "computer.click", payload: { x: 5, y: 6, ...bound } })],
+    });
+    expect(member).not.toContain("</button>");
   });
 
   it("offers a member, the requester and an expired request no decision", () => {

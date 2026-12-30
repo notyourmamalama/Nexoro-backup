@@ -5,12 +5,13 @@ import Link from "next/link";
 import { useState } from "react";
 
 import type { Connection } from "../lib/api/agents";
-import { approvalGate, decisionState } from "../lib/api/approval-view";
+import { approvalGate, computerAction, decisionState } from "../lib/api/approval-view";
 import { readableEmail } from "../lib/api/email";
 import type { Agent, Membership } from "../lib/api/nexoro";
 import type { ReplyProposal } from "../lib/api/reply-view";
 import type { Approval, Task } from "../lib/api/tasks";
 import type { Part } from "./dashboard-view";
+import { ScreenReview } from "./screen-review";
 
 export type Inbox = {
   pending: Approval[];
@@ -24,6 +25,7 @@ export type Inbox = {
   now: number;
 };
 export type Notice = { kind: "ok" | "error"; text: string };
+export type LoadScreen = (a: Approval) => Promise<Blob>;
 export type Decide = (a: Approval, decision: "approve" | "reject", reason: string | null) => void;
 
 const quiet = "text-xs text-neutral-500";
@@ -36,18 +38,22 @@ function Card({
   tenantId,
   busy,
   onDecide,
+  onScreen,
 }: {
   approval: Approval;
   inbox: Inbox;
   tenantId: string;
   busy: boolean;
   onDecide: Decide;
+  onScreen: LoadScreen;
 }) {
   const [reason, setReason] = useState("");
+  const [screenShown, setScreenShown] = useState(false);
   // An email has its own review page (the message it answers, edits, thread changes): decide it there.
   const reply = inbox.replies.find((r) => r.approval_id === approval.id);
   const email = reply ? null : readableEmail(approval.tool_id, approval.payload);
-  const gate = approvalGate(approval, inbox.viewer, inbox.now);
+  const action = computerAction(approval);
+  const gate = approvalGate(approval, inbox.viewer, inbox.now, screenShown);
   const agent = inbox.agents.find((a) => a.id === approval.agent_id)?.name ?? "An agent";
   const account = inbox.connections.find((c) => c.id === approval.connection_id);
   const send = (decision: "approve" | "reject") =>
@@ -60,7 +66,9 @@ function Card({
           ? `Email: ${reply.subject}`
           : email
             ? `Email from ${agent}: ${email.subject}`
-            : `${agent} wants to use ${approval.tool_id}`}
+            : action
+              ? `${agent} wants to ${action.kind === "click" ? "click on its screen" : "type on its screen"}`
+              : `${agent} wants to use ${approval.tool_id}`}
       </p>
       <p className={quiet}>
         {decisionState(approval, inbox.now)} · for{" "}
@@ -87,8 +95,19 @@ function Card({
           >
             {email
               ? `To: ${email.to}\nSubject: ${email.subject}\n\n${email.text}`
-              : JSON.stringify(approval.payload, null, 2)}
+              : action
+                ? action.kind === "click"
+                  ? `Click once at ${action.x}, ${action.y} (the red circle on the screen below)`
+                  : `Type this into the field that is selected on the screen below:\n\n${action.text}`
+                : JSON.stringify(approval.payload, null, 2)}
           </pre>
+          {action && gate.reject ? (
+            <ScreenReview
+              action={action}
+              load={() => onScreen(approval)}
+              onShown={setScreenShown}
+            />
+          ) : null}
           {gate.note ? <p className="text-amber-700 dark:text-amber-400">{gate.note}</p> : null}
           {gate.reject ? (
             <>
@@ -136,12 +155,14 @@ export function ApprovalsView({
   busy,
   notice,
   onDecide,
+  onScreen,
 }: {
   tenantId: string;
   data: Part<Inbox>;
   busy: boolean;
   notice: Notice | null;
   onDecide: Decide;
+  onScreen: LoadScreen;
 }) {
   const message = notice ? (
     <p
@@ -183,6 +204,7 @@ export function ApprovalsView({
                 tenantId={tenantId}
                 busy={busy}
                 onDecide={onDecide}
+                onScreen={onScreen}
               />
             ))}
           </ul>

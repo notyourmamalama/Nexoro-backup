@@ -235,3 +235,15 @@ def test_an_unexpected_failure_is_reduced_to_its_type_and_the_engine_is_released
         create_production_app(api_env())
     assert "RuntimeError" in str(refused.value) and SECRET not in str(refused.value) + caplog.text
     assert disposed == [True]
+
+
+def test_the_screen_view_is_on_only_when_it_is_set_up(process: pytest.MonkeyPatch) -> None:
+    from app.sandbox.screen_view import KEY_VARIABLE as VIEW_KEY
+    from app.sandbox.screen_view import URL_VARIABLE
+
+    assert create_production_app(api_env()).state.screen_client is None
+    both = {VIEW_KEY: "ab" * 32, URL_VARIABLE: "http://worker:8090"}
+    assert create_production_app(api_env(**both)).state.screen_client is not None
+    with pytest.raises(StartupRefusedError) as refused:
+        create_production_app(api_env(**{VIEW_KEY: "ab" * 32}))
+    assert URL_VARIABLE in str(refused.value) and "abab" not in str(refused.value)

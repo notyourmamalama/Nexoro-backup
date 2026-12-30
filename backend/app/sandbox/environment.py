@@ -138,6 +138,13 @@ class Environment:
 
     def act(self, action: dict[str, Any]) -> dict[str, Any]:
         self._live()  # the sandbox must still be active and inside its deadline
+        return self._send(action)
+
+    def look(self) -> dict[str, Any]:
+        """The screen, while the session waits for a person (S4-T17) and nothing may act in it."""
+        return self._send({"tool": "computer.screenshot"})
+
+    def _send(self, action: dict[str, Any]) -> dict[str, Any]:
         key = environment_key(self._master, self._handle)
         credential = issue(
             key,

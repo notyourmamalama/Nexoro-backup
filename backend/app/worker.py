@@ -132,6 +132,12 @@ def main(argv: Sequence[str] | None = None, runtime: Runtime | None = None) -> i
         if args.once:
             worker.run_once()
             return 0
+        if built.screens is not None:
+            try:
+                built.screens.start()
+            except OSError:
+                print("worker: the screen view address is not free", file=sys.stderr)  # noqa: T201
+                return 2
         _install_signals(worker)
         return worker.run()
     finally:

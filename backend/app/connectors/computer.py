@@ -11,8 +11,9 @@ input schemas forbid any other property.
 
 shortcut: a connection is required by the executor and the connector has no secret, so a connection
 holds a fixed placeholder key; add ``AuthType.NONE`` (a schema change) before real use.
-Registered only when ``NEXORO_DESKTOPS=on`` (see ``app.execution.runtime``). Until a person can
-review the screen (S4-T17) the executor lets only the screenshot run."""
+Registered only when ``NEXORO_DESKTOPS=on`` (see ``app.execution.runtime``). Where a person cannot
+review the screen (``app.sandbox.screen_view`` not set up) the executor lets only the screenshot
+run."""
 
 import base64
 import binascii
@@ -23,6 +24,7 @@ from typing import Any
 
 from app.connectors.models import AuthType, ConnectorSpec, ToolDefinition, ToolRisk
 from app.connectors.provider import ProviderError, TokenSet
+from app.sandbox.browser_driver import MAX_TYPED, plain_text
 
 CONNECTOR_ID = "computer"
 SCREENSHOT = "computer.screenshot"
@@ -95,7 +97,7 @@ TOOLS = (
         "type",
         "Type text into the focused control. A person approves it first.",
         ToolRisk.SENSITIVE,
-        {"text": {"type": "string", "maxLength": 2000}},
+        {"text": {"type": "string", "maxLength": MAX_TYPED}},
     ),
 )
 
@@ -140,6 +142,8 @@ class ComputerProvider:
         width, height, seen = context.screen
         if tool_id == "computer.click" and not (args["x"] < width and args["y"] < height):
             raise ProviderError("outside_screen")
+        if tool_id == "computer.type" and not plain_text(args["text"]):
+            raise ProviderError("text_refused")  # nobody is asked to approve what cannot be read
         width, height, now = _screen(_act(context, {"tool": SCREENSHOT}))
         changed = now != seen
         if changed:

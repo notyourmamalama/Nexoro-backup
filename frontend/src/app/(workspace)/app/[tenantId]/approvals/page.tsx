@@ -12,6 +12,7 @@ import { getMe, listAgents } from "@/lib/api/nexoro";
 import { listReplies } from "@/lib/api/replies";
 import {
   decideApproval,
+  getApprovalScreen,
   listPendingApprovals,
   listRecentApprovals,
   listTasks,
@@ -103,6 +104,7 @@ function Approvals() {
         busy={busy}
         notice={notice}
         onDecide={decide}
+        onScreen={(a) => getApprovalScreen(tenantId, a.id)}
       />
     </main>
   );

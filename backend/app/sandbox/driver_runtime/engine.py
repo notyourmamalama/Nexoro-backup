@@ -3,7 +3,7 @@
 different, unprivileged user. It implements ``BrowserEngine`` and nothing more.
 
 What is deliberately NOT here: no ``evaluate`` of anything a caller supplied (the only scripts are the
-three constants below, fixed at build time), no selector from a caller (an element is reached ONLY by
+constants below, fixed at build time), no selector from a caller (an element is reached ONLY by
 a reference the last observation issued, re-verified against a fingerprint before it is used), no
 download, no upload, no file chooser, no pop-up, no dialog, no service worker, no WebSocket, no new
 context but the one incognito context this engine creates.
@@ -32,6 +32,7 @@ from app.sandbox.browser_driver import (
     RawPage,
     RequestGate,
 )
+from app.sandbox.driver_runtime.config import SCREEN_HEIGHT, SCREEN_WIDTH
 
 NAV_MS = 15_000
 ACTION_MS = 8_000
@@ -53,6 +54,21 @@ FINGERPRINT_JS = f"""(e) => ({{
   tag: e.tagName.toLowerCase(), type: (e.getAttribute('type') || '').toLowerCase(),
   name: ((e.getAttribute('aria-label') || e.innerText || e.getAttribute('placeholder') || e.getAttribute('value') || e.getAttribute('title') || '') + '').trim().slice(0, {MAX_NAME}),
 }})"""
+# on a desktop: the page covers the whole screen, so a point on the picture is that point of the page
+FILLS_JS = (
+    f"() => window.innerWidth === {SCREEN_WIDTH} && window.innerHeight === {SCREEN_HEIGHT}"
+    " && window.screenX === 0 && window.screenY === 0 && window.devicePixelRatio === 1"
+)
+# what has the keyboard: the kind of an input, else 'textarea', 'editable' or '' (a frame counts as nothing)
+FOCUS_JS = """() => {
+  let e = document.activeElement;
+  while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement;
+  if (!e) return '';
+  if (e.tagName === 'INPUT') return e.type;
+  if (e.tagName === 'TEXTAREA') return 'textarea';
+  return e.isContentEditable ? 'editable' : '';
+}"""
+TEXT_KINDS = frozenset({"text", "search", "email", "tel", "url", "number", "textarea", "editable"})
 _ROLES = {"a": "link", "button": "button", "textarea": "textbox", "select": "combobox"}
 
 
@@ -88,6 +104,16 @@ DOWNLOAD_STARTING = (
 _FAILED_URL = re.compile(
     r"\bat (https?://\S+)"
 )  # Playwright names the URL a failed navigation was heading to
+
+
+def fill_screen(context: Any, page: Any) -> None:
+    """Nothing but the web page on the screen: no address bar, no menus."""
+    session = context.new_cdp_session(page)
+    window = session.send("Browser.getWindowForTarget")["windowId"]
+    bounds = {"windowState": "fullscreen"}
+    session.send("Browser.setWindowBounds", {"windowId": window, "bounds": bounds})
+    session.detach()
+    page.wait_for_function(FILLS_JS, timeout=SETTLE_MS)
 
 
 class PlaywrightEngine:
@@ -130,7 +156,10 @@ class PlaywrightEngine:
                 ignore_https_errors=False, locale="en-US",
                 **({"no_viewport": True} if desktop else {}),  # the page is as large as its window
             )  # fmt: skip
-            return cls(handles, browser, context, context.new_page(), gate)
+            page = context.new_page()
+            if desktop:
+                fill_screen(context, page)
+            return cls(handles, browser, context, page, gate)
         except Exception:
             handles.stop()
             raise DriverRefusal("browser_unavailable") from None
@@ -219,6 +248,35 @@ class PlaywrightEngine:
             return self._after_failed_navigation(error, gate)
         self._verify_location(gate)
         return self._read()
+
+    def click_at(self, x: int, y: int, gate: RequestGate) -> None:
+        """A click at a point of the picture. The page's own input: it cannot reach the browser's controls."""
+        self._gate = gate
+        try:
+            if self._page.evaluate(FILLS_JS) is not True:
+                raise DriverRefusal("screen_layout")  # the picture and the page do not line up
+            self._page.mouse.click(x, y)
+        except DriverRefusal:
+            raise
+        except Exception as error:
+            raise _action_error(error) from None
+        self._settle()
+        self._verify_location(gate)
+
+    def insert_text(self, text: str, gate: RequestGate) -> None:
+        """Text into the field that has the keyboard. No key is pressed, so it submits nothing."""
+        self._gate = gate
+        try:
+            kind = self._page.evaluate(FOCUS_JS)
+            if kind == "password":
+                raise DriverRefusal("password_field_refused")
+            if kind not in TEXT_KINDS:
+                raise DriverRefusal("no_text_field")
+            self._page.keyboard.insert_text(text)
+        except DriverRefusal:
+            raise
+        except Exception as error:
+            raise _action_error(error) from None
 
     def close(self) -> None:
         for step in (self._context.close, self._browser.close, self._handles.stop):

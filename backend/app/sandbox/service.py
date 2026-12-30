@@ -21,7 +21,7 @@ One exception to 5: a session that has observed a screen and pauses for an appro
 destroyed, so the approved action runs against the same environment. Its record stays ``running``;
 its context is deactivated, so nothing can act on it while parked. The resumed attempt of the same
 tenant and task takes it over; ``release_parked`` destroys it once it expires or the task stops
-waiting. shortcut: held in this process's memory, so another process or a restart cannot resume it
+waiting. Meanwhile ``view`` can look at its screen for the approver, and nothing else. shortcut: held in this process's memory, so another process or a restart cannot resume it
 (the task then fails); a durable registry needs a migration.
 
 Audit persistence is best effort once the sandbox is open: if the closing record cannot be saved the
@@ -31,17 +31,18 @@ record, no execution), but nothing here can promise a row exists if the database
 shortcut: limits are checked between calls, not by interrupting one (a provider call has its own HTTP
 timeout); a backend with a real process boundary can kill the environment. See ``backend``."""
 
+import base64
 import threading
 import time
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID
 
 from app import telemetry
 from app.agents.service import MANAGE_ROLES
-from app.connectors.executor import ToolExecutor
+from app.connectors.executor import SCREEN_APPROVAL_SECONDS, ToolExecutor
 from app.connectors.models import InvokeRequest, InvokeResult
 from app.core.security.contracts import PermissionDeniedError, TenantNotFoundError, TenantPrincipal
 from app.core.security.infrastructure import InfrastructureUnavailableError
@@ -60,11 +61,13 @@ from app.sandbox.environment import Environment, EnvironmentBackend
 from app.sandbox.isolation import IsolationUnavailableError, meets
 from app.sandbox.models import Limits, SandboxExecution, SandboxSpec, SandboxStatus
 from app.sandbox.repository import NewSandbox, SandboxClose, SandboxRepository
+from app.sandbox.screen_view import ScreenUnavailable
 from app.skills.errors import ConflictError
 from app.tasks.models import Task
 
 LEASE_SHARE = 0.9  # the deadline is at most this share of the task lease
-PARK_SECONDS = 900  # how long a session waits for a person (an idle desktop costs money)
+PARK_SECONDS = SCREEN_APPROVAL_SECONDS  # a session waits as long as its approval can be given
+VIEW_SECONDS = 2  # at least, between two looks at one waiting screen
 HEALTH_SECONDS = 30  # between two health checks of a desktop that waits for a person
 MAX_PARKED = 5  # per process; beyond it a paused session is destroyed
 
@@ -102,6 +105,8 @@ class _Parked:
     row: UUID  # the execution record that still counts this environment as running
     counts: dict[str, int]
     checked: float  # when the desktop last had a health check
+    viewed: float = float("-inf")  # when a person last looked at the screen
+    viewing: threading.Lock = field(default_factory=threading.Lock)  # held during such a look
 
 
 class SandboxSession:
@@ -352,6 +357,27 @@ class SandboxManager:
         except Exception:  # noqa: BLE001 - as for any closing record: best effort
             telemetry.count("nexoro.sandbox.audit_failed")
 
+    def view(self, tenant_id: UUID, task_id: UUID, session_id: UUID) -> bytes:
+        """The screen (PNG) of exactly this waiting session, for the person who decides (S4-T17). It
+        changes nothing: not the session, its deadline or its approval. Nothing is kept. The caller
+        (``screen_view``) has proven who asks."""
+        key = (tenant_id, task_id)
+        parked = self._parked.get(key)
+        if parked is None or parked.session_id != session_id:
+            raise ScreenUnavailable("session_lost")
+        if not parked.viewing.acquire(blocking=False):
+            raise ScreenUnavailable("too_soon")
+        try:
+            now = self._clock()
+            if self._parked.get(key) is not parked or now >= parked.deadline:
+                raise ScreenUnavailable("session_lost")  # resumed or released meanwhile
+            if now - parked.viewed < VIEW_SECONDS:
+                raise ScreenUnavailable("too_soon")
+            parked.viewed = now
+            return base64.b64decode(parked.environment.look()["image"], validate=True)
+        finally:
+            parked.viewing.release()
+
     def release_parked(self, principal: TenantPrincipal, waiting: Callable[[UUID], bool]) -> int:
         """Destroy this tenant's parked sessions that expired or whose task no longer waits.
         ``waiting`` must answer True when unsure (the deadline still applies)."""
@@ -512,6 +538,8 @@ class SandboxManager:
         try:
             if parked is not None:
                 handle = parked.handle  # the same environment: nothing new is created
+                with parked.viewing:  # a look that already began ends first; no other can begin
+                    pass
                 if parked.policy != spec.egress_digest:
                     raise ConflictError  # opened under another network policy: never reused
             else:

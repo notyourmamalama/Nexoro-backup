@@ -35,7 +35,9 @@ Worker only, optional: `NEXORO_ALERT_WORKER_URL`, `NEXORO_ALERT_FAILURES_URL`, `
 **Not yet listed (add when the feature is wanted):** `NEXORO_MODEL_ROUTES`, `NEXORO_MODEL_ALLOWED`, `NEXORO_MODEL_DEFAULT_ALLOWED` (the aliases every client without its own entry may use; set it with the routes so a new client can use a model without a restart),
 `NEXORO_PROVIDER_KEY_VARIABLES` and the provider key variable it names (model tasks); `NEXORO_SANDBOX_BACKEND`,
 `NEXORO_E2B_API_KEY` (sandboxes; the E2B provision limit is exhausted, D2); `NEXORO_DESKTOPS` (`on` gives agents desktops; needs the
-e2b backend and a template with a screen, S7-T01; same value on the API and the worker); the Gmail variables. The API and
+e2b backend and a template with a screen, S7-T01; same value on the API and the worker); `NEXORO_SCREEN_VIEW_KEY` (a secret, 64 hex characters, the same on both) with
+`NEXORO_SCREEN_VIEW_LISTEN` on the worker (`host:port`, private network only) and `NEXORO_SCREEN_VIEW_URL` on the API
+(without them no click or text can be approved, S4-T17); the Gmail variables. The API and
 worker refuse to start on a missing or half-set value, and the refusal names the variable, never its value,
 so any gap shows up at the first start.
 

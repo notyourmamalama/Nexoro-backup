@@ -2,10 +2,11 @@
 service decides who may see or change what. There are no worker routes: claiming and finishing work
 is a service call, because no worker principal exists yet (see ``app.tasks.service``)."""
 
+import hashlib
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
 from app.agents.repository import AgentRepository
 from app.api.client.agents import get_agent_repository
@@ -28,6 +29,7 @@ from app.knowledge.repository import KnowledgeRepository
 from app.knowledge.retrieval import ContextBuilder
 from app.memory.repository import MemoryRepository
 from app.memory.service import MemoryService
+from app.sandbox.screen_view import ScreenClient, ScreenUnavailable
 from app.skills.errors import ConflictError
 from app.skills.repository import SkillRepository
 from app.tasks.models import (
@@ -66,6 +68,12 @@ def get_task_repository(request: Request) -> TaskRepository:
     return installed
 
 
+def get_screen_client(request: Request) -> ScreenClient | None:
+    """How a waiting screen can be seen; None when this deployment has no screen view (S4-T17)."""
+    installed: ScreenClient | None = getattr(request.app.state, "screen_client", None)
+    return installed
+
+
 def get_task_service(
     request: Request,
     repository: Annotated[TaskRepository, Depends(get_task_repository)],
@@ -73,6 +81,7 @@ def get_task_service(
     skills: Annotated[SkillRepository, Depends(get_skill_repository)],
     memory: Annotated[MemoryService, Depends(get_memory_service)],
     memories: Annotated[MemoryRepository, Depends(get_memory_repository)],
+    screens: Annotated[ScreenClient | None, Depends(get_screen_client)],
 ) -> TaskService:
     knowledge: KnowledgeRepository | None = getattr(request.app.state, "knowledge_repository", None)
     notes: HandoverRepository | None = getattr(request.app.state, "handover_repository", None)
@@ -81,7 +90,9 @@ def get_task_service(
         if knowledge is not None
         else None
     )
-    return TaskService(repository, agents, skills, memory, context)
+    return TaskService(
+        repository, agents, skills, memory, context, screen_review=screens is not None
+    )
 
 
 def get_handover_service(
@@ -260,6 +271,38 @@ def list_approvals(
 @router.get("/approvals/{approval_id}", response_model=ApprovalOut)
 def read_approval(approval_id: str, principal: Principal, service: Service) -> ApprovalOut:
     return approval_out(service.get_approval(principal, _uuid(approval_id)))
+
+
+@router.get("/approvals/{approval_id}/screen", response_class=Response)
+def approval_screen(
+    approval_id: str,
+    principal: Principal,
+    service: Service,
+    screens: Annotated[ScreenClient | None, Depends(get_screen_client)],
+) -> Response:
+    """The screen a waiting click or text applies to, for the owner who decides (S4-T17). Shown only
+    while it is exactly the screen the approval is bound to; never stored."""
+    approval = service.waiting_screen(principal, _uuid(approval_id))
+    if screens is None:
+        raise HTTPException(503, "screen_unavailable")
+    try:
+        picture = screens.picture(
+            tenant=principal.tenant.tenant_id,
+            agent=approval.agent_id,
+            task=approval.task_id,
+            session=approval.payload["session"],
+        )
+    except ScreenUnavailable as refused:
+        status_code = {"session_lost": 410, "too_soon": 429}.get(refused.code, 503)
+        raise HTTPException(status_code, refused.code) from None
+    if hashlib.sha256(picture).hexdigest() != approval.payload["screen"]["sha256"]:
+        raise HTTPException(409, "screen_changed")
+    return Response(
+        content=picture,
+        media_type="image/png",
+        # a returned Response skips the router's no_store
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.post("/approvals/{approval_id}/approve", response_model=ApprovalOut)

@@ -86,6 +86,7 @@ TASK_PATHS = {
         "/tasks/{task_id}/context",
         "/approvals",
         "/approvals/{approval_id}",
+        "/approvals/{approval_id}/screen",
         "/approvals/{approval_id}/approve",
         "/approvals/{approval_id}/reject",
         "/approvals/{approval_id}/revoke",

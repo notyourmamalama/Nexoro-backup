@@ -47,6 +47,7 @@ FIELDS = {
     "browser.back": set(),
 }
 SCREENSHOT = "computer.screenshot"  # only where the environment has a screen
+CLICK, TYPE = "computer.click", "computer.type"  # the same; a person approved each one
 
 
 class DriverRefusal(Exception):  # noqa: N818 - a policy outcome, not a fault
@@ -126,7 +127,21 @@ class BrowserEngine(Protocol):
 
     def back(self, gate: RequestGate) -> RawPage: ...
 
+    def click_at(self, x: int, y: int, gate: RequestGate) -> None: ...
+
+    def insert_text(self, text: str, gate: RequestGate) -> None: ...
+
     def close(self) -> None: ...
+
+
+def plain_text(text: object) -> bool:
+    """Text a person can read exactly as it will be typed: no control, invisible or direction-changing
+    character (a Tab would move to another field)."""
+    return (
+        isinstance(text, str)
+        and 0 < len(text) <= MAX_TYPED
+        and text.replace("\n", "").isprintable()
+    )
 
 
 class BrowserDriver:
@@ -145,6 +160,7 @@ class BrowserDriver:
         screen: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
         self._screen, self._frame = screen, 0
+        self._size: tuple[int, int] | None = None  # of the last picture taken
         self._key, self._handle, self._policy, self._engine, self._wall = (
             key,
             handle,
@@ -198,6 +214,8 @@ class BrowserDriver:
         tool = action.get("tool")
         if self._screen is not None and action == {"tool": SCREENSHOT}:
             return self._photograph(self._screen)
+        if self._screen is not None and tool in (CLICK, TYPE):
+            return self._use_desktop(action)
         allowed = FIELDS.get(tool) if isinstance(tool, str) else None
         if allowed is None or set(action) - {"tool"} != allowed:
             raise DriverRefusal("action_refused")  # unknown tool, missing or extra field
@@ -232,7 +250,29 @@ class BrowserDriver:
             except UrlRejected:
                 raise DriverRefusal("redirect_outside_policy") from None
         self._frame += 1
-        return {"frame": self._frame, **screen()}
+        picture = screen()
+        self._size = (picture["width"], picture["height"])
+        return {"frame": self._frame, **picture}
+
+    def _use_desktop(self, action: dict[str, Any]) -> dict[str, Any]:
+        """One click or one text, inside the web page only. The network rules are those of every action:
+        nothing but reading, so a form is never sent."""
+        if self._size is None:
+            raise DriverRefusal("screenshot_required")
+        gate = RequestGate(self._policy)
+        self._refs.clear()  # the page may be another one afterwards
+        if action["tool"] == TYPE:
+            if set(action) != {"tool", "text"} or not plain_text(action["text"]):
+                raise DriverRefusal("action_refused")
+            self._engine.insert_text(action["text"], gate)
+            return {"frame": self._frame, "typed": len(action["text"])}
+        x, y = action.get("x"), action.get("y")
+        if set(action) != {"tool", "x", "y"} or type(x) is not int or type(y) is not int:
+            raise DriverRefusal("action_refused")
+        if not (0 <= x < self._size[0] and 0 <= y < self._size[1]):
+            raise DriverRefusal("outside_screen")
+        self._engine.click_at(x, y, gate)
+        return {"frame": self._frame, "clicked": [x, y]}
 
     def _element(self, ref: object) -> Element:
         element = self._refs.get(ref) if isinstance(ref, str) else None

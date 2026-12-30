@@ -44,7 +44,8 @@ class FakePage:
 class FakePlaywright:
     def __init__(self, page: FakePage) -> None:
         context = type("Ctx", (), {"pages": [page], "new_page": lambda self: page})()
-        browser = type("Br", (), {"contexts": [context]})()
+        opened = {"contexts": [context], "new_context": lambda self, **kw: context}
+        browser = type("Br", (), opened)()
         chromium = type(
             "Chromium",
             (),
@@ -195,7 +196,11 @@ def test_wipe_removes_the_browsers_files_but_keeps_the_home_directory(tmp_path: 
     assert not (temp / ".org.chromium.abc").exists() and (temp / "keep.txt").exists()
 
 
-def test_the_build_also_checks_the_browser_in_a_window_and_its_picture(rig: Rig) -> None:
+def test_the_build_also_checks_the_browser_in_a_window_and_its_picture(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kiosks: list[str] = []
+    monkeypatch.setattr(smoke, "kiosk_checks", lambda context, base: kiosks.append(base))
     size = {"width": config.SCREEN_WIDTH, "height": config.SCREEN_HEIGHT}
 
     def run(shot: dict[str, int]) -> int:
@@ -205,7 +210,35 @@ def test_the_build_also_checks_the_browser_in_a_window_and_its_picture(rig: Rig)
             desktop=True, screen_ready=lambda: True, picture=lambda: shot,
         )  # fmt: skip
 
-    assert run(size) == 0
+    assert run(size) == 0 and len(kiosks) == 1
     assert [args[0] for args, _, _ in rig.spawned] == ["/usr/bin/Xvfb", "/opt/chrome"]
     assert rig.spawned[1][2]["DISPLAY"] == config.DISPLAY
     assert run({"width": 1, "height": 1}) == 1
+
+
+def test_the_kiosk_check_clicks_a_point_and_fails_when_the_page_does_not_fill_the_screen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clicked: list[Any] = []
+
+    class Kiosk(FakePage):
+        fills = True
+        mouse = type("M", (), {"click": lambda self, x, y: clicked.append((x, y))})()
+
+        def evaluate(self, script: str) -> bool:
+            return self.fills
+
+        def bounding_box(self, **kw: Any) -> dict[str, float]:
+            return {"x": 8, "y": 8, "width": 60, "height": 20}
+
+        def wait_for_url(self, url: str, **kw: Any) -> None:
+            self.steps.append(url)
+
+    page = Kiosk()
+    context = type("Ctx", (), {"new_page": lambda self: page})()
+    monkeypatch.setattr(smoke.engine, "fill_screen", lambda context, page: None)
+    smoke.kiosk_checks(context, "http://127.0.0.1:1/")
+    assert clicked == [(38, 18)] and page.steps[-1] == "**/second"
+    page.fills = False
+    with pytest.raises(AssertionError):
+        smoke.kiosk_checks(context, "http://127.0.0.1:1/")

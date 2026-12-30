@@ -67,6 +67,7 @@ from app.knowledge.postgres import PostgresKnowledgeRepository
 from app.llm.config import ModelConfigError, load_model_settings
 from app.memory.postgres import PostgresRepository as PostgresMemoryRepository
 from app.sandbox.postgres import PostgresSandboxRepository
+from app.sandbox.screen_view import client_from_environ
 from app.skills.postgres import PostgresSkillRepository
 from app.tasks.postgres import PostgresTaskRepository
 from app.usage.postgres import PostgresUsageRepository
@@ -165,6 +166,7 @@ def build_api(environ: Mapping[str, str], engine: Engine, settings: Settings) ->
         readiness=checks,
         tier_aliases=models.tier_aliases if models is not None else None,
         webhook_identities=identities.resolve,
+        screen_client=client_from_environ(environ),
     )
     # the verifier built from THESE settings, not whatever the process-wide cache would build
     app.dependency_overrides[get_token_verifier] = lambda: verifier
