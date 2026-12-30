@@ -16,6 +16,7 @@ import {
   isActive,
   lastChange,
   orderedSteps,
+  plainTitle,
   relatedProposals,
   STATUS_LABEL,
   stepLabel,
@@ -120,7 +121,7 @@ function TaskDetail() {
       ) : (
         <>
           <header className="flex flex-col gap-1">
-            <h1 className="text-2xl font-semibold tracking-tight">{task.title}</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">{plainTitle(task.title)}</h1>
             <p className="text-sm text-neutral-600 dark:text-neutral-400">
               {STATUS_LABEL[task.status]}
             </p>

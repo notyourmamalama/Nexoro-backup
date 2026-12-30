@@ -60,7 +60,7 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-2">
+    <section aria-labelledby={id} className="reveal flex flex-col gap-2">
       <h2 id={id} className="font-medium">
         {title}
       </h2>

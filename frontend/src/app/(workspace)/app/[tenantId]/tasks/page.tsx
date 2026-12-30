@@ -10,6 +10,7 @@ import {
   filterStatuses,
   isActive,
   lastChange,
+  plainTitle,
   refreshHead,
   STATUS_LABEL,
   TASK_FILTERS,
@@ -143,13 +144,13 @@ function Tasks() {
       ) : (
         <ul className="flex flex-col gap-2">
           {tasks.map((t) => (
-            <li key={t.id}>
+            <li key={t.id} className="reveal">
               <Link
                 href={`/app/${tenantId}/tasks/${t.id}`}
                 className="flex flex-col gap-1 rounded-lg border border-neutral-300 px-4 py-3 hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
               >
                 <span className="flex items-center justify-between gap-3">
-                  <span className="font-medium">{t.title}</span>
+                  <span className="font-medium">{plainTitle(t.title)}</span>
                   <span
                     className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${TONE[t.status] ?? NEUTRAL}`}
                   >

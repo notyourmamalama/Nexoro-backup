@@ -1,8 +1,8 @@
-import { createElement } from "react";
+import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { DashboardView, type Part } from "../../components/dashboard-view";
+import { Notifications, TaskLists, type Part } from "../../components/dashboard-view";
 import { needsDecision, notices, requests } from "./dashboard";
 import type { Approval, Task } from "./tasks";
 
@@ -47,7 +47,14 @@ const approval = (id: string, over: Partial<Approval> = {}): Approval => ({
 
 const ok = <T>(data: T): Part<T> => ({ state: "ok", data });
 const render = (tasks: Part<Task[]>, approvals: Part<Approval[]>) =>
-  renderToStaticMarkup(createElement(DashboardView, { tenantId: "T", tasks, approvals, now: NOW }));
+  renderToStaticMarkup(
+    createElement(
+      Fragment,
+      null,
+      createElement(Notifications, { tenantId: "T", tasks, approvals, now: NOW }),
+      createElement(TaskLists, { tenantId: "T", tasks }),
+    ),
+  );
 const count = (html: string, id: string) =>
   new RegExp(`data-testid="${id}-count">[^0-9]*([0-9]+)`).exec(html)?.[1];
 

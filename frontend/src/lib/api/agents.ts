@@ -113,7 +113,7 @@ export function agentStatus(agent: Agent, work: Work): AgentStatus {
 }
 
 /** Per agent, from the tasks loaded; running work outranks a wait. An agent not listed is idle. */
-export function agentWork(tasks: TaskRow[]): Map<string, Work> {
+export function agentWork(tasks: Pick<TaskRow, "agent_id" | "status">[]): Map<string, Work> {
   const work = new Map<string, Work>();
   for (const t of tasks) {
     if (!t.agent_id) continue;

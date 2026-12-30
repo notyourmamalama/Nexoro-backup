@@ -26,6 +26,7 @@ function Chat() {
   // A turn just sent whose reply is not stored yet: its task id comes from the send itself.
   const [pending, setPending] = useState<Record<number, string>>({});
   const bottom = useRef<HTMLDivElement>(null);
+  const opened = useRef(false);
   const picker = useRef<HTMLInputElement>(null);
   const { drafts, add, remove, clear } = useDrafts(tenantId, conversationId, signedOut);
 
@@ -75,7 +76,12 @@ function Chat() {
     };
   }, [tenantId]);
   useEffect(() => {
-    bottom.current?.scrollIntoView?.({ block: "end" });
+    // open at the newest message; from then on follow the conversation smoothly (the page's own setting)
+    bottom.current?.scrollIntoView?.({
+      block: "end",
+      behavior: opened.current ? "auto" : "instant",
+    });
+    if (messages.length > 0) opened.current = true;
   }, [messages, pending]);
 
   // The conversation was opened from the workspace right after sending: show that turn's progress.
@@ -108,7 +114,7 @@ function Chat() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-6">
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 pt-6 pb-4">
       <header className="flex items-center justify-between">
         <Link href={`/app/${tenantId}`} className="text-sm underline">
           ← Workspace
@@ -129,8 +135,8 @@ function Chat() {
                 data-role={m.role}
                 className={`max-w-[85%] whitespace-pre-wrap rounded-lg px-3 py-2 text-sm ${
                   mine
-                    ? "self-end bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900"
-                    : "self-start border border-neutral-300 dark:border-neutral-700"
+                    ? "self-end bg-(--accent-soft)"
+                    : "self-start border border-(--line) bg-(--surface)"
                 }`}
               >
                 {m.content}
@@ -158,7 +164,7 @@ function Chat() {
             </div>
           );
         })}
-        <div ref={bottom} />
+        <div ref={bottom} className="scroll-mb-28" /> {/* clear of the message box */}
       </div>
 
       {error ? (
@@ -173,7 +179,10 @@ function Chat() {
           ))}
         </ul>
       ) : null}
-      <form onSubmit={send} className="flex gap-2">
+      <form
+        onSubmit={send}
+        className="sticky bottom-4 z-10 flex gap-2 rounded-2xl border border-(--line) bg-(--surface)/85 p-2 shadow-(--lift) backdrop-blur-md transition-colors focus-within:border-(--accent)"
+      >
         <input
           ref={picker}
           type="file"
@@ -203,7 +212,7 @@ function Chat() {
           maxLength={4000}
           placeholder="Message the Lead Agent…"
           aria-label="Message the Lead Agent"
-          className="flex-1 rounded-md border border-neutral-300 bg-transparent px-3 py-2 dark:border-neutral-700"
+          className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm outline-none"
         />
         <button
           type="submit"

@@ -16,6 +16,10 @@ export const STATUS_LABEL: Record<TaskStatus, string> = {
   cancelled: "Cancelled",
 };
 
+/** A title in the client's own words, without the platform's prefixes for a chat reply and its consolidation. */
+export const plainTitle = (title: string): string =>
+  title.replace(/^(Consolidate: )?(Reply: )?/, "") || title;
+
 export const isActive = (s: TaskStatus): boolean =>
   s !== "completed" && s !== "failed" && s !== "cancelled";
 

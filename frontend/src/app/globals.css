@@ -1,5 +1,14 @@
 @import "tailwindcss";
 
+/* the client workspace is always light */
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) {
+    &:where(:not(.office, .office *)) {
+      @slot;
+    }
+  }
+}
+
 :root {
   --background: #ffffff;
   --foreground: #171717;

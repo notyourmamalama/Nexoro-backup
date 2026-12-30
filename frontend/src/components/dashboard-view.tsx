@@ -1,8 +1,9 @@
-/** The home page's notifications and task lists. No fetching here, so each state can be rendered in a test. */
+/** The notifications behind the bell and the overview's task lists. No fetching here, so each state can be rendered in a test. */
 
 import Link from "next/link";
 
 import { APPROVAL_ROWS, TASK_ROWS, notices, requests, type Request } from "../lib/api/dashboard";
+import { plainTitle } from "../lib/api/task-view";
 import type { Approval, Task } from "../lib/api/tasks";
 
 export type Part<T> =
@@ -30,7 +31,7 @@ function Section<T>({
   children: (data: T) => React.ReactNode;
 }) {
   return (
-    <section aria-labelledby={id}>
+    <section aria-labelledby={id} className="min-w-0">
       <h2 id={id} className="mb-2 font-medium">
         {title}
         {count !== undefined ? <span data-testid={`${id}-count`}> ({count})</span> : null}
@@ -54,7 +55,7 @@ function Requests({ tenantId, list }: { tenantId: string; list: Request[] }) {
       {list.slice(0, SHOWN).map((r) => (
         <li key={r.task.id}>
           <Link href={`/app/${tenantId}/tasks/${r.task.id}`} className={row}>
-            <span className="min-w-0 truncate">{r.task.title}</span>
+            <span className="min-w-0 truncate">{plainTitle(r.task.title)}</span>
             <span className="shrink-0 text-neutral-500">{r.label}</span>
           </Link>
         </li>
@@ -63,7 +64,7 @@ function Requests({ tenantId, list }: { tenantId: string; list: Request[] }) {
   );
 }
 
-function Notifications({
+export function Notifications({
   tenantId,
   tasks,
   approvals,
@@ -107,7 +108,7 @@ function Notifications({
           {[...waiting.slice(0, SHOWN), ...finished.slice(0, SHOWN)].map((n) => (
             <li key={n.key} data-kind={n.kind}>
               <Link href={`/app/${tenantId}${n.path}`} className={stacked}>
-                <span className="truncate">{n.title}</span>
+                <span className="truncate">{plainTitle(n.title)}</span>
                 <span className="text-neutral-500">{n.text}</span>
               </Link>
             </li>
@@ -127,17 +128,7 @@ function Notifications({
   );
 }
 
-export function DashboardView({
-  tenantId,
-  tasks,
-  approvals,
-  now,
-}: {
-  tenantId: string;
-  tasks: Part<Task[]>;
-  approvals: Part<Approval[]>;
-  now: number;
-}) {
+export function TaskLists({ tenantId, tasks }: { tenantId: string; tasks: Part<Task[]> }) {
   const all = tasks.state === "ok" ? requests(tasks.data) : [];
   const active = all.filter((r) => r.active);
   const more = (full: boolean, n: number) => `${n}${full ? " or more" : ""}`;
@@ -145,8 +136,6 @@ export function DashboardView({
 
   return (
     <>
-      <Notifications tenantId={tenantId} tasks={tasks} approvals={approvals} now={now} />
-
       <Section
         id="active"
         title="Active tasks"
@@ -165,7 +154,7 @@ export function DashboardView({
       <Section id="recent" title="Recent tasks" part={tasks}>
         {() =>
           all.length === 0 ? (
-            <p className={muted}>No tasks yet. Ask the Lead Agent above.</p>
+            <p className={muted}>No tasks yet. Ask the Lead Agent for something.</p>
           ) : (
             <>
               <Requests tenantId={tenantId} list={all} />

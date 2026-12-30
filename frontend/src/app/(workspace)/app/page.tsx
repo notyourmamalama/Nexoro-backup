@@ -46,7 +46,7 @@ export default function WorkspaceEntry() {
           <li key={m.tenant_id}>
             <Link
               href={`/app/${m.tenant_id}`}
-              className="block rounded-md border border-neutral-300 px-4 py-3 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-900"
+              className="block rounded-2xl border border-(--line) bg-(--surface) px-4 py-3 hover:border-(--accent) hover:shadow-(--lift)"
             >
               Workspace <span className="font-mono text-xs">{m.tenant_id.slice(0, 8)}</span> ·{" "}
               {m.role}

@@ -16,6 +16,7 @@ export type Task = {
   parent_task_id: string | null;
   conversation_id: string | null;
   origin: "api" | "delegation" | "connector";
+  delegated_by_agent_id?: string | null;
   idempotency_key: string | null;
   error_code: string | null;
   created_at: string;
