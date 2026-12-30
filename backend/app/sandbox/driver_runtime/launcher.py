@@ -10,7 +10,9 @@ silently switched off."""
 
 import glob
 import json
+import os
 from collections.abc import Sequence
+from pathlib import Path
 
 from app.sandbox.driver_runtime.config import (
     BROWSERS_PATH,
@@ -22,7 +24,8 @@ from app.sandbox.driver_runtime.config import (
 )
 
 PROFILE_DIR = "/home/nexoro-browser/profile"
-POLICY_DIR = "/etc/chromium/policies/managed"
+# the first is read by the shipped build (Chrome for Testing), the second by a plain Chromium
+POLICY_DIRS = ("/etc/opt/chrome_for_testing/policies/managed", "/etc/chromium/policies/managed")
 
 
 def managed_policy() -> dict[str, object]:
@@ -43,11 +46,19 @@ def managed_policy() -> dict[str, object]:
         "DefaultSensorsSetting": 2,
         "URLBlocklist": ["file://*", "ftp://*", "chrome://*", "devtools://*", "view-source:*"],
         "ProxySettings": {"ProxyMode": "direct"},
+        # hides the "only for automated testing" bar, which covers the top of every page of a desktop
+        "CommandLineFlagSecurityWarningsEnabled": False,
     }
 
 
 def policy_json() -> str:
     return json.dumps(managed_policy(), indent=2, sort_keys=True)
+
+
+def write_policy() -> None:
+    for directory in POLICY_DIRS:
+        os.makedirs(directory, exist_ok=True)
+        Path(directory, "nexoro.json").write_text(policy_json())
 
 
 def resolver_rules(hosts: Sequence[str]) -> str:

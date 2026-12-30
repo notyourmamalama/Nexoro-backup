@@ -1,7 +1,8 @@
 # S4-T17: how the approver sees the waiting screen (design, proposed 2026-12-05)
 
 **Status: D1 to D4 approved by the owner (Atul) on 2026-12-30; step 1 (offline build) done, evidence in
-`docs/evidence/s4-t17-screen-view-offline-2026-12-30.md`. Steps 2 to 4 are not approved. Where the revision differs from the
+`docs/evidence/s4-t17-screen-view-offline-2026-12-30.md`. The desktop image was approved and built the same day
+(`docs/evidence/s4-t17-desktop-image-2026-12-30.md`). The later steps are not approved. Where the revision differs from the
 text below it, the revision counts.**
 
 ## Revision 2026-12-30

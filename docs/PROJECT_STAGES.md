@@ -797,7 +797,7 @@ claimed as rerun.
 - **Completion criteria:**
   - [ ] The model receives screen images and Nexoro validates and performs mouse and keyboard actions.
 - **Evidence required:** live run.
-- **Current evidence:** `app/connectors/computer.py`, `tests/test_computer_environment.py`. **Offline only, 2026-12-05 (E38):** the screen image reaches a scripted model as vision input (both adapters' request shapes checked against a mock transport) and clicks are validated against that screen. Not shown: a real vision model, a real desktop or screen, real input events, a viewable screenshot for the customer. **2026-12-05 (E39), offline:** click and type require an owner's approval bound to the action and screen hash. **2026-12-05 (E40), offline:** the session is preserved across the approval pause within one worker process. **2026-12-30, offline** (`docs/evidence/s4-t17-screen-view-offline-2026-12-30.md`): the owner sees the waiting screen and approves; click and text are built into the desktop driver. The criterion stays unchecked.
+- **Current evidence:** `app/connectors/computer.py`, `tests/test_computer_environment.py`. **Offline only, 2026-12-05 (E38):** the screen image reaches a scripted model as vision input (both adapters' request shapes checked against a mock transport) and clicks are validated against that screen. Not shown: a real vision model, a real desktop or screen, real input events, a viewable screenshot for the customer. **2026-12-05 (E39), offline:** click and type require an owner's approval bound to the action and screen hash. **2026-12-05 (E40), offline:** the session is preserved across the approval pause within one worker process. **2026-12-30, offline** (`docs/evidence/s4-t17-screen-view-offline-2026-12-30.md`): the owner sees the waiting screen and approves; click and text are built into the desktop driver. **2026-12-30, E2B** (`docs/evidence/s4-t17-desktop-image-2026-12-30.md`): the new desktop image is built; its build proves on the real screen that picture and page line up and that a click lands. The criterion stays unchecked.
 - **Verification:** live computer-use task.
 - **Notes:** depends on S7-T01.
 
@@ -1326,6 +1326,12 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2026-12-30 — S4-T17 the desktop image is built; browser policy put in force
+- **Affected tasks:** S4-T17 (stays IMPLEMENTED — UNVERIFIED).
+- **Change:** the desktop shows only the page, exactly on the screen; the browser policy is written where the shipped browser reads it (by its source, it was not in force before; not measured) and every build checks both.
+- **Evidence:** `docs/evidence/s4-t17-desktop-image-2026-12-30.md`.
+- **Not done:** the live run with a vision model; a new build of `nexoro-browser`, which still has the old folder.
 
 ### 2026-12-30 — S4-T17 the approver sees the waiting screen (offline)
 - **Affected tasks:** S4-T17 (stays IMPLEMENTED — UNVERIFIED); no longer parked. Design D1 to D4 approved by the owner.

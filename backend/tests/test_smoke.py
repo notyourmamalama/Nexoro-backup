@@ -16,8 +16,14 @@ class FakePage:
         self.steps: list[str] = []
         self.back_works, self.click_works = back_works, click_works
         self.body = "Next page"
+        self.follows_policy = True
+
+    def close(self) -> None:
+        self.steps.append("close")
 
     def goto(self, url: str, **kw: Any) -> None:
+        if url.startswith("file:") and self.follows_policy:
+            raise RuntimeError(f"Page.goto: net::ERR_BLOCKED_BY_ADMINISTRATOR at {url}")
         self.steps.append(f"goto {url} {kw['wait_until']}")
 
     def get_by_text(self, text: str) -> "FakePage":
@@ -82,6 +88,7 @@ class Rig:
         (self.home / "profile").mkdir()
         (self.home / "profile" / "Cookies").write_text("cookie")
         monkeypatch.setattr(start, "LOG_DIR", str(tmp / "logs"))
+        monkeypatch.setattr(launcher, "POLICY_DIRS", (str(tmp / "policy"),))
         monkeypatch.setattr(start, "BROWSER_WAIT", 0.05)
         monkeypatch.setattr(smoke, "wipe", lambda home, temp=tmp: wipe_real(home, tmp))
         self.fake = FakePlaywright(page)
@@ -121,9 +128,10 @@ def test_the_smoke_test_starts_the_browser_as_start_does_and_walks_navigate_clic
     )  # the runtime's own arguments
     assert "--disable-back-forward-cache" in args and not any("no-sandbox" in a for a in args)
     assert rig.fake.chromium.urls == [f"http://{config.CDP_HOST}:{config.CDP_PORT}"]
-    assert [s.split()[0] for s in rig.page.steps] == ["goto", "click", "wait", "back"]
+    assert [s.split()[0] for s in rig.page.steps] == ["goto", "click", "wait", "back", "close"]
+    assert (rig.tmp / "policy" / "nexoro.json").exists()  # there before the browser starts
     assert (
-        rig.page.steps[-1] == f"back domcontentloaded {smoke.NAV_MS}"
+        rig.page.steps[-2] == f"back domcontentloaded {smoke.NAV_MS}"
     )  # the exact call that failed live
     assert capsys.readouterr().out.strip() == "nexoro-smoke-ok"
     assert (
@@ -147,6 +155,14 @@ def test_a_click_that_does_not_navigate_is_a_failure(
     rig.page.click_works = False
     assert rig.run() == 1
     assert "the click did not reach the second page" in capsys.readouterr().err
+
+
+def test_a_browser_that_ignores_our_policy_fails_the_build(
+    rig: Rig, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rig.page.follows_policy = False
+    assert rig.run() == 1
+    assert "step=policy AssertionError: the browser does not follow" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -216,29 +232,71 @@ def test_the_build_also_checks_the_browser_in_a_window_and_its_picture(
     assert run({"width": 1, "height": 1}) == 1
 
 
-def test_the_kiosk_check_clicks_a_point_and_fails_when_the_page_does_not_fill_the_screen(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    clicked: list[Any] = []
+def kiosk(monkeypatch: pytest.MonkeyPatch, **over: Any) -> list[Any]:
+    """Runs the desktop check with a screen that is right unless ``over`` says otherwise."""
+    did: list[Any] = []
 
     class Kiosk(FakePage):
-        fills = True
-        mouse = type("M", (), {"click": lambda self, x, y: clicked.append((x, y))})()
+        mouse = type("M", (), {"click": lambda self, x, y: did.append((x, y))})()
 
         def evaluate(self, script: str) -> bool:
-            return self.fills
+            return bool(over.get("fills", True))
+
+        def focus(self, selector: str) -> None:
+            did.append(selector)
 
         def bounding_box(self, **kw: Any) -> dict[str, float]:
             return {"x": 8, "y": 8, "width": 60, "height": 20}
 
         def wait_for_url(self, url: str, **kw: Any) -> None:
-            self.steps.append(url)
+            did.append(url)
 
-    page = Kiosk()
-    context = type("Ctx", (), {"new_page": lambda self: page})()
-    monkeypatch.setattr(smoke.engine, "fill_screen", lambda context, page: None)
-    smoke.kiosk_checks(context, "http://127.0.0.1:1/")
-    assert clicked == [(38, 18)] and page.steps[-1] == "**/second"
-    page.fills = False
-    with pytest.raises(AssertionError):
-        smoke.kiosk_checks(context, "http://127.0.0.1:1/")
+    monkeypatch.setattr(smoke.engine, "desktop_page", lambda context: Kiosk())
+    smoke.kiosk_checks(
+        None, "http://127.0.0.1:1/", sleep=lambda s: None,
+        colour=over.get("colour", lambda x, y: smoke.POINTS[(x, y)]),
+        picture=over.get("picture", lambda: {"image": "same"}),
+    )  # fmt: skip
+    return did
+
+
+def test_the_kiosk_check_proves_alignment_a_still_picture_and_a_click_at_a_point(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert kiosk(monkeypatch) == ["input", (38, 18), "**/second"]
+    notice = iter(["a", "b", *["same"] * 6])  # something that fades first is waited for
+    assert kiosk(monkeypatch, picture=lambda: {"image": next(notice)})
+
+
+def test_the_kiosk_check_fails_on_a_shifted_page_a_blinking_cursor_or_a_page_that_is_too_small(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def shifted(x: int, y: int) -> bytes:  # by one pixel to the right
+        return smoke.BLUE if 601 <= x <= 610 and 300 <= y <= 309 else smoke.RED
+
+    with pytest.raises(AssertionError, match=r"do not line up.*\(600, 300\)"):
+        kiosk(monkeypatch, colour=shifted)
+    blink = iter(range(100))
+    with pytest.raises(AssertionError, match="same picture"):
+        kiosk(monkeypatch, picture=lambda: {"image": str(next(blink) // 2 % 2)})
+    with pytest.raises(AssertionError, match="cover the screen"):
+        kiosk(monkeypatch, fills=False)
+
+
+def test_one_point_of_the_screen_is_read_from_a_one_pixel_picture(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import subprocess
+    import zlib
+
+    data = zlib.compress(b"\x00" + smoke.BLUE)
+    png = b"\x89PNG....IHDR...." + len(data).to_bytes(4, "big") + b"IDAT" + data + b"crc-IEND"
+    seen: list[Any] = []
+
+    def run(args: Any, **kw: Any) -> Any:
+        seen.append(args)
+        return subprocess.CompletedProcess(args, 0, stdout=png)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert smoke.pixel(600, 300) == smoke.BLUE
+    assert seen[0][0] == "/usr/bin/maim" and seen[0][-1] == "--geometry=1x1+600+300"

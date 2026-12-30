@@ -82,7 +82,12 @@ def test_the_managed_policy_forbids_downloads_file_dialogs_popups_dns_over_https
         and p["SyncDisabled"] is True
     )
     assert "file://*" in p["URLBlocklist"] and "devtools://*" in p["URLBlocklist"]  # type: ignore[operator]
+    assert (
+        p["CommandLineFlagSecurityWarningsEnabled"] is False
+    )  # else a bar covers a desktop's page
     assert json.loads(launcher.policy_json()) == p
+    # where Chrome for Testing, the shipped build, looks: it ignores the folder of a plain Chromium
+    assert launcher.POLICY_DIRS[0] == "/etc/opt/chrome_for_testing/policies/managed"
 
 
 def test_the_browser_binary_is_found_inside_the_templates_browser_directory(tmp_path: Path) -> None:
@@ -109,7 +114,7 @@ class Proc:
 
 class Harness:
     def __init__(self, tmp: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(launcher, "POLICY_DIR", str(tmp / "policies"))
+        monkeypatch.setattr(launcher, "POLICY_DIRS", (str(tmp / "policies"), str(tmp / "other")))
         self.tmp = tmp
         self.cfg = tmp / "env.json"
         self.status = tmp / "status"
@@ -185,7 +190,8 @@ def test_start_launches_the_browser_then_the_daemon_as_the_right_users_with_clea
         "PATH",
         "HOME",
     }  # nothing ambient is inherited
-    assert json.loads((h.tmp / "policies" / "nexoro.json").read_text())["DownloadRestrictions"] == 3
+    for folder in ("policies", "other"):
+        assert json.loads((h.tmp / folder / "nexoro.json").read_text())["DownloadRestrictions"] == 3
     assert (h.tmp / "run").is_dir() and not any(p.killed for p in h.procs)
 
 

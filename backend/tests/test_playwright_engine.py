@@ -775,16 +775,19 @@ def make_desktop(fills: bool = True) -> tuple[PlaywrightEngine, DesktopPage, lis
 
     session = SimpleNamespace(send=send, detach=lambda: None)
     f.context.new_cdp_session = lambda page: session  # type: ignore[attr-defined]
+    f.context.add_init_script = lambda js: sent.append(js)  # type: ignore[attr-defined]
     made = PlaywrightEngine.connect("http://x", RequestGate(POLICY), factory=f, desktop=True)
     return made, page, sent
 
 
 def test_a_desktop_shows_only_the_page_or_does_not_start() -> None:
     _, _, sent = make_desktop()
-    assert sent[-1] == (
-        "Browser.setWindowBounds",
-        {"windowId": 7, "bounds": {"windowState": "fullscreen"}},
-    )
+    assert sent[0] == eng.STILL_JS and [s[1]["bounds"] for s in sent[-3:]] == [
+        {"windowState": "normal"},
+        # one row more than the screen: Chromium shrinks a window of exactly its size
+        {"left": 0, "top": 0, "width": 1024, "height": 769},
+        {"windowState": "fullscreen"},
+    ]
     with pytest.raises(DriverRefusal, match="browser_unavailable"):
         make_desktop(fills=False)
 

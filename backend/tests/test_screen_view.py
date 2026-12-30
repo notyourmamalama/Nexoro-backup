@@ -203,7 +203,12 @@ def test_a_forged_expired_repeated_or_malformed_request_gets_nothing(
         "",
     ):
         assert post(bad) == (403, b"")
-    assert post(shown.token(), "/other") == (404, b"") and post("x" * 5000) == (404, b"")
+    for unread in ((shown.token(), "/other"), ("x" * 5000,)):
+        # refused without reading it: the system may cut the connection before the 404 is read
+        try:
+            assert post(*unread) == (404, b"")
+        except httpx.TransportError:
+            pass
 
 
 def test_an_answer_to_another_request_or_from_another_key_is_refused() -> None:

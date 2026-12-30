@@ -224,8 +224,7 @@ def _start(
         os.makedirs(run_dir, mode=0o700, exist_ok=True)
         (chown or _chown)(run_dir, DRIVER_USER)
         Path(status_path).unlink(missing_ok=True)
-        os.makedirs(launcher.POLICY_DIR, exist_ok=True)
-        Path(launcher.POLICY_DIR, "nexoro.json").write_text(launcher.policy_json())
+        launcher.write_policy()
     except OSError:
         return 5
     try:

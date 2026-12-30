@@ -38,7 +38,8 @@ files were not run again. Frontend: 233 passed, types, lint and format clean.
 ## Not shown
 
 - A real browser: the full-screen page, that picture and page line up, and real clicks and text. The image must be built
-  again; its build now checks this (`smoke.kiosk_checks`).
+  again; its build now checks this (`smoke.kiosk_checks`). Built later the same day:
+  `s4-t17-desktop-image-2026-12-30.md`.
 - How often a real page counts as changed (exact match, D3), and a real vision model.
 - Whether Render's free API service can call a private service; nothing is switched on in staging.
 - The approver does not see the page's address: there is no address bar. Pages come only from the client's allowed list.

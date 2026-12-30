@@ -54,11 +54,23 @@ FINGERPRINT_JS = f"""(e) => ({{
   tag: e.tagName.toLowerCase(), type: (e.getAttribute('type') || '').toLowerCase(),
   name: ((e.getAttribute('aria-label') || e.innerText || e.getAttribute('placeholder') || e.getAttribute('value') || e.getAttribute('title') || '') + '').trim().slice(0, {MAX_NAME}),
 }})"""
+# Chromium makes a window of exactly the screen's size one pixel smaller (X11Window::AdjustSizeForDisplay):
+# ours is one row taller, and that row is below the edge of the screen
+WINDOW_HEIGHT = SCREEN_HEIGHT + 1
 # on a desktop: the page covers the whole screen, so a point on the picture is that point of the page
 FILLS_JS = (
-    f"() => window.innerWidth === {SCREEN_WIDTH} && window.innerHeight === {SCREEN_HEIGHT}"
+    f"() => window.innerWidth === {SCREEN_WIDTH} && window.innerHeight === {WINDOW_HEIGHT}"
     " && window.screenX === 0 && window.screenY === 0 && window.devicePixelRatio === 1"
 )
+SIZE_JS = (
+    "() => [innerWidth, innerHeight, screenX, screenY, devicePixelRatio, document.visibilityState]"
+)
+# a blinking text cursor would make the approver's picture differ from the agent's: it stays visible instead
+STILL_JS = """{
+  const still = new CSSStyleSheet();
+  still.replaceSync('* { caret-animation: manual !important; }');
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, still];
+}"""
 # what has the keyboard: the kind of an input, else 'textarea', 'editable' or '' (a frame counts as nothing)
 FOCUS_JS = """() => {
   let e = document.activeElement;
@@ -106,14 +118,23 @@ _FAILED_URL = re.compile(
 )  # Playwright names the URL a failed navigation was heading to
 
 
-def fill_screen(context: Any, page: Any) -> None:
-    """Nothing but the web page on the screen: no address bar, no menus."""
+def desktop_page(context: Any) -> Any:
+    """A page that is all there is on the screen: no address bar, no menus, no blinking cursor."""
+    context.add_init_script(STILL_JS)
+    page = context.new_page()
     session = context.new_cdp_session(page)
     window = session.send("Browser.getWindowForTarget")["windowId"]
-    bounds = {"windowState": "fullscreen"}
-    session.send("Browser.setWindowBounds", {"windowId": window, "bounds": bounds})
+    # full screen only hides the menus: there is no window manager to size the window, and Chromium moves
+    # only one in its normal state
+    place = {"left": 0, "top": 0, "width": SCREEN_WIDTH, "height": WINDOW_HEIGHT}
+    for bounds in ({"windowState": "normal"}, place, {"windowState": "fullscreen"}):
+        session.send("Browser.setWindowBounds", {"windowId": window, "bounds": bounds})
     session.detach()
-    page.wait_for_function(FILLS_JS, timeout=SETTLE_MS)
+    try:
+        page.wait_for_function(FILLS_JS, timeout=SETTLE_MS)
+    except Exception:
+        raise RuntimeError(f"the page does not fill the screen: {page.evaluate(SIZE_JS)}") from None
+    return page
 
 
 class PlaywrightEngine:
@@ -156,9 +177,7 @@ class PlaywrightEngine:
                 ignore_https_errors=False, locale="en-US",
                 **({"no_viewport": True} if desktop else {}),  # the page is as large as its window
             )  # fmt: skip
-            page = context.new_page()
-            if desktop:
-                fill_screen(context, page)
+            page = desktop_page(context) if desktop else context.new_page()
             return cls(handles, browser, context, page, gate)
         except Exception:
             handles.stop()
