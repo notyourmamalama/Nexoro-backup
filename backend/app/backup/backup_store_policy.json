@@ -1,0 +1,18 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:PutObjectRetention"],
+      "Resource": "arn:aws:s3:::BUCKET-NAME/*"
+    },
+    {
+      "Effect": "Deny",
+      "Action": "s3:PutObjectRetention",
+      "Resource": "arn:aws:s3:::BUCKET-NAME/*",
+      "Condition": {
+        "NumericGreaterThan": { "s3:object-lock-remaining-retention-days": "31" }
+      }
+    }
+  ]
+}

@@ -32,7 +32,7 @@ jobs:
       - name: Python dependency audit
         working-directory: backend
         run: |
-          uv export --frozen --no-dev --no-hashes --no-emit-project -o requirements-audit.txt
+          uv export --frozen --no-dev --group backup --no-hashes --no-emit-project -o requirements-audit.txt
           uvx pip-audit -r requirements-audit.txt --no-deps --disable-pip \
             --ignore-vuln CVE-2026-137940 --ignore-vuln CVE-2026-141598
 

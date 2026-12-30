@@ -6,8 +6,8 @@
 - Copy: ``app.backup.copying``, signed in as ``backup_reader``, which can read and never write.
 - Lock: HPKE from ``cryptography`` with the PUBLIC key. Only the private key, which the owner keeps
   and no server holds, opens a copy (``tools/backup_open.py``).
-- Store: Backblaze B2. Every file carries a compliance lock that no user can shorten; a key that
-  could read, delete or unlock files is refused.
+- Store: Amazon S3. Every file carries a compliance lock that no user can shorten. A key that can
+  read the copy back fails the run; its other limits are in ``backup_store_policy.json``.
 - Report: the watcher hears of success and of failure, and notices when nothing is heard.
 
 shortcut: the copy is locked in memory; at about 100 MB move to a bigger instance or a stream.
@@ -21,12 +21,14 @@ import os
 import sys
 import tarfile
 import tempfile
-import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
-import httpx
+from botocore.config import Config
+from botocore.exceptions import ClientError
+from botocore.session import get_session
 from cryptography.hazmat.primitives import hpke
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
 
@@ -42,16 +44,11 @@ LOGIN = "backup_reader"
 KEEP = timedelta(days=30)
 PASSWORD, PUBLIC_KEY = "NEXORO_BACKUP_DB_PASSWORD", "NEXORO_BACKUP_PUBLIC_KEY"  # noqa: S105 - names
 STORE_KEY_ID, STORE_KEY = "NEXORO_BACKUP_STORE_KEY_ID", "NEXORO_BACKUP_STORE_KEY"
+STORE_BUCKET, STORE_REGION = "NEXORO_BACKUP_STORE_BUCKET", "NEXORO_BACKUP_STORE_REGION"
 ALERT = "NEXORO_ALERT_BACKUP_URL"
 PG_BIN = "NEXORO_PG_BIN"
 SUITE = hpke.Suite(hpke.KEM.X25519, hpke.KDF.HKDF_SHA256, hpke.AEAD.AES_256_GCM)
 PURPOSE = b"nexoro.backup.v1"
-AUTHORIZE = "https://api.backblazeb2.com/b2api/v4/b2_authorize_account"
-_NEEDED = {"writeFiles", "writeFileRetentions"}
-_REFUSED = {
-    "bypassGovernance", "deleteBuckets", "deleteFiles", "readFiles", "writeBucketRetentions",
-    "writeKeys",
-}  # fmt: skip
 
 
 def key_bytes(text: str) -> bytes:
@@ -73,51 +70,40 @@ def lock(folder: Path, public_key: X25519PublicKey) -> bytes:
     return SUITE.encrypt(packed.getvalue(), public_key, info=PURPOSE)
 
 
-def store(
-    client: httpx.Client, key_id: str, key: str, name: str, data: bytes, until: datetime,
-    *, wait: Callable[[float], None] = time.sleep,
-) -> None:  # fmt: skip
-    account = client.get(AUTHORIZE, auth=(key_id, key)).raise_for_status().json()
-    api = account["apiInfo"]["storageApi"]
-    can = set(api["allowed"]["capabilities"])
-    buckets = api["allowed"]["buckets"] or []
-    if not can >= _NEEDED or can & _REFUSED or len(buckets) != 1:
-        raise DrillError(
-            "the storage key must only add and lock files, in one bucket; "
-            f"missing: {sorted(_NEEDED - can)}, too much: {sorted(can & _REFUSED)}, "
-            f"buckets: {len(buckets)}"
-        )
-    checksum = hashlib.sha1(data, usedforsecurity=False).hexdigest()
-    for attempt in range(1, 4):
-        try:
-            place = client.get(
-                f"{api['apiUrl']}/b2api/v4/b2_get_upload_url",
-                params={"bucketId": buckets[0]["id"]},
-                headers={"Authorization": account["authorizationToken"]},
-            )
-            address = place.raise_for_status().json()
-            reply = client.post(
-                address["uploadUrl"],
-                content=data,
-                headers={
-                    "Authorization": address["authorizationToken"],
-                    "X-Bz-File-Name": name,
-                    "Content-Type": "application/octet-stream",
-                    "X-Bz-Content-Sha1": checksum,
-                    "X-Bz-File-Retention-Mode": "compliance",
-                    "X-Bz-File-Retention-Retain-Until-Timestamp": str(
-                        int(until.timestamp() * 1000)
-                    ),
-                },
-            )
-            if reply.raise_for_status().json()["contentSha1"] != checksum:
-                raise DrillError("the store received something else than was sent")
+def storage(environ: Mapping[str, str]) -> Any:
+    """Amazon's own client: it signs every request and tries again when the store is busy."""
+    return get_session().create_client(
+        "s3",
+        region_name=environ[STORE_REGION],
+        aws_access_key_id=environ[STORE_KEY_ID],
+        aws_secret_access_key=environ[STORE_KEY],
+        config=Config(
+            connect_timeout=20,
+            read_timeout=120,
+            retries={"mode": "standard", "total_max_attempts": 3},
+        ),
+    )
+
+
+def store(client: Any, bucket: str, name: str, data: bytes, until: datetime) -> None:
+    client.put_object(
+        Bucket=bucket,
+        Key=name,
+        Body=data,
+        ContentType="application/octet-stream",
+        # the store refuses the file when what arrives differs
+        ChecksumAlgorithm="SHA256",
+        ChecksumSHA256=base64.b64encode(hashlib.sha256(data).digest()).decode(),
+        ObjectLockMode="COMPLIANCE",
+        ObjectLockRetainUntilDate=until,
+    )
+    try:
+        client.get_object(Bucket=bucket, Key=name)
+    except ClientError as refused:
+        if refused.response["ResponseMetadata"]["HTTPStatusCode"] == 403:
             return
-        except httpx.HTTPError as error:
-            status = error.response.status_code if isinstance(error, httpx.HTTPStatusError) else 0
-            if attempt == 3 or (400 <= status < 500 and status not in (401, 408, 429)):
-                raise
-            wait(10.0 * attempt)  # a full or slow store: a new upload address, then again
+        raise
+    raise DrillError("the copy is stored, but the storage key can read it: use an add-only key")
 
 
 def source(environ: Mapping[str, str]) -> Connection:
@@ -137,35 +123,39 @@ def source(environ: Mapping[str, str]) -> Connection:
     }
 
 
-def run(environ: Mapping[str, str], connection: Connection, client: httpx.Client) -> str:
+def run(environ: Mapping[str, str], connection: Connection, client: Any) -> str:
     public_key = X25519PublicKey.from_public_bytes(key_bytes(environ[PUBLIC_KEY]))
     now = datetime.now(UTC)
     with tempfile.TemporaryDirectory(prefix="nexoro-backup-") as folder:
         size = dump(connection, Path(environ[PG_BIN]), Path(folder))
         data = lock(Path(folder), public_key)
     name = f"{environ['ENVIRONMENT']}/{now:%Y-%m-%dT%H%M%SZ}.tar.hpke"
-    store(client, environ[STORE_KEY_ID], environ[STORE_KEY], name, data, now + KEEP)
+    store(client, environ[STORE_BUCKET], name, data, now + KEEP)
     return f"copied={size} stored={len(data)}"
 
 
 def main(
     environ: Mapping[str, str] = os.environ,
     connect: Callable[[Mapping[str, str]], Connection] = source,
-    transport: httpx.BaseTransport | None = None,
+    open_store: Callable[[Mapping[str, str]], Any] = storage,
     send: Callable[[str, str], None] = post,
 ) -> int:
     address = ""
     try:
         address = ping_address(environ, ALERT)
-        needed = (ALERT, PASSWORD, PUBLIC_KEY, STORE_KEY_ID, STORE_KEY, PG_BIN)
+        needed = (
+            ALERT, PASSWORD, PUBLIC_KEY, PG_BIN,
+            STORE_KEY_ID, STORE_KEY, STORE_BUCKET, STORE_REGION,
+        )  # fmt: skip
         missing = [name for name in needed if not environ.get(name, "").strip()]
         if missing:
             raise DrillError(f"not set: {', '.join(missing)}")
-        with httpx.Client(timeout=120, transport=transport) as client:
-            result = run(environ, connect(environ), client)
+        result = run(environ, connect(environ), open_store(environ))
         ok = True
     except (DrillError, DatabaseConfigError) as refused:  # written to be safe to show
         ok, result = False, str(refused)
+    except ClientError as refused:  # only Amazon's short code: the message can name the account
+        ok, result = False, f"the store refused: {refused.response['Error']['Code']}"
     except Exception as error:  # the message could quote an address, a row or a password
         ok, result = False, type(error).__name__
     print(f"backup {'stored' if ok else 'FAILED'}: {result}")

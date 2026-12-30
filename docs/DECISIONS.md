@@ -1803,4 +1803,5 @@ Atul (human project owner).
 ### 2026-12-27 — Automatic backups (S8-T10, BAK-C1)
 - **Owner decisions (Atul), from `docs/S8-T10_BACKUP_OPTIONS.md`:** (D1) our own scheduled copy now on staging; Supabase Pro is added for production when the first real client starts. (D2) Every 6 hours, kept 30 days. (D3) The job runs on Render; copies go to Backblaze B2. (D4) After the staging test the job is removed until the first client.
 - **Rule:** the copy is locked before it leaves the job; no server holds the private key. Clients never hold a backup: one copy contains every client's data.
-- **Not authorised by this:** the Backblaze account, the `backup_reader` login on staging, the paid Render job. Each needs its own approval.
+- **Changed by the owner, 2026-12-29:** copies go to Amazon S3 instead of Backblaze B2, whose sign-up kept failing. The 30-day lock and the add-only key stay. New dependency `botocore`, installed only in the backup image, for signing and retries.
+- **Not authorised by this:** the storage account, the `backup_reader` login on staging, the paid Render job. Each needs its own approval.
