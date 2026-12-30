@@ -19,6 +19,8 @@ const PATHS = {
   collapse: "M4 4.5h16v15H4zM9.5 4.5v15M16 9.5L13.5 12l2.5 2.5",
   close: "M6 6l12 12M18 6L6 18",
   chat: "M4 5h16v11.5h-9L7 20v-3.5H4z",
+  previous: "M14.5 5.5L8 12l6.5 6.5",
+  next: "M9.5 5.5L16 12l-6.5 6.5",
   send: "M12 19.5V5M6 11l6-6 6 6",
 } as const;
 

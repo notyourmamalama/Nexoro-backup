@@ -463,8 +463,11 @@ None of PIB-1–7 is implemented, tested or verified. They are designed boundari
 
 **Scope of M2 (deliberately narrow).** Read-only, unauthenticated browsing: GET and HEAD only, text
 observations only, tenant-owner-defined domains capped by a platform list, no login, password entry or
-credential injection, no browser profile persistence, no downloads or uploads, no screenshots or
-recordings, no real-site automation. Interactive flows (forms, logins, approval across attempts) are a
+credential injection, no browser profile persistence, no downloads or uploads, no recordings, no
+real-site automation. **Changed for the desktop (S4-T17, S7-T03; owner's decisions 2026-12-30, the
+director's written approval stays open):** the model, the approving owner, and owners and members of the
+workspace who watch may see the screen. A picture is encrypted between worker and API, never stored or
+logged; for people who watch, the worker keeps the newest one in memory for at most 2 seconds. Interactive flows (forms, logins, approval across attempts) are a
 later milestone that needs its own design.
 
 **Architecture.** The task runner claims the task. The sandbox manager derives the required isolation

@@ -8,6 +8,9 @@ import {
   delegatedTo,
   mascot,
   officeStatus,
+  neighbour,
+  onDesktop,
+  ownChat,
   workforce,
 } from "./office";
 import { plainTitle } from "./task-view";
@@ -92,6 +95,39 @@ describe("what an agent is doing", () => {
     expect(currentTask(list.slice(0, 2), "a")?.id).toBe("w");
     expect(currentTask([list[3]], "a")).toBeNull();
     expect(currentTask(list, "b")).toBeNull();
+  });
+
+  it("goes round the team, and nowhere when there is no one else", () => {
+    const team = [lead, agent("a"), agent("b")];
+    expect(neighbour(team, "b", 1)).toBe(lead);
+    expect(neighbour(team, "lead", -1)?.id).toBe("b");
+    expect(neighbour(team, "a", 1)?.id).toBe("b");
+    expect(neighbour([lead], "lead", 1)).toBeNull();
+    expect(neighbour(team, "gone", 1)).toBeNull();
+  });
+
+  it("opens the newest chat with that agent, never one about a customer", () => {
+    const chat = (id: string, agent_id: string, subject_ref: string | null = null) => ({
+      id,
+      title: null,
+      agent_id,
+      subject_ref,
+      message_count: 1,
+      created_at: "2026-12-05T10:00:00Z",
+    });
+    const all = [chat("1", "b"), chat("2", "a", "customer:7"), chat("3", "a"), chat("4", "a")];
+    expect(ownChat(all, "a")?.id).toBe("3");
+    expect(ownChat(all.slice(0, 2), "a")).toBeNull();
+  });
+
+  it("has a screen to watch only while a desktop task runs", () => {
+    const screen = ["computer.screenshot"];
+    expect(onDesktop(task("t", { status: "running", tool_scope: screen }))).toBe(true);
+    expect(onDesktop(task("t", { status: "awaiting_approval", tool_scope: screen }))).toBe(false);
+    expect(onDesktop(task("t", { status: "running", tool_scope: ["browser.navigate"] }))).toBe(
+      false,
+    );
+    expect(onDesktop(task("t", { status: "running" }))).toBe(false);
   });
 
   it("says the Lead is coordinating while a specialist does delegated work", () => {

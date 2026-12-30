@@ -1,8 +1,10 @@
-"""S4-T17: the owner sees the waiting screen before approving a click or a text.
+"""The screen of an agent's desktop, for a person: the waiting one before a click or a text is
+approved (S4-T17), and the working one, live (S7-T03).
 
-The environment that waits is known only to the worker process; the owner's browser talks only to
-the API. ``ScreenServer`` (worker) answers one question, "what is on the screen of exactly this
-waiting session now?", and ``ScreenClient`` (API) asks it.
+The environment is known only to the worker process; the owner's browser talks only to
+the API. ``ScreenServer`` (worker) answers "what is on the screen now?" of exactly this waiting
+session, or of exactly this running task, and ``ScreenClient`` (API) asks it. The two questions are
+signed differently: one can never be used as the other.
 
 - It can only look: the request carries no action, and it neither resumes nor extends a session.
 - The request is signed, for one tenant, task and session, for seconds and one use. The answer is
@@ -51,6 +53,7 @@ PATH = "/screen"
 MAX_REQUEST = 4096
 TIMEOUT = 45.0  # longer than one action may take at the provider (E2BSettings.action_timeout)
 _LOOK = {"look": True}  # what every request is signed for; an environment has no such action
+_WATCH = {"look": "live"}  # the same, for the working screen
 _STATUS = {"session_lost": 410, "too_soon": 429}  # anything else: 503
 _KEY_ID = "screen"
 
@@ -97,10 +100,19 @@ class ScreenClient:
         self._http = httpx.Client(timeout=TIMEOUT, transport=transport, trust_env=False)
 
     def picture(self, *, tenant: UUID, agent: UUID, task: UUID, session: str) -> bytes:
-        """The PNG on that session's screen now, or ``ScreenUnavailable``."""
+        """The PNG on that waiting session's screen now, or ``ScreenUnavailable``."""
+        return self._ask(tenant, agent, task, session, _LOOK)
+
+    def live(self, *, tenant: UUID, agent: UUID, task: UUID) -> bytes:
+        """The PNG on that running task's screen now, or ``ScreenUnavailable``."""
+        return self._ask(tenant, agent, task, "", _WATCH)
+
+    def _ask(
+        self, tenant: UUID, agent: UUID, task: UUID, env: str, question: dict[str, Any]
+    ) -> bytes:
         token = issue(
-            self._link.signing, tenant=tenant, agent=agent, task=task, attempt=0, env=session,
-            action=_LOOK, now=time.time(),
+            self._link.signing, tenant=tenant, agent=agent, task=task, attempt=0, env=env,
+            action=question, now=time.time(),
         )  # fmt: skip
         try:
             reply = self._http.post(self._url, content=token)
@@ -113,27 +125,36 @@ class ScreenClient:
 
 
 class ScreenServer:
-    """``look(tenant, task, session)`` returns the PNG or raises ``ScreenUnavailable``."""
+    """``look(tenant, task, session)`` and ``watch(tenant, task)`` return the PNG or raise
+    ``ScreenUnavailable``. Without ``watch`` nothing can be watched live."""
 
     def __init__(
-        self, master: bytes, address: tuple[str, int], look: Callable[[UUID, UUID, UUID], bytes]
+        self,
+        master: bytes,
+        address: tuple[str, int],
+        look: Callable[[UUID, UUID, UUID], bytes],
+        watch: Callable[[UUID, UUID], bytes] | None = None,
     ) -> None:
-        self._link, self._address, self._look = _Link(master), address, look
+        self._link, self._address = _Link(master), address
+        self._look, self._watch = look, watch
         self._used: dict[str, int] = {}  # request id -> when it expires anyway
         self._lock = threading.Lock()
         self._http: ThreadingHTTPServer | None = None
 
-    def _admit(self, token: str) -> tuple[UUID, UUID, UUID]:
+    def _admit(self, token: str) -> tuple[UUID, UUID, UUID | None]:
+        """(tenant, task, the waiting session); no session: the working screen is asked for."""
         now = time.time()
         claims = verify(self._link.signing, token, now=now)
-        if claims.get("act") != action_digest(_LOOK):
+        live = claims.get("act") == action_digest(_WATCH)
+        if not live and claims.get("act") != action_digest(_LOOK):
             raise CredentialRejected("credential_binding")
         with self._lock:
             self._used = {k: exp for k, exp in self._used.items() if exp >= now}
             if claims["jti"] in self._used:
                 raise CredentialRejected("credential_replayed")
             self._used[claims["jti"]] = claims["exp"]
-        return UUID(claims["tenant"]), UUID(claims["task"]), UUID(claims["env"])
+        session = None if live else UUID(claims["env"])
+        return UUID(claims["tenant"]), UUID(claims["task"]), session
 
     def answer(self, token: str) -> tuple[int, bytes]:
         """(HTTP status, body). Only a 200 has a body, and it is encrypted."""
@@ -142,11 +163,17 @@ class ScreenServer:
         except (CredentialRejected, KeyError, ValueError):
             return 403, b""
         try:
-            return 200, self._link.seal(self._look(tenant, task, session), tenant, token)
+            if session is not None:
+                picture = self._look(tenant, task, session)
+            elif self._watch is not None:
+                picture = self._watch(tenant, task)
+            else:
+                return 503, b""
+            return 200, self._link.seal(picture, tenant, token)
         except ScreenUnavailable as refused:
             return _STATUS.get(refused.code, 503), b""
         except Exception:
-            logger.warning("a waiting screen could not be shown (details withheld)")
+            logger.warning("a screen could not be shown (details withheld)")
             return 503, b""
 
     def start(self) -> int:
@@ -207,7 +234,9 @@ def client_from_environ(environ: Mapping[str, str]) -> ScreenClient | None:
 
 
 def server_from_environ(
-    environ: Mapping[str, str], look: Callable[[UUID, UUID, UUID], bytes]
+    environ: Mapping[str, str],
+    look: Callable[[UUID, UUID, UUID], bytes],
+    watch: Callable[[UUID, UUID], bytes] | None = None,
 ) -> ScreenServer | None:
     found = _configured(environ, LISTEN_VARIABLE)
     if found is None:
@@ -215,4 +244,4 @@ def server_from_environ(
     host, _, port = found[1].rpartition(":")
     if not host or not port.isdecimal() or not 0 < int(port) < 65536:
         raise DatabaseConfigError(f"{LISTEN_VARIABLE} must be host:port")
-    return ScreenServer(found[0], (host, int(port)), look)
+    return ScreenServer(found[0], (host, int(port)), look, watch)

@@ -18,6 +18,7 @@ from app.sandbox import service as sandbox_service
 from app.sandbox.environment import issue
 from app.sandbox.screen_view import (
     _LOOK,
+    _WATCH,
     KEY_VARIABLE,
     LISTEN_VARIABLE,
     PATH,
@@ -305,6 +306,8 @@ def test_the_worker_and_the_api_are_wired_to_it_only_when_it_is_set_up(
     who = {"tenant": uuid4(), "agent": uuid4(), "task": uuid4(), "attempt": 0, "env": str(uuid4())}
     token = issue(built.screens._link.signing, action=_LOOK, now=time.time(), **who)  # type: ignore[arg-type]
     assert built.screens.answer(token) == (410, b"")  # reached the manager: no such session
+    token = issue(built.screens._link.signing, action=_WATCH, now=time.time(), **who)  # type: ignore[arg-type]
+    assert built.screens.answer(token) == (410, b"")  # the same for a live look (S7-T03)
 
     # the listener runs exactly while the worker does
     built.screens._address = ("127.0.0.1", 0)

@@ -54,6 +54,7 @@ class SandboxContext:
         "execution_id", "tenant_id", "task_id", "agent_id", "agent_version", "worker", "attempt",
         "tools", "limits", "deadline", "calls", "denied", "output_bytes", "steps", "active", "_clock",
         "environment", "egress", "egress_source", "screen", "session_id",
+        "glimpse", "watching",
     )  # fmt: skip
 
     def __init__(
@@ -90,6 +91,8 @@ class SandboxContext:
         self.limits = limits
         self.deadline = deadline
         self._clock = clock
+        self.glimpse: bytes | None = None  # the newest picture for people who watch (S7-T03)
+        self.watching = threading.Lock()  # held while one is taken
         self.calls = self.denied = self.output_bytes = self.steps = 0
         self.active = True
 
@@ -161,6 +164,13 @@ class ActiveSandboxes:
         with self._lock:
             context.active = False
             self._live.pop(context.execution_id, None)
+
+    def of_task(self, tenant_id: UUID, task_id: UUID) -> SandboxContext | None:
+        with self._lock:
+            for context in self._live.values():
+                if (context.tenant_id, context.task_id) == (tenant_id, task_id):
+                    return context
+        return None
 
     def require(self, context: SandboxContext | None) -> SandboxContext:
         """The registered, active context itself, or a violation."""

@@ -9,7 +9,7 @@ import {
   type AgentStatus,
   type TeamNode,
 } from "./agents";
-import type { Agent, TaskStatus } from "./nexoro";
+import type { Agent, TaskStatus, Conversation } from "./nexoro";
 import { isActive, isCustomerTask, lastChange, plainTitle } from "./task-view";
 import type { Task } from "./tasks";
 
@@ -69,6 +69,21 @@ export function currentTask(tasks: Task[], agentId: string): Task | null {
       .filter((t) => t.agent_id === agentId && isActive(t.status))
       .sort((a, b) => URGENCY.indexOf(a.status) - URGENCY.indexOf(b.status))[0] ?? null
   );
+}
+
+/** It works on a desktop right now, so its screen can be watched. While it waits, the approval shows the screen. */
+export const onDesktop = (t: Task): boolean =>
+  t.status === "running" && (t.tool_scope ?? []).some((tool) => tool.startsWith("computer."));
+
+/** The person's newest chat with this agent. One about a customer is not theirs to continue here.
+ * shortcut: the server lists the newest conversations only; an older chat starts anew until it can filter by agent. */
+export const ownChat = (all: Conversation[], agentId: string): Conversation | null =>
+  all.find((c) => c.agent_id === agentId && !c.subject_ref) ?? null;
+
+/** The agent `step` places further in the office, round and round; null when there is no other. */
+export function neighbour(team: Agent[], id: string, step: 1 | -1): Agent | null {
+  const at = team.findIndex((a) => a.id === id);
+  return at < 0 || team.length < 2 ? null : team[(at + step + team.length) % team.length];
 }
 
 const handedOver = (tasks: Task[]) =>

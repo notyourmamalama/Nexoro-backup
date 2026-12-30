@@ -80,6 +80,7 @@ TASK_PATHS = {
         "/tasks/{task_id}/cancel",
         "/tasks/{task_id}/delegate",
         "/tasks/{task_id}/steps",
+        "/tasks/{task_id}/screen",
         "/tasks/{task_id}/progress",
         "/tasks/{task_id}/result",
         "/tasks/{task_id}/events",

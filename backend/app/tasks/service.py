@@ -38,6 +38,7 @@ from app.knowledge.retrieval import ContextBuilder
 from app.llm.contracts import TIER_RANK, Tier
 from app.memory.models import ContextRequest
 from app.memory.service import MemoryService
+from app.sandbox.desktop import needs_desktop
 from app.skills.errors import ConflictError
 from app.skills.models import SkillVersionOut
 from app.skills.repository import SkillRepository
@@ -588,6 +589,13 @@ class TaskService:
     def get(self, principal: TenantPrincipal, task_id: UUID) -> Task:
         self._require_manage(principal)
         return self._task(principal, task_id)
+
+    def watched(self, principal: TenantPrincipal, task_id: UUID) -> Task:
+        """The running desktop task whose screen this person may watch (S7-T03). Changes nothing."""
+        task = self.get(principal, task_id)
+        if task.status is not TaskStatus.RUNNING or not needs_desktop(task.tool_scope):
+            raise ConflictError
+        return task
 
     def list_tasks(
         self,

@@ -1811,3 +1811,8 @@ Atul (human project owner).
 - **Rule:** without `NEXORO_SCREEN_VIEW_KEY` and the worker's address, no click or text can be approved or run. The picture is never stored; it travels encrypted.
 - **Added while preparing the live run, 2026-12-30:** the worker performs exactly the approved action; the model is not asked to repeat it.
 - **Not authorised by this:** the image build at E2B, a higher machine limit, a live run with a vision model, the change on Render. Each needs its own approval.
+
+### 2026-12-30 — People of the workspace may watch an agent's screen (S7-T03)
+- **Owner decisions (Atul), from `docs/S7-T03_LIVE_SCREEN_DESIGN.md`:** (D1) a new picture about every 3 seconds over the S4-T17 connection, no video. (D2) Owners and members only. (D3) Nothing is recorded. (D4) While an approval waits, the panel links to it instead of showing the screen. The panel's layout follows the owner's drawing.
+- **Rule:** a look for a person never counts as the agent's own look, and never comes before the agent's action.
+- **Not authorised by this:** a live run, a higher machine limit, the switch on staging. Each needs its own approval.

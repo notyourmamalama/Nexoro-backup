@@ -149,6 +149,27 @@ def read_task(task_id: str, principal: Principal, service: Service) -> TaskOut:
     return task_out(service.get(principal, _uuid(task_id)))
 
 
+@router.get("/tasks/{task_id}/screen", response_class=Response)
+def task_screen(
+    task_id: str,
+    principal: Principal,
+    service: Service,
+    screens: Annotated[ScreenClient | None, Depends(get_screen_client)],
+) -> Response:
+    """What is on the desktop of a running task now, for the owners and members of its workspace
+    (S7-T03). Never stored."""
+    task = service.watched(principal, _uuid(task_id))
+    if screens is None:
+        raise HTTPException(404, "screen_view_off")
+    assert task.agent_id is not None  # noqa: S101 - a running task has its agent
+    try:
+        return _png(
+            screens.live(tenant=principal.tenant.tenant_id, agent=task.agent_id, task=task.id)
+        )
+    except ScreenUnavailable as refused:
+        raise _no_screen(refused) from None
+
+
 def get_executor_if_available(request: Request) -> ToolExecutor | None:
     """The tool executor when connectors, agents and skills are installed, else None (assigning a
     task must not need them)."""
@@ -293,10 +314,18 @@ def approval_screen(
             session=approval.payload["session"],
         )
     except ScreenUnavailable as refused:
-        status_code = {"session_lost": 410, "too_soon": 429}.get(refused.code, 503)
-        raise HTTPException(status_code, refused.code) from None
+        raise _no_screen(refused) from None
     if hashlib.sha256(picture).hexdigest() != approval.payload["screen"]["sha256"]:
         raise HTTPException(409, "screen_changed")
+    return _png(picture)
+
+
+def _no_screen(refused: ScreenUnavailable) -> HTTPException:
+    status_code = {"session_lost": 410, "too_soon": 429}.get(refused.code, 503)
+    return HTTPException(status_code, refused.code)
+
+
+def _png(picture: bytes) -> Response:
     return Response(
         content=picture,
         media_type="image/png",

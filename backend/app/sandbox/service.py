@@ -68,6 +68,7 @@ from app.tasks.models import Task
 LEASE_SHARE = 0.9  # the deadline is at most this share of the task lease
 PARK_SECONDS = SCREEN_APPROVAL_SECONDS  # a session waits as long as its approval can be given
 VIEW_SECONDS = 2  # at least, between two looks at one waiting screen
+GLIMPSE_SECONDS = 2  # how long one picture serves everyone who watches a working agent
 HEALTH_SECONDS = 30  # between two health checks of a desktop that waits for a person
 MAX_PARKED = 5  # per process; beyond it a paused session is destroyed
 
@@ -377,6 +378,30 @@ class SandboxManager:
             return base64.b64decode(parked.environment.look()["image"], validate=True)
         finally:
             parked.viewing.release()
+
+    def watch(self, tenant_id: UUID, task_id: UUID) -> bytes:
+        """The screen (PNG) of this task's working desktop, for people who watch (S7-T03). It changes
+        nothing and never counts as the agent's own look (``context.screen``). The picture serves
+        everyone for ``GLIMPSE_SECONDS`` and is then forgotten. The caller has proven who asks."""
+        context = self.registry.of_task(tenant_id, task_id)
+        if context is None or context.environment is None or not needs_desktop(context.tools):
+            raise ScreenUnavailable("session_lost")
+        if not context.watching.acquire(blocking=False):
+            raise ScreenUnavailable("too_soon")
+        try:
+            picture: bytes | None = context.glimpse
+            if picture is None:
+                taken = context.environment.glimpse()
+                if taken is None:  # the agent is acting: it goes first
+                    raise ScreenUnavailable("too_soon")
+                picture = base64.b64decode(taken["image"], validate=True)
+                context.glimpse = picture
+                forget = threading.Timer(GLIMPSE_SECONDS, setattr, (context, "glimpse", None))
+                forget.daemon = True
+                forget.start()
+            return picture
+        finally:
+            context.watching.release()
 
     def release_parked(self, principal: TenantPrincipal, waiting: Callable[[UUID], bool]) -> int:
         """Destroy this tenant's parked sessions that expired or whose task no longer waits.

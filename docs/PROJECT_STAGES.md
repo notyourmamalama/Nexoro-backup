@@ -1124,14 +1124,14 @@ claimed as rerun.
 - **Notes:** Sandbox-level, scripted driver calls; agent-driven use is S3-T17. Not rerun today.
 
 ### S7-T03 — Live screen streaming
-- **Status:** NOT STARTED
+- **Status:** IMPLEMENTED — UNVERIFIED
 - **Dependencies:** S7-T01
 - **Completion criteria:**
   - [ ] An authorised user sees the agent's screen live; another tenant cannot.
 - **Evidence required:** live run.
-- **Current evidence:** none; technology not chosen.
+- **Current evidence:** `docs/evidence/s7-t03-live-screen-offline-2026-12-30.md` (offline: scripted agent and desktop). A new picture about every 3 seconds, not video.
 - **Verification:** two tenants.
-- **Notes:** owner request 2026-12-28 (for later): clicking an agent's mascot in the client workspace also opens that agent's live screen. Today the click opens the agent's panel (`frontend/src/components/agent-panel.tsx`), which is where the screen would go.
+- **Notes:** design `docs/S7-T03_LIVE_SCREEN_DESIGN.md`, D1 to D4 approved by the owner. Clicking a mascot opens the full-screen panel drawn by the owner. Open: the live run on one real machine, and staging; each needs its own approval.
 
 ### S7-T04 — Observation (screen capture for the model)
 - **Status:** IMPLEMENTED — UNVERIFIED
@@ -1326,6 +1326,12 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2026-12-30 — S7-T03 watching an agent's screen, and the full-screen agent panel (offline)
+- **Affected tasks:** S7-T03 moves NOT STARTED to IMPLEMENTED — UNVERIFIED; the count of verified tasks is unchanged (93 of 109).
+- **Change:** owners and members see a new picture of a working desktop about every 3 seconds; nothing is recorded; the agent goes first. The panel follows the owner's drawing: info, screen, chat with any agent, arrows with a slide. No migration, no new dependency or setting.
+- **Evidence:** `docs/evidence/s7-t03-live-screen-offline-2026-12-30.md`.
+- **Not done:** the live run (one real machine, limit 18 of 18 used), staging.
 
 ### 2026-12-30 — S4-T17 the live run is prepared and rehearsed (offline)
 - **Affected tasks:** S4-T17 (stays IMPLEMENTED — UNVERIFIED).

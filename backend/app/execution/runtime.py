@@ -340,7 +340,9 @@ def build_runtime(
     agentidentity.bind_draft_gate(registry, LedgerDraftGate(channel_repository, draft_ledger))
     channel_service = ChannelService(channel_repository, connection_service, registry, agents)
     # its manager exists only further down; nothing asks before the worker starts it
-    screens = server_from_environ(environ, lambda *who: sandbox.view(*who))
+    screens = server_from_environ(
+        environ, lambda *who: sandbox.view(*who), lambda *who: sandbox.watch(*who)
+    )
     executor = ToolExecutor(
         connectors, registry, connection_service, agents, skills, tasks,
         usage=usage, sandboxes=active,

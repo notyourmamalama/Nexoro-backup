@@ -239,7 +239,13 @@ export function Workforce() {
         </details>
       ) : null}
 
-      <AgentPanel agent={agent} open={open} onClose={() => setOpen(false)} />
+      <AgentPanel
+        agent={agent}
+        team={[...(lead ? [lead] : []), ...workers.map((w) => w.agent)]}
+        open={open}
+        onSelect={setSelected}
+        onClose={() => setOpen(false)}
+      />
     </>
   );
 }

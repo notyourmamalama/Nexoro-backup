@@ -226,6 +226,35 @@ html:has(.office dialog[open]) {
   animation-timing-function: cubic-bezier(0.22, 0.8, 0.3, 1);
 }
 
+/* from one agent to the next in the full-screen panel: the old one leaves to one side, the new one follows it */
+::view-transition-group(.agent-next),
+::view-transition-group(.agent-previous) {
+  animation-duration: 420ms;
+}
+::view-transition-old(.agent-next) {
+  animation: slide 240ms ease-in reverse both;
+  --by: -56px;
+}
+::view-transition-new(.agent-next) {
+  animation: slide 420ms cubic-bezier(0.22, 0.8, 0.3, 1) both;
+  --by: 56px;
+}
+::view-transition-old(.agent-previous) {
+  animation: slide 240ms ease-in reverse both;
+  --by: 56px;
+}
+::view-transition-new(.agent-previous) {
+  animation: slide 420ms cubic-bezier(0.22, 0.8, 0.3, 1) both;
+  --by: -56px;
+}
+@keyframes slide {
+  from {
+    opacity: 0;
+    translate: var(--by) 0;
+    filter: blur(8px);
+  }
+}
+
 /* reduced motion: nothing moves, slides, grows or scrolls by itself; soft fades and blur stay */
 @media (prefers-reduced-motion: reduce) {
   html:has(.office) {
@@ -254,5 +283,15 @@ html:has(.office dialog[open]) {
   ::view-transition-old(*),
   ::view-transition-new(*) {
     animation: none !important;
+  }
+  ::view-transition-old(.agent-next),
+  ::view-transition-old(.agent-previous) {
+    animation: slide 200ms ease-in reverse both !important;
+    --by: 0px;
+  }
+  ::view-transition-new(.agent-next),
+  ::view-transition-new(.agent-previous) {
+    animation: slide 320ms ease-out both !important;
+    --by: 0px;
   }
 }

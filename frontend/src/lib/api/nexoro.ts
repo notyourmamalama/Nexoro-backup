@@ -21,6 +21,8 @@ export type Conversation = {
   id: string;
   title: string | null;
   agent_id: string | null;
+  /** the customer it is about, when it is about one */
+  subject_ref?: string | null;
   message_count: number;
   created_at: string;
 };

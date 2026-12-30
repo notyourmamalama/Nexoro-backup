@@ -19,6 +19,7 @@ import base64
 import hashlib
 import hmac
 import json
+import threading
 import time
 from collections.abc import Callable
 from typing import Any, Protocol, runtime_checkable
@@ -128,6 +129,7 @@ class Environment:
         self._backend, self._handle, self._master = backend, handle, master
         self._ids = {"tenant": tenant, "agent": agent, "task": task, "attempt": attempt}
         self._live, self._wall = live, wall
+        self._acting = threading.Lock()  # held while the agent, or someone who watches, uses it
 
     def __repr__(self) -> str:  # nothing to show: no handle, no key
         return "<Environment>"
@@ -137,8 +139,19 @@ class Environment:
         self._live = live
 
     def act(self, action: dict[str, Any]) -> dict[str, Any]:
-        self._live()  # the sandbox must still be active and inside its deadline
-        return self._send(action)
+        with self._acting:
+            self._live()  # the sandbox must still be active and inside its deadline
+            return self._send(action)
+
+    def glimpse(self) -> dict[str, Any] | None:
+        """The screen, for someone who watches the agent work (S7-T03). None while it acts."""
+        if not self._acting.acquire(blocking=False):
+            return None
+        try:
+            self._live()
+            return self._send({"tool": "computer.screenshot"})
+        finally:
+            self._acting.release()
 
     def look(self) -> dict[str, Any]:
         """The screen, while the session waits for a person (S4-T17) and nothing may act in it."""

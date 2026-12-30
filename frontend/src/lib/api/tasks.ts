@@ -13,6 +13,8 @@ export type Task = {
   input?: { intended_agent_id?: unknown };
   status: TaskStatus;
   agent_id: string | null;
+  /** the tools it may use; `computer.` ones mean it works on a desktop */
+  tool_scope?: string[];
   parent_task_id: string | null;
   conversation_id: string | null;
   origin: "api" | "delegation" | "connector";
@@ -99,6 +101,8 @@ export const listRecentApprovals = (t: string) =>
 /** The screen a waiting click or text applies to, taken now. Never cached. */
 export const getApprovalScreen = (t: string, id: string) =>
   apiBlob(`${base(t)}/approvals/${id}/screen`);
+/** What is on a running desktop task's screen, taken now. Never cached. */
+export const getTaskScreen = (t: string, id: string) => apiBlob(`${base(t)}/tasks/${id}/screen`);
 /** Decides THIS exact action: the digest is the one the person was shown. */
 export const decideApproval = (
   t: string,
