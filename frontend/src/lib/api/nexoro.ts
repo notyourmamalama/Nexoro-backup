@@ -44,6 +44,7 @@ export type TaskStatus =
   | "running"
   | "retrying"
   | "awaiting_approval"
+  | "paused"
   | "completed"
   | "failed"
   | "cancelled";

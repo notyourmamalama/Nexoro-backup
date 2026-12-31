@@ -60,7 +60,14 @@ export const mascot = (agents: Agent[], id: string): number =>
 
 // ----------------------------------------------------------------------------- doing what
 
-const URGENCY: TaskStatus[] = ["running", "retrying", "awaiting_approval", "queued", "pending"];
+const URGENCY: TaskStatus[] = [
+  "running",
+  "retrying",
+  "paused",
+  "awaiting_approval",
+  "queued",
+  "pending",
+];
 
 /** The one unfinished task to show for an agent. */
 export function currentTask(tasks: Task[], agentId: string): Task | null {
@@ -71,9 +78,11 @@ export function currentTask(tasks: Task[], agentId: string): Task | null {
   );
 }
 
-/** It works on a desktop right now, so its screen can be watched. While it waits, the approval shows the screen. */
+/** It works on a desktop right now, or a person paused it there, so its screen can be watched. While it waits for an
+ * approval, the approval shows the screen. */
 export const onDesktop = (t: Task): boolean =>
-  t.status === "running" && (t.tool_scope ?? []).some((tool) => tool.startsWith("computer."));
+  (t.status === "running" || t.status === "paused") &&
+  (t.tool_scope ?? []).some((tool) => tool.startsWith("computer."));
 
 /** The person's newest chat with this agent. One about a customer is not theirs to continue here.
  * shortcut: the server lists the newest conversations only; an older chat starts anew until it can filter by agent. */
@@ -126,6 +135,7 @@ const OUTCOME: Partial<Record<TaskStatus, string>> = {
   failed: "could not finish",
   cancelled: "was cancelled",
   awaiting_approval: "is waiting for your approval",
+  paused: "is paused",
 };
 
 export function activity(tasks: Task[], agents: Agent[]): ActivityRow[] {

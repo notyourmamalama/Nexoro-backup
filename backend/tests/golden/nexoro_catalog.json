@@ -3718,7 +3718,7 @@
   [
    "nexoro.task_events",
    "task_events_type_check",
-   "CHECK ((type = ANY (ARRAY['task.created'::text, 'task.assigned'::text, 'task.queued'::text, 'task.started'::text, 'task.completed'::text, 'task.failed'::text, 'task.retrying'::text, 'task.cancelled'::text, 'task.delegated'::text, 'step.started'::text, 'step.completed'::text, 'step.failed'::text, 'task.awaiting_approval'::text, 'approval.requested'::text, 'approval.approved'::text, 'approval.rejected'::text, 'approval.consumed'::text, 'approval.expired'::text, 'approval.revoked'::text])))"
+   "CHECK ((type = ANY (ARRAY['task.created'::text, 'task.assigned'::text, 'task.queued'::text, 'task.started'::text, 'task.completed'::text, 'task.failed'::text, 'task.retrying'::text, 'task.cancelled'::text, 'task.delegated'::text, 'step.started'::text, 'step.completed'::text, 'step.failed'::text, 'task.awaiting_approval'::text, 'approval.requested'::text, 'approval.approved'::text, 'approval.rejected'::text, 'approval.consumed'::text, 'approval.expired'::text, 'approval.revoked'::text, 'task.paused'::text, 'task.resumed'::text, 'control.taken'::text, 'control.action'::text, 'control.returned'::text])))"
   ],
   [
    "nexoro.task_handovers",
@@ -3828,7 +3828,7 @@
   [
    "nexoro.tasks",
    "tasks_agent_rule",
-   "CHECK (((status <> ALL (ARRAY['queued'::text, 'running'::text, 'retrying'::text, 'awaiting_approval'::text])) OR (agent_id IS NOT NULL)))"
+   "CHECK (((status <> ALL (ARRAY['queued'::text, 'running'::text, 'retrying'::text, 'awaiting_approval'::text, 'paused'::text])) OR (agent_id IS NOT NULL)))"
   ],
   [
    "nexoro.tasks",
@@ -3963,7 +3963,7 @@
   [
    "nexoro.tasks",
    "tasks_status_check",
-   "CHECK ((status = ANY (ARRAY['pending'::text, 'queued'::text, 'running'::text, 'retrying'::text, 'awaiting_approval'::text, 'completed'::text, 'failed'::text, 'cancelled'::text])))"
+   "CHECK ((status = ANY (ARRAY['pending'::text, 'queued'::text, 'running'::text, 'retrying'::text, 'awaiting_approval'::text, 'completed'::text, 'failed'::text, 'cancelled'::text, 'paused'::text])))"
   ],
   [
    "nexoro.tasks",

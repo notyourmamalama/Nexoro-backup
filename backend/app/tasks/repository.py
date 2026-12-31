@@ -97,6 +97,12 @@ def event_data(**fields: object) -> dict[str, Any]:
     return {k: str(v) for k, v in fields.items() if v is not None}
 
 
+PAUSE_EXPIRED = "pause_expired"  # nobody resumed the paused task in time
+WAITED_IN_VAIN = ("the approval did not come", "nobody resumed the paused work")
+# the newest of these says who holds a paused task's computer
+CONTROL_EVENTS = ("task.paused", "control.taken", "control.returned")
+
+
 class TaskRepository(Protocol):
     def insert_task(
         self, principal: TenantPrincipal, task: NewTask, steps: Sequence[NewStep]
@@ -274,8 +280,44 @@ class TaskRepository(Protocol):
         used). None when the claim was lost."""
         ...
 
+    def pause_for_person(
+        self,
+        principal: TenantPrincipal,
+        task_id: UUID,
+        *,
+        attempt: int,
+        worker: str,
+        by: UUID,
+        seconds: int,
+    ) -> bool:
+        """Fenced. running -> paused, because ``by`` asked for it. False when the claim was lost."""
+        ...
+
+    def controller(self, principal: TenantPrincipal, task_id: UUID) -> UUID | None:
+        """Who took the computer of this paused task and has not given it back."""
+        ...
+
+    def take_control(self, principal: TenantPrincipal, task_id: UUID) -> bool:
+        """The caller holds the paused task's computer. False: it is not paused (any more), or
+        somebody else holds it."""
+        ...
+
+    def record_control(self, principal: TenantPrincipal, task_id: UUID, **action: object) -> bool:
+        """Write down what the caller is about to do there. False: they do not hold it."""
+        ...
+
+    def resume_paused(self, principal: TenantPrincipal, task_id: UUID) -> Task | None:
+        """paused -> queued, giving the computer back first. None: it is not paused (any more), or
+        somebody else holds its computer."""
+        ...
+
+    def was_resumed(self, principal: TenantPrincipal, task_id: UUID) -> bool:
+        """Whether a person's pause ended right before the current attempt began."""
+        ...
+
     def expire_approvals(self, principal: TenantPrincipal) -> list[Task]:
-        """Approvals past their expiry become expired; a task waiting on one fails (returned)."""
+        """Approvals past their expiry become expired; a task waiting on one fails (returned), and
+        so does a paused task that nobody resumed in time."""
         ...
 
 
@@ -805,6 +847,9 @@ class InMemoryRepository:
             task = self._tasks.get((tenant, approval.task_id))
             if was_pending and task is not None and task.status is TaskStatus.AWAITING_APPROVAL:
                 failed.append(self._fail_waiting(principal, task, "approval_expired"))
+        for (owner, _), task in list(self._tasks.items()):
+            if owner == tenant and task.status is TaskStatus.PAUSED and not self._in_time(task):
+                failed.append(self._fail_waiting(principal, task, PAUSE_EXPIRED))
         return failed
 
     def _fail_waiting(self, principal: TenantPrincipal, task: Task, code: str) -> Task:
@@ -812,7 +857,8 @@ class InMemoryRepository:
             task,
             status=TaskStatus.FAILED,
             error_code=code,
-            error_message="the approval did not come",
+            error_message=WAITED_IN_VAIN[code == PAUSE_EXPIRED],
+            available_at=None,
             completed_at=self._clock(),
         )
         self._settle_steps(failed, TaskStatus.FAILED)
@@ -973,12 +1019,7 @@ class InMemoryRepository:
             paused = self._put(
                 task, status=TaskStatus.AWAITING_APPROVAL, claimed_by=None, claim_expires_at=None
             )
-            steps = self._steps.get((tenant, task_id), [])
-            for i, step in enumerate(steps):
-                if step.status is StepStatus.RUNNING:  # the protected action has not run
-                    steps[i] = step.model_copy(
-                        update={"status": StepStatus.PENDING, "started_at": None}
-                    )
+            self._unstart_steps(paused)  # the protected action has not run
             self._event(
                 principal,
                 paused,
@@ -987,6 +1028,99 @@ class InMemoryRepository:
                 approval_id=approval_id,
             )
             return "paused"
+
+    def _unstart_steps(self, task: Task) -> None:
+        steps = self._steps.get((task.tenant_id, task.id), [])
+        for i, step in enumerate(steps):
+            if step.status is StepStatus.RUNNING:
+                steps[i] = step.model_copy(
+                    update={"status": StepStatus.PENDING, "started_at": None}
+                )
+
+    # ------------------------------------------------------------------ a person at the computer
+
+    def _in_time(self, task: Task) -> bool:
+        return task.available_at is not None and task.available_at > self._clock()
+
+    def _paused(self, principal: TenantPrincipal, task_id: UUID) -> Task | None:
+        task = self._tasks.get((principal.tenant.tenant_id, task_id))
+        found = task is not None and task.status is TaskStatus.PAUSED and self._in_time(task)
+        return task if found else None
+
+    def pause_for_person(
+        self,
+        principal: TenantPrincipal,
+        task_id: UUID,
+        *,
+        attempt: int,
+        worker: str,
+        by: UUID,
+        seconds: int,
+    ) -> bool:
+        with self._lock:
+            task = self._fenced(
+                self._tasks.get((principal.tenant.tenant_id, task_id)), attempt, worker
+            )
+            if task is None:
+                return False
+            until = self._clock() + timedelta(seconds=seconds)
+            paused = self._put(
+                task, status=TaskStatus.PAUSED, claimed_by=None, claim_expires_at=None,
+                available_at=until,
+            )  # fmt: skip
+            self._unstart_steps(paused)
+            self._event(principal, paused, EventType.PAUSED, paused.agent_id, requested_by=by)
+            return True
+
+    def controller(self, principal: TenantPrincipal, task_id: UUID) -> UUID | None:
+        for event in reversed(self._events):
+            if (event.tenant_id, event.task_id) == (principal.tenant.tenant_id, task_id) and (
+                event.type.value in CONTROL_EVENTS
+            ):
+                return event.actor_id if event.type is EventType.CONTROL_TAKEN else None
+        return None
+
+    def take_control(self, principal: TenantPrincipal, task_id: UUID) -> bool:
+        with self._lock:
+            task, holder = self._paused(principal, task_id), self.controller(principal, task_id)
+            if task is None or holder not in (None, principal.user_id):
+                return False
+            if holder is None:
+                self._event(principal, task, EventType.CONTROL_TAKEN, task.agent_id)
+            return True
+
+    def record_control(self, principal: TenantPrincipal, task_id: UUID, **action: object) -> bool:
+        with self._lock:
+            task = self._paused(principal, task_id)
+            if task is None or self.controller(principal, task_id) != principal.user_id:
+                return False
+            self._event(principal, task, EventType.CONTROL_ACTION, task.agent_id, **action)
+            return True
+
+    def resume_paused(self, principal: TenantPrincipal, task_id: UUID) -> Task | None:
+        with self._lock:
+            task, holder = self._paused(principal, task_id), self.controller(principal, task_id)
+            if task is None or holder not in (None, principal.user_id):
+                return None
+            if holder is not None:
+                self._event(principal, task, EventType.CONTROL_RETURNED, task.agent_id)
+            queued = self._put(
+                task,
+                status=TaskStatus.QUEUED,
+                available_at=None,
+                max_attempts=min(task.max_attempts + 1, MAX_ATTEMPTS_CAP),
+            )
+            self._event(principal, queued, EventType.RESUMED, queued.agent_id)
+            return queued
+
+    def was_resumed(self, principal: TenantPrincipal, task_id: UUID) -> bool:
+        kinds = [
+            e.type
+            for e in self._events
+            if (e.tenant_id, e.task_id) == (principal.tenant.tenant_id, task_id)
+            and e.type in (EventType.STARTED, EventType.RESUMED)
+        ]
+        return kinds[-2:] == [EventType.RESUMED, EventType.STARTED]
 
     def expire_approvals(self, principal: TenantPrincipal) -> list[Task]:
         with self._lock:

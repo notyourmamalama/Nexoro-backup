@@ -54,7 +54,7 @@ class SandboxContext:
         "execution_id", "tenant_id", "task_id", "agent_id", "agent_version", "worker", "attempt",
         "tools", "limits", "deadline", "calls", "denied", "output_bytes", "steps", "active", "_clock",
         "environment", "egress", "egress_source", "screen", "session_id",
-        "glimpse", "watching",
+        "glimpse", "watching", "pausing", "kept",
     )  # fmt: skip
 
     def __init__(
@@ -93,6 +93,8 @@ class SandboxContext:
         self._clock = clock
         self.glimpse: bytes | None = None  # the newest picture for people who watch (S7-T03)
         self.watching = threading.Lock()  # held while one is taken
+        self.pausing: UUID | None = None  # who asked for a pause: the agent starts nothing more
+        self.kept: Any = None  # what a paused step goes on with, in this process only (S7-T07)
         self.calls = self.denied = self.output_bytes = self.steps = 0
         self.active = True
 

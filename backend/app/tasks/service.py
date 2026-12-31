@@ -77,6 +77,7 @@ from app.tasks.progress import (
 from app.tasks.repository import (
     AGENT_STOPPED,
     EXECUTION_STOPPED,
+    MAX_ATTEMPTS_CAP,
     TENANT_SUSPENDED,
     NewStep,
     NewTask,
@@ -591,11 +592,77 @@ class TaskService:
         return self._task(principal, task_id)
 
     def watched(self, principal: TenantPrincipal, task_id: UUID) -> Task:
-        """The running desktop task whose screen this person may watch (S7-T03). Changes nothing."""
+        """The desktop task whose screen this person may watch while the agent works (S7-T03) or a
+        person has paused it (S7-T07). Changes nothing."""
         task = self.get(principal, task_id)
-        if task.status is not TaskStatus.RUNNING or not needs_desktop(task.tool_scope):
+        if task.status not in (TaskStatus.RUNNING, TaskStatus.PAUSED) or not needs_desktop(
+            task.tool_scope
+        ):
             raise ConflictError
         return task
+
+    # ------------------------------------------------------------------ pause and control
+
+    def pausable(self, principal: TenantPrincipal, task_id: UUID) -> Task:
+        """The running desktop task this person may ask to pause (owners and members). The worker
+        pauses it (``pause_claimed``) once the action under way has ended."""
+        task = self.watched(principal, task_id)
+        if task.status is not TaskStatus.RUNNING or task.attempts >= MAX_ATTEMPTS_CAP:
+            raise ConflictError  # each pause takes one more attempt, up to the database's limit
+        return task
+
+    def controller(self, principal: TenantPrincipal, task_id: UUID) -> UUID | None:
+        """Who holds the computer of this task now; None unless it is paused."""
+        if self.get(principal, task_id).status is not TaskStatus.PAUSED:
+            return None
+        return self._repo.controller(principal, task_id)
+
+    def take_control(self, principal: TenantPrincipal, task_id: UUID) -> None:
+        """Only an owner, as for approving an agent's click: nobody gets around that approval."""
+        if principal.tenant.role not in APPROVER_ROLES:
+            raise PermissionDeniedError
+        self._task(principal, task_id)
+        if not self._repo.take_control(principal, task_id):
+            raise ConflictError
+
+    def record_control(self, principal: TenantPrincipal, task_id: UUID, **action: object) -> Task:
+        """Written BEFORE the action is sent: no record, no action."""
+        if principal.tenant.role not in APPROVER_ROLES:
+            raise PermissionDeniedError
+        task = self._task(principal, task_id)
+        if not self._repo.record_control(principal, task_id, **action):
+            raise ConflictError
+        return task
+
+    def resume(self, principal: TenantPrincipal, task_id: UUID) -> Task:
+        """The agent goes on. Whoever holds the computer gives it back with this; nobody else."""
+        self.get(principal, task_id)
+        queued = self._repo.resume_paused(principal, task_id)
+        if queued is None:
+            raise ConflictError
+        return queued
+
+    def was_resumed(self, principal: TenantPrincipal, task_id: UUID) -> bool:
+        """This attempt goes on after a pause, so it needs the machine that was kept for it."""
+        self._require_manage(principal)
+        return self._repo.was_resumed(principal, task_id)
+
+    def pause_claimed(
+        self,
+        principal: TenantPrincipal,
+        task_id: UUID,
+        *,
+        attempt: int,
+        worker: str,
+        by: UUID,
+        seconds: int,
+    ) -> None:
+        """The worker gives up its claim because ``by`` asked for a pause. A lost one conflicts."""
+        self._require_manage(principal)
+        if not self._repo.pause_for_person(
+            principal, task_id, attempt=attempt, worker=worker, by=by, seconds=seconds
+        ):
+            raise ConflictError
 
     def list_tasks(
         self,

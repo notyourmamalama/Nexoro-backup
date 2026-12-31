@@ -311,12 +311,16 @@ def test_a_desktop_clicks_and_types_only_on_a_picture_it_took_and_only_what_is_a
     rig = Env(screen=lambda: {"width": 20, "height": 10, "image": "aa"})
     rig.engine.click_at = lambda x, y, gate: did.append((x, y))  # type: ignore[attr-defined]
     rig.engine.insert_text = lambda text, gate: did.append(text)  # type: ignore[attr-defined]
+    rig.engine.press = lambda key, gate: did.append(key)  # type: ignore[attr-defined]
+    rig.engine.scroll = lambda pixels, gate: did.append(pixels)  # type: ignore[attr-defined]
     page = rig.call("browser.navigate", url=HOME)
     with pytest.raises(DriverRefusal, match="screenshot_required"):
         rig.call("computer.click", x=1, y=1)
     rig.call("computer.screenshot")
     assert rig.call("computer.click", x=19, y=9) == {"frame": 1, "clicked": [19, 9]}
     assert rig.call("computer.type", text="Two\nlines") == {"frame": 1, "typed": 9}
+    assert rig.call("computer.key", key="Enter") == {"frame": 1, "pressed": "Enter"}
+    assert rig.call("computer.scroll", direction="up") == {"frame": 1, "scrolled": "up"}
     with pytest.raises(DriverRefusal, match="unknown_reference"):  # the page may have changed
         rig.call("browser.click", ref=rig.refs(page)["Next"])
     for tool, args, code in (
@@ -328,10 +332,14 @@ def test_a_desktop_clicks_and_types_only_on_a_picture_it_took_and_only_what_is_a
         ("computer.type", {"text": "a\tb"}, "action_refused"),
         ("computer.type", {"text": ""}, "action_refused"),
         ("computer.type", {"text": "x" * 1001}, "action_refused"),
+        ("computer.key", {"key": "Control+l"}, "action_refused"),
+        ("computer.key", {"key": "Tab", "times": 9}, "action_refused"),
+        ("computer.scroll", {"direction": "left"}, "action_refused"),
+        ("computer.scroll", {"direction": 5000}, "action_refused"),
         ("computer.drag", {"x": 1, "y": 1}, "action_refused"),
     ):
         with pytest.raises(DriverRefusal, match=code):
             rig.call(tool, **args)
-    assert did == [(19, 9), "Two\nlines"]
+    assert did == [(19, 9), "Two\nlines", "Enter", -400]
     with pytest.raises(DriverRefusal, match="action_refused"):  # no screen: a browser only
         Env().call("computer.click", x=1, y=1)

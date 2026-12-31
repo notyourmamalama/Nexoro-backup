@@ -17,7 +17,8 @@ credential or repository, and every tool call goes through ``ToolExecutor`` with
 the executor validates independently (see ``context``). The deadline is the smaller of the wall limit
 and 90 percent of the task lease, so an execution cannot outlive the claim that authorises it.
 
-One exception to 5: a session that has observed a screen and pauses for an approval is PARKED, not
+One exception to 5: a session that has observed a screen and pauses for an approval, or that a person
+paused, is PARKED, not
 destroyed, so the approved action runs against the same environment. Its record stays ``running``;
 its context is deactivated, so nothing can act on it while parked. The resumed attempt of the same
 tenant and task takes it over; ``release_parked`` destroys it once it expires or the task stops
@@ -71,6 +72,8 @@ VIEW_SECONDS = 2  # at least, between two looks at one waiting screen
 GLIMPSE_SECONDS = 2  # how long one picture serves everyone who watches a working agent
 HEALTH_SECONDS = 30  # between two health checks of a desktop that waits for a person
 MAX_PARKED = 5  # per process; beyond it a paused session is destroyed
+ACT_SECONDS = 10  # how long a person's action waits for a picture that is being taken
+PAUSES = ("awaiting_approval", "paused")  # outcomes that keep the session
 
 __all__ = ["LimitError", "SandboxManager", "SandboxOpenError", "SandboxSession", "list_executions"]
 
@@ -86,7 +89,7 @@ class SandboxOpenError(Exception):
 def _status_for(outcome: str, code: str | None) -> SandboxStatus:
     if outcome == "completed":
         return SandboxStatus.COMPLETED
-    if outcome == "awaiting_approval":
+    if outcome in PAUSES:
         return SandboxStatus.PAUSED
     if outcome == "lost_claim":
         return SandboxStatus.LOST_CLAIM
@@ -98,7 +101,7 @@ class _Parked:
     handle: str
     environment: Environment
     session_id: UUID
-    screen: tuple[int, int, str]
+    screen: tuple[int, int, str] | None  # what the agent last saw; None after a person's pause
     agent: tuple[UUID, int]
     tools: frozenset[str]
     policy: str
@@ -108,6 +111,9 @@ class _Parked:
     checked: float  # when the desktop last had a health check
     viewed: float = float("-inf")  # when a person last looked at the screen
     viewing: threading.Lock = field(default_factory=threading.Lock)  # held during such a look
+    paused: bool = False  # by a person, who may use it; else it waits for an approval, untouched
+    kept: Any = None  # what the paused step goes on with
+    glimpse: bytes | None = None  # the newest picture for people who watch
 
 
 class SandboxSession:
@@ -124,7 +130,7 @@ class SandboxSession:
         registry: ActiveSandboxes,
         clock: Callable[[], float],
         started: float,
-        park: Callable[["SandboxSession"], bool],
+        park: Callable[["SandboxSession", bool], bool],
         free: Callable[[TenantPrincipal, UUID, Iterable[str], str], None],
     ) -> None:
         self._park, self._free = park, free
@@ -186,7 +192,7 @@ class SandboxSession:
             return None
         self._closed = True
         self._registry.release(self.context)
-        if outcome == "awaiting_approval" and self._park(self):
+        if outcome in PAUSES and self._park(self, outcome == "paused"):
             return None
         cleanup: Any = "done"
         try:
@@ -286,10 +292,10 @@ class SandboxManager:
 
     # ------------------------------------------------------------------ parked sessions
 
-    def _park(self, session: SandboxSession) -> bool:
+    def _park(self, session: SandboxSession, paused: bool) -> bool:
         context = session.context
         environment = context.environment
-        if context.screen is None or environment is None:
+        if environment is None or (context.screen is None and not paused):
             return False  # no screen state to keep: the ordinary destroy
         key = (context.tenant_id, context.task_id)
         with self._parking:
@@ -297,7 +303,8 @@ class SandboxManager:
                 return False
             self._parked[key] = _Parked(
                 handle=session._handle, environment=environment, session_id=context.session_id,
-                screen=context.screen, agent=(context.agent_id, context.agent_version),
+                screen=None if paused else context.screen, paused=paused, kept=context.kept,
+                agent=(context.agent_id, context.agent_version),
                 tools=context.tools, policy=context.egress.digest if context.egress else "",
                 deadline=self._clock() + self.park_seconds, row=session.id, checked=self._clock(),
                 counts={
@@ -380,28 +387,81 @@ class SandboxManager:
             parked.viewing.release()
 
     def watch(self, tenant_id: UUID, task_id: UUID) -> bytes:
-        """The screen (PNG) of this task's working desktop, for people who watch (S7-T03). It changes
-        nothing and never counts as the agent's own look (``context.screen``). The picture serves
-        everyone for ``GLIMPSE_SECONDS`` and is then forgotten. The caller has proven who asks."""
+        """The screen (PNG) of this task's desktop, for people who watch the agent work (S7-T03) or
+        see it paused (S7-T07). It changes nothing and never counts as the agent's own look
+        (``context.screen``). The caller has proven who asks."""
+        parked = self._paused(tenant_id, task_id)
+        if parked is not None:
+            return self._glimpse(parked, parked.viewing, parked.environment.look)
         context = self.registry.of_task(tenant_id, task_id)
         if context is None or context.environment is None or not needs_desktop(context.tools):
             raise ScreenUnavailable("session_lost")
-        if not context.watching.acquire(blocking=False):
+        return self._glimpse(context, context.watching, context.environment.glimpse)
+
+    @staticmethod
+    def _glimpse(
+        of: "_Parked | SandboxContext",
+        lock: threading.Lock,
+        take: Callable[[], dict[str, Any] | None],
+    ) -> bytes:
+        """One picture serves everyone for ``GLIMPSE_SECONDS`` and is then forgotten."""
+        if not lock.acquire(blocking=False):
             raise ScreenUnavailable("too_soon")
         try:
-            picture: bytes | None = context.glimpse
+            picture = of.glimpse
             if picture is None:
-                taken = context.environment.glimpse()
+                taken = take()
                 if taken is None:  # the agent is acting: it goes first
                     raise ScreenUnavailable("too_soon")
                 picture = base64.b64decode(taken["image"], validate=True)
-                context.glimpse = picture
-                forget = threading.Timer(GLIMPSE_SECONDS, setattr, (context, "glimpse", None))
+                of.glimpse = picture
+                forget = threading.Timer(GLIMPSE_SECONDS, setattr, (of, "glimpse", None))
                 forget.daemon = True
                 forget.start()
             return picture
         finally:
-            context.watching.release()
+            lock.release()
+
+    # ------------------------------------------------------------------ a person takes over (S7-T06)
+
+    def _paused(self, tenant_id: UUID, task_id: UUID) -> _Parked | None:
+        """The session a person paused, inside its time. Never one that waits for an approval."""
+        parked = self._parked.get((tenant_id, task_id))
+        usable = parked is not None and parked.paused and self._clock() < parked.deadline
+        return parked if usable else None
+
+    def ask_pause(self, tenant_id: UUID, task_id: UUID, by: UUID) -> None:
+        """The agent of this running task starts nothing more; the runner then pauses the task. The
+        caller (``screen_view``) has proven who asks."""
+        context = self.registry.of_task(tenant_id, task_id)
+        if context is None or context.environment is None or not needs_desktop(context.tools):
+            raise ScreenUnavailable("session_lost")
+        if len(self._parked) >= MAX_PARKED:  # its machine could not be kept
+            raise ScreenUnavailable("too_many_paused")
+        context.pausing = by
+
+    def control(self, tenant_id: UUID, task_id: UUID, action: dict[str, Any]) -> bytes:
+        """One action of the person who holds this paused task's computer, and the screen (PNG) after
+        it. The caller has proven the person; the API has recorded the action."""
+        parked = self._paused(tenant_id, task_id)
+        if parked is None:
+            raise ScreenUnavailable("session_lost")
+        if not parked.viewing.acquire(timeout=ACT_SECONDS):
+            raise ScreenUnavailable("too_soon")
+        try:
+            if self._paused(tenant_id, task_id) is not parked:
+                raise ScreenUnavailable("session_lost")  # handed back while this waited
+            parked.glimpse = None
+            try:
+                parked.environment.use(action)
+            except Exception as error:
+                code = getattr(error, "code", None)  # the environment's refusal code is fixed
+                raise ScreenUnavailable(
+                    code if isinstance(code, str) else "screen_unavailable"
+                ) from None
+            return base64.b64decode(parked.environment.look()["image"], validate=True)
+        finally:
+            parked.viewing.release()
 
     def release_parked(self, principal: TenantPrincipal, waiting: Callable[[UUID], bool]) -> int:
         """Destroy this tenant's parked sessions that expired or whose task no longer waits.
@@ -582,6 +642,7 @@ class SandboxManager:
                 parked.environment.rebind(context.require_live)
                 context.environment = parked.environment
                 context.session_id, context.screen = parked.session_id, parked.screen
+                context.kept = parked.kept
             elif self._environment_key is not None and isinstance(
                 self._backend, EnvironmentBackend
             ):

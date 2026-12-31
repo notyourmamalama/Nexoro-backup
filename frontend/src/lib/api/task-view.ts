@@ -11,6 +11,7 @@ export const STATUS_LABEL: Record<TaskStatus, string> = {
   running: "Running",
   retrying: "Running (trying again)",
   awaiting_approval: "Awaiting your approval",
+  paused: "Paused",
   completed: "Completed",
   failed: "Failed",
   cancelled: "Cancelled",
@@ -48,7 +49,8 @@ export const TASK_FILTERS = [
 /** The statuses the server is asked for under a filter. None means every status. */
 export function filterStatuses(filter: string): TaskStatus[] {
   if (filter === "all") return [];
-  if (filter === "active") return ["pending", "queued", "running", "retrying", "awaiting_approval"];
+  if (filter === "active")
+    return ["pending", "queued", "running", "retrying", "awaiting_approval", "paused"];
   if (filter === "failed") return ["failed", "cancelled"];
   return [filter as TaskStatus];
 }
@@ -82,6 +84,8 @@ const FAILURE_TEXT: Record<string, string> = {
   provider_unavailable: "An outside service did not answer. Nothing was changed.",
   rate_limited: "An outside service asked us to slow down. Nothing was changed.",
   send_not_permitted: "Sending is switched off for this mailbox, so nothing was sent.",
+  pause_expired: "It was paused and nobody let it continue in time, so it was stopped.",
+  computer_session_lost: "The agent's computer was lost while it was paused, so it was stopped.",
   outcome_unknown:
     "We could not confirm whether it went through. Please check before trying again.",
 };
@@ -110,6 +114,11 @@ const EVENT_LABEL: Record<string, string> = {
   "approval.consumed": "Approval used for the action",
   "approval.expired": "Approval expired",
   "approval.revoked": "Approval withdrawn",
+  "task.paused": "Paused by a person",
+  "task.resumed": "Continued by a person",
+  "control.taken": "A person took control of the computer",
+  "control.action": "A person used the computer",
+  "control.returned": "The person gave the computer back",
 };
 export const eventLabel = (type: string): string => EVENT_LABEL[type] ?? "Update";
 
@@ -190,10 +199,21 @@ export const stepLabel = (s: Step["status"]): string => STEP_LABEL[s] ?? "Update
 export const orderedSteps = (steps: Step[]): Step[] =>
   [...steps].sort((a, b) => a.step_order - b.step_order);
 
+/** What a person did on the agent's computer, as recorded: the length of a text, never the text. */
+function personDid({ type, data }: TaskEvent): string {
+  if (type === "control.action") {
+    if (data.do === "click") return `A person clicked at ${data.x}, ${data.y}`;
+    if (data.do === "type") return `A person typed ${data.characters} characters`;
+    if (data.do === "key") return `A person pressed ${data.key}`;
+    if (data.do === "scroll") return `A person scrolled ${data.direction}`;
+  }
+  return eventLabel(type);
+}
+
 /** A task's own activity trail for the customer: lifecycle and approval events in order, internal steps left out. */
 export function activityRows(events: TaskEvent[]): { when: string; what: string }[] {
   return events
     .filter((e) => !e.type.startsWith("step."))
     .sort((a, b) => a.seq - b.seq)
-    .map((e) => ({ when: e.created_at, what: eventLabel(e.type) }));
+    .map((e) => ({ when: e.created_at, what: personDid(e) }));
 }

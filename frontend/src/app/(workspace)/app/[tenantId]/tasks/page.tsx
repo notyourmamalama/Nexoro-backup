@@ -21,6 +21,7 @@ const TONE: Record<string, string> = {
   failed: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300",
   completed: "bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300",
   awaiting_approval: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
+  paused: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
 };
 const NEUTRAL = "bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300";
 

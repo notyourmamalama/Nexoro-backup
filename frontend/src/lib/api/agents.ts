@@ -96,11 +96,12 @@ const ACTIVE: TaskStatus[] = ["pending", "queued", "running", "retrying"];
 export const isActiveTask = (s: TaskStatus) => ACTIVE.includes(s);
 
 /** What an agent's tasks say it is doing. `unknown`: they are not loaded, or could not be read. */
-export type Work = "working" | "waiting" | "idle" | "unknown";
+export type Work = "working" | "waiting" | "paused" | "idle" | "unknown";
 
 const WORK: Record<Work, AgentStatus> = {
   working: { label: "Working", tone: "busy" },
   waiting: { label: "Waiting for approval", tone: "busy" },
+  paused: { label: "Paused", tone: "busy" },
   idle: { label: "Ready", tone: "ok" },
   unknown: { label: "Status unavailable", tone: "off" },
 };
@@ -120,6 +121,7 @@ export function agentWork(tasks: Pick<TaskRow, "agent_id" | "status">[]): Map<st
     if (isActiveTask(t.status)) work.set(t.agent_id, "working");
     else if (t.status === "awaiting_approval" && !work.has(t.agent_id))
       work.set(t.agent_id, "waiting");
+    else if (t.status === "paused" && !work.has(t.agent_id)) work.set(t.agent_id, "paused");
   }
   return work;
 }

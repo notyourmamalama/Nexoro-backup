@@ -745,11 +745,16 @@ class DesktopPage(Page):
         self.fills: Any = True
         self.focus = "text"
         self.did: list[Any] = []
-        self.mouse = SimpleNamespace(click=self._click)
-        self.keyboard = SimpleNamespace(insert_text=lambda text: self.did.append(text))
+        self.mouse = SimpleNamespace(click=self._click, wheel=lambda x, y: self.did.append((x, y)))
+        self.keyboard = SimpleNamespace(insert_text=self.did.append, press=self._press)
 
     def _click(self, x: int, y: int) -> None:
         self.did.append((x, y))
+        if self.on_click:
+            self.on_click()
+
+    def _press(self, key: str) -> None:
+        self.did.append(key)
         if self.on_click:
             self.on_click()
 
@@ -807,6 +812,16 @@ def test_a_click_that_ends_outside_the_policy_is_refused() -> None:
     page.on_click = lambda: setattr(page, "url", "https://evil.example.net/")
     with pytest.raises(NavigationBlocked):
         made.click_at(1, 1, RequestGate(POLICY))
+
+
+def test_a_persons_key_and_scroll_obey_the_same_policy() -> None:
+    made, page, _ = make_desktop()
+    made.scroll(400, RequestGate(POLICY))
+    made.press("Tab", RequestGate(POLICY))
+    assert page.did == [(0, 400), "Tab"]
+    page.on_click = lambda: setattr(page, "url", "https://evil.example.net/")
+    with pytest.raises(NavigationBlocked):
+        made.press("Enter", RequestGate(POLICY))
 
 
 @pytest.mark.parametrize(

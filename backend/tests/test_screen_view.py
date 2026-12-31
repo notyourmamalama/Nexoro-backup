@@ -21,6 +21,7 @@ from app.sandbox.screen_view import (
     _WATCH,
     KEY_VARIABLE,
     LISTEN_VARIABLE,
+    MAX_REQUEST,
     PATH,
     URL_VARIABLE,
     ScreenClient,
@@ -204,7 +205,7 @@ def test_a_forged_expired_repeated_or_malformed_request_gets_nothing(
         "",
     ):
         assert post(bad) == (403, b"")
-    for unread in ((shown.token(), "/other"), ("x" * 5000,)):
+    for unread in ((shown.token(), "/other"), ("x" * (MAX_REQUEST + 1),)):
         # refused without reading it: the system may cut the connection before the 404 is read
         try:
             assert post(*unread) == (404, b"")

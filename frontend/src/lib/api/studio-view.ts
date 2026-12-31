@@ -30,7 +30,7 @@ export const AGENT_STATES: Record<AgentState, string> = {
   retired: "Retired for good",
 };
 
-const WAITING = ["pending", "queued", "retrying", "awaiting_approval"];
+const WAITING = ["pending", "queued", "retrying", "awaiting_approval", "paused"];
 
 /** One agent's state from its flags and the newest tasks (newest first). A stop always wins over its tasks. */
 export function agentState(agent: MonitoredAgent, recent: MonitoredTask[]): AgentState {

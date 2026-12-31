@@ -1159,9 +1159,9 @@ claimed as rerun.
 - **Completion criteria:**
   - [ ] An authorised human takes control and hands it back explicitly; the agent cannot act meanwhile.
 - **Evidence required:** live run.
-- **Current evidence:** none.
+- **Current evidence:** built and tested offline (scripted agent and desktop, real PostgreSQL 17 locally): `docs/evidence/s7-t06-takeover-offline-2026-12-31.md`. No live run. The status waits for the owner.
 - **Verification:** takeover mid-task.
-- **Notes:** none.
+- **Notes:** design `docs/S7-T06_TAKEOVER_DESIGN.md`, D1 to D5 approved by the owner on 2026-12-31. Next, each with its own approval: a new desktop image, one live run, staging (migration `tk1_0001`).
 
 ### S7-T07 — Pause and resume
 - **Status:** NOT STARTED
@@ -1169,9 +1169,9 @@ claimed as rerun.
 - **Completion criteria:**
   - [ ] A session pauses and resumes without losing state.
 - **Evidence required:** live run.
-- **Current evidence:** none.
+- **Current evidence:** built and tested offline together with S7-T06: `docs/evidence/s7-t06-takeover-offline-2026-12-31.md`. No live run. The status waits for the owner.
 - **Verification:** pause mid-task.
-- **Notes:** none.
+- **Notes:** only tasks with a desktop can be paused; design as S7-T06.
 
 ### S7-T08 — Execution controls
 - **Status:** NOT STARTED
@@ -1189,9 +1189,9 @@ claimed as rerun.
 - **Completion criteria:**
   - [ ] Every action in a session records who performed it.
 - **Evidence required:** audit rows.
-- **Current evidence:** none.
+- **Current evidence:** offline: every action of a person is stored with that person's id in the task history: `docs/evidence/s7-t06-takeover-offline-2026-12-31.md`. No live run. The status waits for the owner.
 - **Verification:** inspect a session with a takeover.
-- **Notes:** none.
+- **Notes:** the client's page says "a person", without a name; design as S7-T06.
 
 ---
 
@@ -1326,6 +1326,12 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2026-12-31 — S7-T06, S7-T07, S7-T09: pause an agent and use its computer (offline)
+- **Affected tasks:** S7-T06, S7-T07 and S7-T09 (statuses unchanged until the owner decides; the count stays 94 of 109).
+- **Change:** owners and members pause and continue a working desktop agent; an owner can click, type, press three keys and scroll on its computer and gives it back; the agent goes on with its conversation. Every step is in the task history, without typed text. New migration `tk1_0001`, not applied anywhere but on local test databases. No new dependency or setting.
+- **Evidence:** `docs/evidence/s7-t06-takeover-offline-2026-12-31.md`.
+- **Not done:** the new desktop image (the current one does not know keys and scroll), the live run (limit 19 of 19 used), staging.
 
 ### 2026-12-31 — S7-T03 verified: watching a real desktop
 - **Affected tasks:** S7-T03 moves IMPLEMENTED — UNVERIFIED to VERIFIED on the owner's decision; count 93 to 94 of 109 (Stage 7: 3 of 9). D2 updated.

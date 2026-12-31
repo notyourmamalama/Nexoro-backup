@@ -15,6 +15,7 @@ import { useGuard } from "./use-guard";
 const TONES: Record<string, Tone> = {
   running: "live",
   awaiting_approval: "warn",
+  paused: "warn",
   retrying: "warn",
   completed: "ok",
   failed: "bad",

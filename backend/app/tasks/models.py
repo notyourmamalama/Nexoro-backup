@@ -19,7 +19,7 @@ services when a worker resolves the task (``TaskService.resolve``).
 import json
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
 from pydantic import (
@@ -36,6 +36,7 @@ from app.continuity.models import ProposalSpec
 from app.knowledge.models import ContextPackage
 from app.llm.contracts import ModelStepSpec
 from app.memory.models import ContextBundle
+from app.sandbox.browser_driver import plain_text
 from app.skills.models import SkillVersionOut, ToolName
 
 MAX_PAYLOAD_BYTES = 20_000
@@ -78,6 +79,7 @@ class TaskStatus(StrEnum):
     RUNNING = "running"
     RETRYING = "retrying"
     AWAITING_APPROVAL = "awaiting_approval"  # paused before a sensitive action (PIB-5)
+    PAUSED = "paused"  # by a person, who may use its computer (S7-T06); until ``available_at``
     COMPLETED = "completed"
     FAILED = "failed"
     CANCELLED = "cancelled"
@@ -111,6 +113,11 @@ class EventType(StrEnum):
     APPROVAL_CONSUMED = "approval.consumed"
     APPROVAL_EXPIRED = "approval.expired"
     APPROVAL_REVOKED = "approval.revoked"
+    PAUSED = "task.paused"
+    RESUMED = "task.resumed"
+    CONTROL_TAKEN = "control.taken"  # the actor holds the computer until it is returned
+    CONTROL_ACTION = "control.action"  # what they did there, never the text they typed
+    CONTROL_RETURNED = "control.returned"
 
 
 class ApprovalStatus(StrEnum):
@@ -139,6 +146,7 @@ ALLOWED: dict[TaskStatus, frozenset[TaskStatus]] = {
             TaskStatus.FAILED,
             TaskStatus.RETRYING,
             TaskStatus.AWAITING_APPROVAL,
+            TaskStatus.PAUSED,
             TaskStatus.CANCELLED,
         }
     ),
@@ -146,6 +154,8 @@ ALLOWED: dict[TaskStatus, frozenset[TaskStatus]] = {
     TaskStatus.AWAITING_APPROVAL: frozenset(
         {TaskStatus.QUEUED, TaskStatus.FAILED, TaskStatus.CANCELLED}
     ),
+    # resumed -> queued; nobody resumed it in time -> failed
+    TaskStatus.PAUSED: frozenset({TaskStatus.QUEUED, TaskStatus.FAILED, TaskStatus.CANCELLED}),
     TaskStatus.RETRYING: frozenset({TaskStatus.RUNNING, TaskStatus.CANCELLED}),
     TaskStatus.COMPLETED: frozenset(),
     TaskStatus.FAILED: frozenset(),
@@ -389,6 +399,45 @@ class ApprovalDecision(_Strict):
 
     payload_digest: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
     reason: Reason | None = None
+
+
+class ControlAction(_Strict):
+    """One thing a person does on the computer they took over (S7-T06)."""
+
+    do: Literal["click", "type", "key", "scroll"]
+    x: Annotated[int, Field(ge=0, le=10_000)] | None = None
+    y: Annotated[int, Field(ge=0, le=10_000)] | None = None
+    text: str | None = None
+    key: Literal["Enter", "Tab", "Backspace"] | None = None
+    direction: Literal["up", "down"] | None = None
+
+    @model_validator(mode="after")
+    def _one_thing(self) -> Self:
+        needed = {"click": {"x", "y"}, "type": {"text"}, "key": {"key"}, "scroll": {"direction"}}
+        given = {name for name, value in self if name != "do" and value is not None}
+        if given != needed[self.do]:
+            raise ValueError("exactly the fields of this action are required")
+        if self.text is not None and not plain_text(self.text):
+            raise ValueError("up to 1000 characters of plain text")
+        return self
+
+    def recorded(self) -> dict[str, object]:
+        """For the history: never the text itself."""
+        fields = self.model_dump(exclude_none=True, exclude={"text"})
+        return fields if self.text is None else {**fields, "characters": len(self.text)}
+
+    def command(self) -> dict[str, Any]:
+        """What the desktop is asked to do."""
+        fields = self.model_dump(exclude_none=True, exclude={"do"})
+        return {"tool": f"computer.{self.do}", **fields}
+
+
+class ControlOut(_Strict):
+    """A task a person can pause, or has paused."""
+
+    status: TaskStatus
+    until: datetime | None  # paused: resume it before this, or it ends
+    controller: UUID | None  # who holds its computer
 
 
 class Approval(_Strict):

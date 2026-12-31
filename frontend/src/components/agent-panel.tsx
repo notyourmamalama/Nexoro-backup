@@ -149,10 +149,7 @@ function Panel({ agent, open }: { agent: Agent; open: boolean }) {
         </div>
       </header>
 
-      <section
-        aria-label="Screen"
-        className="flex min-h-0 flex-col max-lg:h-[45dvh] lg:col-start-2 lg:row-start-2"
-      >
+      <section aria-label="Screen" className="flex min-h-0 flex-col lg:col-start-2 lg:row-start-2">
         {open && now && onDesktop(now) ? (
           <LiveScreen key={now.id} tenantId={tenantId} taskId={now.id} onSignedOut={signedOut} />
         ) : (

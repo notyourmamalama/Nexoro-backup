@@ -42,6 +42,7 @@ _ENDS = {
     EventType.FAILED,
     EventType.RETRYING,
     EventType.AWAITING_APPROVAL,
+    EventType.PAUSED,
     EventType.CANCELLED,
 }
 _APPROVAL_CODES = frozenset({"approval_required", "approval_rejected", "approval_expired"})
@@ -200,7 +201,7 @@ class MonitoringService:
     def _category(task: Task) -> str:
         if task.status in (TaskStatus.COMPLETED, TaskStatus.PENDING, TaskStatus.QUEUED):
             return "none" if task.status is TaskStatus.COMPLETED else "running"
-        if task.status is TaskStatus.RUNNING:
+        if task.status in (TaskStatus.RUNNING, TaskStatus.PAUSED):
             return "running"
         if task.status is TaskStatus.AWAITING_APPROVAL:
             return "waiting_approval"

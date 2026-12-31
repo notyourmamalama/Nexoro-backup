@@ -40,8 +40,11 @@ from app.tasks.models import (
     TaskStatus,
 )
 from app.tasks.repository import (
+    CONTROL_EVENTS,
     LEASE_EXPIRED,
     MAX_ATTEMPTS_CAP,
+    PAUSE_EXPIRED,
+    WAITED_IN_VAIN,
     NewApproval,
     NewStep,
     NewTask,
@@ -268,6 +271,36 @@ _PAUSE = (
     "UPDATE nexoro.tasks SET status = 'awaiting_approval', claimed_by = NULL, "
     "claim_expires_at = NULL, updated_at = pg_catalog.now() WHERE tenant_id = %s AND id = %s "
     f"AND status = 'running' AND attempts = %s AND claimed_by = %s RETURNING {TASK}"
+)
+_PAUSE_BY_PERSON = (
+    "UPDATE nexoro.tasks SET status = 'paused', claimed_by = NULL, claim_expires_at = NULL, "
+    "available_at = pg_catalog.now() + pg_catalog.make_interval(secs => %s), "
+    "updated_at = pg_catalog.now() WHERE tenant_id = %s AND id = %s "
+    f"AND status = 'running' AND attempts = %s AND claimed_by = %s RETURNING {TASK}"
+)
+_LOCK_PAUSED = (  # one person at a time: who holds it is read and changed under this lock
+    f"SELECT {TASK} FROM nexoro.tasks WHERE tenant_id = %s AND id = %s AND status = 'paused' "
+    "AND available_at > pg_catalog.now() FOR UPDATE"
+)
+_CONTROLLER = (
+    "SELECT type, actor_id FROM nexoro.task_events WHERE tenant_id = %s AND task_id = %s "
+    f"AND type IN {CONTROL_EVENTS} ORDER BY seq DESC LIMIT 1"
+)
+_LAST_STARTS = (
+    "SELECT type FROM nexoro.task_events WHERE tenant_id = %s AND task_id = %s "
+    "AND type IN ('task.started', 'task.resumed') ORDER BY seq DESC LIMIT 2"
+)
+_RESUME_PAUSED = (
+    "UPDATE nexoro.tasks SET status = 'queued', max_attempts = %s, available_at = NULL, "
+    "updated_at = pg_catalog.now() WHERE tenant_id = %s AND id = %s AND status = 'paused' "
+    f"RETURNING {TASK}"
+)
+_EXPIRE_PAUSED = (
+    f"UPDATE nexoro.tasks SET status = 'failed', error_code = '{PAUSE_EXPIRED}', "
+    f"error_message = '{WAITED_IN_VAIN[1]}', completed_at = pg_catalog.now(), "
+    "available_at = NULL, updated_at = pg_catalog.now() "
+    "WHERE tenant_id = %s AND status = 'paused' AND available_at <= pg_catalog.now() "
+    f"RETURNING {TASK}"
 )
 _STEPS_UNSTART = (
     "UPDATE nexoro.task_steps SET status = 'pending', started_at = NULL "
@@ -728,6 +761,11 @@ class PostgresTaskRepository:
             task = _fail_waiting(c, principal, approval.task_id, "approval_expired")
             if task is not None:
                 failed.append(task)
+        for row in _rows(c, _EXPIRE_PAUSED, (tenant,)):
+            task = _task(row, tenant)
+            _settle_steps(c, tenant, task.id, TaskStatus.FAILED)
+            _event(c, principal, task.id, EventType.FAILED, task.agent_id, error_code=PAUSE_EXPIRED)
+            failed.append(task)
         return failed
 
     def expire_approvals(self, principal: TenantPrincipal) -> list[Task]:
@@ -864,6 +902,98 @@ class PostgresTaskRepository:
 
         result: str | None = self._run(principal, work)
         return result
+
+    # ------------------------------------------------------------------ a person at the computer
+
+    def pause_for_person(
+        self,
+        principal: TenantPrincipal,
+        task_id: UUID,
+        *,
+        attempt: int,
+        worker: str,
+        by: UUID,
+        seconds: int,
+    ) -> bool:
+        tenant = principal.tenant.tenant_id
+
+        def work(c: Connection) -> bool:
+            row = _one(
+                _rows(c, _PAUSE_BY_PERSON, (float(seconds), tenant, task_id, attempt, worker))
+            )
+            if row is None:
+                return False
+            c.exec_driver_sql(_STEPS_UNSTART, (tenant, task_id))
+            agent = _task(row, tenant).agent_id
+            _event(c, principal, task_id, EventType.PAUSED, agent, requested_by=by)
+            return True
+
+        paused: bool = self._run(principal, work)
+        return paused
+
+    @staticmethod
+    def _controller(c: Connection, tenant: UUID, task_id: UUID) -> UUID | None:
+        row = _one(_rows(c, _CONTROLLER, (tenant, task_id)))
+        return row[1] if row is not None and row[0] == EventType.CONTROL_TAKEN.value else None
+
+    def controller(self, principal: TenantPrincipal, task_id: UUID) -> UUID | None:
+        tenant = principal.tenant.tenant_id
+        holder: UUID | None = self._run(principal, lambda c: self._controller(c, tenant, task_id))
+        return holder
+
+    def take_control(self, principal: TenantPrincipal, task_id: UUID) -> bool:
+        tenant = principal.tenant.tenant_id
+
+        def work(c: Connection) -> bool:
+            row = _one(_rows(c, _LOCK_PAUSED, (tenant, task_id)))
+            holder = self._controller(c, tenant, task_id)
+            if row is None or holder not in (None, principal.user_id):
+                return False
+            if holder is None:
+                agent = _task(row, tenant).agent_id
+                _event(c, principal, task_id, EventType.CONTROL_TAKEN, agent)
+            return True
+
+        taken: bool = self._run(principal, work)
+        return taken
+
+    def record_control(self, principal: TenantPrincipal, task_id: UUID, **action: object) -> bool:
+        tenant = principal.tenant.tenant_id
+
+        def work(c: Connection) -> bool:
+            row = _one(_rows(c, _LOCK_PAUSED, (tenant, task_id)))
+            if row is None or self._controller(c, tenant, task_id) != principal.user_id:
+                return False
+            agent = _task(row, tenant).agent_id
+            _event(c, principal, task_id, EventType.CONTROL_ACTION, agent, **action)
+            return True
+
+        recorded: bool = self._run(principal, work)
+        return recorded
+
+    def resume_paused(self, principal: TenantPrincipal, task_id: UUID) -> Task | None:
+        tenant = principal.tenant.tenant_id
+
+        def work(c: Connection) -> Task | None:
+            row = _one(_rows(c, _LOCK_PAUSED, (tenant, task_id)))
+            holder = self._controller(c, tenant, task_id)
+            if row is None or holder not in (None, principal.user_id):
+                return None
+            task = _task(row, tenant)
+            if holder is not None:
+                _event(c, principal, task_id, EventType.CONTROL_RETURNED, task.agent_id)
+            new_max = min(task.max_attempts + 1, MAX_ATTEMPTS_CAP)  # a pause is no failed attempt
+            queued = _one(_rows(c, _RESUME_PAUSED, (new_max, tenant, task_id)))
+            _event(c, principal, task_id, EventType.RESUMED, task.agent_id)
+            return _task(queued, tenant) if queued else None
+
+        result: Task | None = self._run(principal, work)
+        return result
+
+    def was_resumed(self, principal: TenantPrincipal, task_id: UUID) -> bool:
+        args = (principal.tenant.tenant_id, task_id)
+        rows: list[Row] = self._run(principal, lambda c: _rows(c, _LAST_STARTS, args))
+        return [r[0] for r in rows] == [EventType.STARTED.value, EventType.RESUMED.value]
 
     # ------------------------------------------------------------------ reads
 

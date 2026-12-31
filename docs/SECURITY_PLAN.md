@@ -467,7 +467,10 @@ credential injection, no browser profile persistence, no downloads or uploads, n
 real-site automation. **Changed for the desktop (S4-T17, S7-T03; owner's decisions 2026-12-30, the
 director's written approval stays open):** the model, the approving owner, and owners and members of the
 workspace who watch may see the screen. A picture is encrypted between worker and API, never stored or
-logged; for people who watch, the worker keeps the newest one in memory for at most 2 seconds. Interactive flows (forms, logins, approval across attempts) are a
+logged; for people who watch, the worker keeps the newest one in memory for at most 2 seconds. **A person's control (S7-T06; owner's
+decisions 2026-12-31):** while the task is paused and the agent's session is closed, one workspace owner may click, type,
+press three keys and scroll, inside the same limits as the agent (allowed sites, GET and HEAD only, no password field).
+Each action is recorded before it is sent, without the typed text. Interactive flows (forms, logins, approval across attempts) are a
 later milestone that needs its own design.
 
 **Architecture.** The task runner claims the task. The sandbox manager derives the required isolation

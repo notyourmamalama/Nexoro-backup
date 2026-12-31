@@ -48,6 +48,10 @@ FIELDS = {
 }
 SCREENSHOT = "computer.screenshot"  # only where the environment has a screen
 CLICK, TYPE = "computer.click", "computer.type"  # the same; a person approved each one
+# only for a person who has taken control (S7-T06): no agent has such a tool
+KEY, SCROLL = "computer.key", "computer.scroll"
+KEYS = ("Enter", "Tab", "Backspace")
+DIRECTIONS = {"up": -400, "down": 400}  # pixels, one step
 
 
 class DriverRefusal(Exception):  # noqa: N818 - a policy outcome, not a fault
@@ -130,6 +134,10 @@ class BrowserEngine(Protocol):
     def click_at(self, x: int, y: int, gate: RequestGate) -> None: ...
 
     def insert_text(self, text: str, gate: RequestGate) -> None: ...
+
+    def press(self, key: str, gate: RequestGate) -> None: ...
+
+    def scroll(self, pixels: int, gate: RequestGate) -> None: ...
 
     def close(self) -> None: ...
 
@@ -214,7 +222,7 @@ class BrowserDriver:
         tool = action.get("tool")
         if self._screen is not None and action == {"tool": SCREENSHOT}:
             return self._photograph(self._screen)
-        if self._screen is not None and tool in (CLICK, TYPE):
+        if self._screen is not None and tool in (CLICK, TYPE, KEY, SCROLL):
             return self._use_desktop(action)
         allowed = FIELDS.get(tool) if isinstance(tool, str) else None
         if allowed is None or set(action) - {"tool"} != allowed:
@@ -255,8 +263,8 @@ class BrowserDriver:
         return {"frame": self._frame, **picture}
 
     def _use_desktop(self, action: dict[str, Any]) -> dict[str, Any]:
-        """One click or one text, inside the web page only. The network rules are those of every action:
-        nothing but reading, so a form is never sent."""
+        """One click, text, key or scroll step, inside the web page only. The network rules are those of
+        every action: nothing but reading, so a form that changes anything is never sent."""
         if self._size is None:
             raise DriverRefusal("screenshot_required")
         gate = RequestGate(self._policy)
@@ -266,6 +274,16 @@ class BrowserDriver:
                 raise DriverRefusal("action_refused")
             self._engine.insert_text(action["text"], gate)
             return {"frame": self._frame, "typed": len(action["text"])}
+        if action["tool"] == KEY:
+            if set(action) != {"tool", "key"} or action["key"] not in KEYS:
+                raise DriverRefusal("action_refused")
+            self._engine.press(action["key"], gate)
+            return {"frame": self._frame, "pressed": action["key"]}
+        if action["tool"] == SCROLL:
+            if set(action) != {"tool", "direction"} or action["direction"] not in ("up", "down"):
+                raise DriverRefusal("action_refused")
+            self._engine.scroll(DIRECTIONS[action["direction"]], gate)
+            return {"frame": self._frame, "scrolled": action["direction"]}
         x, y = action.get("x"), action.get("y")
         if set(action) != {"tool", "x", "y"} or type(x) is not int or type(y) is not int:
             raise DriverRefusal("action_refused")

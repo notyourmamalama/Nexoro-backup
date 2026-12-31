@@ -120,9 +120,10 @@ describe("what an agent is doing", () => {
     expect(ownChat(all.slice(0, 2), "a")).toBeNull();
   });
 
-  it("has a screen to watch only while a desktop task runs", () => {
+  it("has a screen to watch only while a desktop task runs or is paused", () => {
     const screen = ["computer.screenshot"];
     expect(onDesktop(task("t", { status: "running", tool_scope: screen }))).toBe(true);
+    expect(onDesktop(task("t", { status: "paused", tool_scope: screen }))).toBe(true);
     expect(onDesktop(task("t", { status: "awaiting_approval", tool_scope: screen }))).toBe(false);
     expect(onDesktop(task("t", { status: "running", tool_scope: ["browser.navigate"] }))).toBe(
       false,

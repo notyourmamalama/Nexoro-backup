@@ -282,6 +282,22 @@ class PlaywrightEngine:
         self._settle()
         self._verify_location(gate)
 
+    def press(self, key: str, gate: RequestGate) -> None:
+        """One key, into the page. Enter may open a page (a search); the gate stops everything else."""
+        self._input(lambda: self._page.keyboard.press(key), gate)
+
+    def scroll(self, pixels: int, gate: RequestGate) -> None:
+        self._input(lambda: self._page.mouse.wheel(0, pixels), gate)
+
+    def _input(self, do: Callable[[], None], gate: RequestGate) -> None:
+        self._gate = gate
+        try:
+            do()
+        except Exception as error:
+            raise _action_error(error) from None
+        self._settle()
+        self._verify_location(gate)
+
     def insert_text(self, text: str, gate: RequestGate) -> None:
         """Text into the field that has the keyboard. No key is pressed, so it submits nothing."""
         self._gate = gate

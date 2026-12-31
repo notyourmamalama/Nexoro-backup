@@ -341,7 +341,11 @@ def build_runtime(
     channel_service = ChannelService(channel_repository, connection_service, registry, agents)
     # its manager exists only further down; nothing asks before the worker starts it
     screens = server_from_environ(
-        environ, lambda *who: sandbox.view(*who), lambda *who: sandbox.watch(*who)
+        environ,
+        lambda *who: sandbox.view(*who),
+        lambda *who: sandbox.watch(*who),
+        lambda *who: sandbox.ask_pause(*who),
+        lambda *what: sandbox.control(*what),
     )
     executor = ToolExecutor(
         connectors, registry, connection_service, agents, skills, tasks,

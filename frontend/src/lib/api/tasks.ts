@@ -103,6 +103,31 @@ export const getApprovalScreen = (t: string, id: string) =>
   apiBlob(`${base(t)}/approvals/${id}/screen`);
 /** What is on a running desktop task's screen, taken now. Never cached. */
 export const getTaskScreen = (t: string, id: string) => apiBlob(`${base(t)}/tasks/${id}/screen`);
+export type Control = {
+  status: TaskStatus;
+  /** while paused: it ends if nobody lets it continue before this */
+  until: string | null;
+  /** the person who uses its computer now */
+  controller: string | null;
+};
+export type ControlAction =
+  | { do: "click"; x: number; y: number }
+  | { do: "type"; text: string }
+  | { do: "key"; key: "Enter" | "Tab" | "Backspace" }
+  | { do: "scroll"; direction: "up" | "down" };
+const control = (t: string, id: string) => `${base(t)}/tasks/${id}`;
+export const getControl = (t: string, id: string) => apiFetch<Control>(`${control(t, id)}/control`);
+/** Asks the agent to stop after what it is doing now; the task is `paused` once it has. */
+export const pauseTask = (t: string, id: string) =>
+  apiFetch<unknown>(`${control(t, id)}/pause`, { method: "POST" });
+/** Lets the agent continue; also how a person gives its computer back. */
+export const resumeTask = (t: string, id: string) =>
+  apiFetch<Control>(`${control(t, id)}/resume`, { method: "POST" });
+export const takeControl = (t: string, id: string) =>
+  apiFetch<Control>(`${control(t, id)}/control`, { method: "POST" });
+/** One action on the computer; the answer is its screen afterwards. */
+export const controlAction = (t: string, id: string, body: ControlAction) =>
+  apiBlob(`${control(t, id)}/control/action`, { method: "POST", body });
 /** Decides THIS exact action: the digest is the one the person was shown. */
 export const decideApproval = (
   t: string,

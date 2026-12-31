@@ -83,6 +83,7 @@ describe("task labels", () => {
       "running",
       "retrying",
       "awaiting_approval",
+      "paused",
       "completed",
       "failed",
       "cancelled",
@@ -132,6 +133,7 @@ describe("which tasks a customer sees", () => {
 describe("failures", () => {
   it("explains a failure in a plain sentence and never leaks an internal code", () => {
     expect(failureText("approval_rejected")).toMatch(/rejected/i);
+    expect(failureText("pause_expired")).toMatch(/paused/i);
     expect(failureText("outcome_unknown")).toMatch(/could not confirm/i);
     const unknown = failureText("weird_internal_code_42");
     expect(unknown).not.toContain("weird_internal_code_42");
@@ -255,6 +257,7 @@ describe("the task history filters", () => {
   it("asks the server for what the customer cares about", () => {
     expect(filterStatuses("all")).toEqual([]);
     expect(filterStatuses("active")).toContain("awaiting_approval");
+    expect(filterStatuses("active")).toContain("paused");
     expect(filterStatuses("active")).not.toContain("completed");
     expect(filterStatuses("failed")).toEqual(["failed", "cancelled"]);
     expect(filterStatuses("completed")).toEqual(["completed"]);

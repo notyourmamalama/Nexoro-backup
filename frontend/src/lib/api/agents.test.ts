@@ -95,10 +95,12 @@ describe("status and activity", () => {
       task("3", { agent_id: "b", status: "awaiting_approval" }),
       task("4", { agent_id: "c", status: "completed" }),
       task("5", { agent_id: null, status: "queued" }),
+      task("6", { agent_id: "d", status: "paused" }),
     ]);
     expect([...work]).toEqual([
       ["a", "working"],
       ["b", "waiting"],
+      ["d", "paused"],
     ]);
   });
 

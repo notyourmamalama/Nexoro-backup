@@ -157,6 +157,11 @@ class Environment:
         """The screen, while the session waits for a person (S4-T17) and nothing may act in it."""
         return self._send({"tool": "computer.screenshot"})
 
+    def use(self, action: dict[str, Any]) -> None:
+        """One action of the person who took control of a paused session (S7-T06). The agent's own
+        way is ``act``, which refuses while its session is closed."""
+        self._send(action)
+
     def _send(self, action: dict[str, Any]) -> dict[str, Any]:
         key = environment_key(self._master, self._handle)
         credential = issue(

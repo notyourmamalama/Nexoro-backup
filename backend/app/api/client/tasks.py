@@ -36,9 +36,12 @@ from app.tasks.models import (
     ApprovalDecision,
     ApprovalOut,
     ApprovalStatus,
+    ControlAction,
+    ControlOut,
     DelegateCreate,
     EventOut,
     StepOut,
+    Task,
     TaskAssign,
     TaskCancel,
     TaskContext,
@@ -156,8 +159,8 @@ def task_screen(
     service: Service,
     screens: Annotated[ScreenClient | None, Depends(get_screen_client)],
 ) -> Response:
-    """What is on the desktop of a running task now, for the owners and members of its workspace
-    (S7-T03). Never stored."""
+    """What is on the desktop of a running or paused task now, for the owners and members of its
+    workspace (S7-T03). Never stored."""
     task = service.watched(principal, _uuid(task_id))
     if screens is None:
         raise HTTPException(404, "screen_view_off")
@@ -165,6 +168,85 @@ def task_screen(
     try:
         return _png(
             screens.live(tenant=principal.tenant.tenant_id, agent=task.agent_id, task=task.id)
+        )
+    except ScreenUnavailable as refused:
+        raise _no_screen(refused) from None
+
+
+Screens = Annotated[ScreenClient | None, Depends(get_screen_client)]
+
+
+def _control_out(service: TaskService, principal: TenantPrincipal, task: Task) -> ControlOut:
+    paused = task.status is TaskStatus.PAUSED
+    return ControlOut(
+        status=task.status,
+        until=task.available_at if paused else None,
+        controller=service.controller(principal, task.id) if paused else None,
+    )
+
+
+@router.get("/tasks/{task_id}/control", response_model=ControlOut)
+def read_control(task_id: str, principal: Principal, service: Service) -> ControlOut:
+    """Whether the task is paused, until when, and who holds its computer (S7-T06)."""
+    return _control_out(service, principal, service.get(principal, _uuid(task_id)))
+
+
+@router.post("/tasks/{task_id}/pause", status_code=status.HTTP_202_ACCEPTED)
+def pause_task(
+    task_id: str, principal: Principal, service: Service, screens: Screens
+) -> dict[str, str]:
+    """Ask the agent to stop after the action under way (S7-T07). The task is ``paused`` once the
+    worker has let go of it."""
+    task = service.pausable(principal, _uuid(task_id))
+    if screens is None:
+        raise HTTPException(404, "screen_view_off")
+    assert task.agent_id is not None  # noqa: S101 - a running task has its agent
+    try:
+        screens.pause(
+            tenant=principal.tenant.tenant_id, agent=task.agent_id, task=task.id,
+            by=principal.user_id,
+        )  # fmt: skip
+    except ScreenUnavailable as refused:
+        raise _no_screen(refused) from None
+    return {"status": "pausing"}
+
+
+@router.post("/tasks/{task_id}/resume", response_model=ControlOut)
+def resume_task(task_id: str, principal: Principal, service: Service) -> ControlOut:
+    """The agent goes on; whoever used its computer gives it back with this."""
+    return _control_out(service, principal, service.resume(principal, _uuid(task_id)))
+
+
+@router.post("/tasks/{task_id}/control", response_model=ControlOut)
+def take_control(
+    task_id: str, principal: Principal, service: Service, screens: Screens
+) -> ControlOut:
+    """An owner takes the computer of a paused task (S7-T06)."""
+    if screens is None:
+        raise HTTPException(404, "screen_view_off")
+    service.take_control(principal, _uuid(task_id))
+    return _control_out(service, principal, service.get(principal, _uuid(task_id)))
+
+
+@router.post("/tasks/{task_id}/control/action", response_class=Response)
+def control_action(
+    task_id: str, principal: Principal, service: Service, screens: Screens, body: ControlAction
+) -> Response:
+    """One action of the owner who holds the computer, recorded first; the answer is the screen
+    after it. Neither the text nor the picture is stored."""
+    if screens is None:
+        raise HTTPException(404, "screen_view_off")
+    task = service.record_control(principal, _uuid(task_id), **body.recorded())
+    assert task.agent_id is not None  # noqa: S101 - a paused task has its agent
+    try:
+        return _png(
+            screens.act(
+                tenant=principal.tenant.tenant_id,
+                agent=task.agent_id,
+                task=task.id,
+                by=principal.user_id,
+                action=body.command(),
+            )  # fmt: skip
         )
     except ScreenUnavailable as refused:
         raise _no_screen(refused) from None
@@ -321,7 +403,16 @@ def approval_screen(
 
 
 def _no_screen(refused: ScreenUnavailable) -> HTTPException:
-    status_code = {"session_lost": 410, "too_soon": 429}.get(refused.code, 503)
+    status_code = {
+        "session_lost": 410,
+        "too_soon": 429,
+        "too_many_paused": 409,
+        # what the computer refuses to anyone (see ``app.sandbox.browser_driver``)
+        "password_field_refused": 422,
+        "no_text_field": 422,
+        "outside_screen": 422,
+        "redirect_outside_policy": 422,
+    }.get(refused.code, 503)
     return HTTPException(status_code, refused.code)
 
 

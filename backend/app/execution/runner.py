@@ -150,6 +150,11 @@ CORRECTABLE = frozenset({"invalid_input", *SCREEN_REFUSALS, *BROWSER_REFUSALS})
 RESERVATION_TTL = (
     900  # longer than any gateway chain of provider calls: a hold must outlive its call
 )
+PAUSED_NOTE = (
+    "A person paused you here and may have used the computer meanwhile. What is on the screen may "
+    "have changed: look at it again before you act. Then go on with the task."
+)
+NOT_DONE = "not done: a person paused you before this action"
 MAX_TOOL_RESULT_CHARS = 20_000  # what one tool result may add to the model's context
 # Provider conditions that may pass by themselves. Everything else (a denial, a bad input, a
 # credential problem, a forbidden call) would fail the same way again, so it ends the task.
@@ -167,7 +172,8 @@ class ToolCall(BaseModel):
 
 @dataclass(frozen=True)
 class RunReport:
-    outcome: str  # idle, completed, failed, retrying, awaiting_approval, lost_claim, stopped
+    # idle, completed, failed, retrying, awaiting_approval, paused, lost_claim, stopped
+    outcome: str
     task_id: UUID | None = None
     attempt: int | None = None
     steps_run: int = 0
@@ -211,7 +217,30 @@ class _TenantStoppedError(Exception):
 
 
 class _PausedError(Exception):
-    """The next action needs a human approval: the task was paused before it, nothing ran."""
+    """The task was paused before its next action, nothing ran: that action needs a human approval,
+    or a person asked for a pause (``paused``)."""
+
+    def __init__(self, outcome: str = "awaiting_approval") -> None:
+        super().__init__(outcome)
+        self.outcome = outcome
+
+
+@dataclass(frozen=True)
+class _Kept:
+    """A model step in the middle, kept with the machine while a person has paused it (S7-T07), so
+    that it goes on instead of starting again. In this process's memory only."""
+
+    step: UUID
+    turn_no: int
+    turns: tuple[Turn, ...]
+    calls: list[dict[str, Any]]
+    denied: list[str]
+    seen: dict[tuple[str, str], int]
+    plan: dict[str, Any] | None
+    started: list[dict[str, Any]]
+    planned_now: bool
+    corrections: int
+    last: ModelResponse | None
 
 
 def _millis(task: Task) -> int | None:
@@ -293,7 +322,9 @@ class TaskRunner:
                     return False  # staff stopped the agent, the tenant or everything
             except Exception:  # noqa: BLE001 - unsure means keep; its deadline still applies
                 return True
-            return task.status in (TaskStatus.AWAITING_APPROVAL, TaskStatus.QUEUED)
+            return task.status in (
+                TaskStatus.AWAITING_APPROVAL, TaskStatus.PAUSED, TaskStatus.QUEUED
+            )  # fmt: skip
 
         self._sandbox.release_parked(principal, waiting)
         return self._sandbox.recover_orphans(principal, live)
@@ -375,7 +406,8 @@ class TaskRunner:
         opened the attempt fails closed: nothing runs outside the boundary."""
         try:
             held = self._sandbox.held_session(principal, task)
-            if self._executor.revoke_lost_sessions(principal, task.id, held):
+            lost = held is None and self._tasks.was_resumed(principal, task.id)
+            if self._executor.revoke_lost_sessions(principal, task.id, held) or lost:
                 return self._end(principal, task, worker, "computer_session_lost", False, 0, None)
             return self._sandbox.run(
                 principal,
@@ -437,6 +469,7 @@ class TaskRunner:
                     continue  # a retry resumes after what already finished
                 self._still_mine()
                 self._halt_if_stopped(principal, task, worker)
+                self._pause_if_asked(principal, task, worker, session)
                 try:
                     session.begin_step()  # the deadline and the step budget, before any work
                 except LimitError as limit:
@@ -475,8 +508,8 @@ class TaskRunner:
             if code := self._stop_code(principal, task):  # a suspended tenant's context is refused
                 return self._stopped_report(principal, task, worker, attempt, run, code, context)
             raise
-        except _PausedError:
-            return RunReport("awaiting_approval", task.id, attempt, run, context=context)
+        except _PausedError as paused:
+            return RunReport(paused.outcome, task.id, attempt, run, context=context)
         except _TenantStoppedError as stopped:
             return self._stopped_report(
                 principal, task, worker, attempt, run, stopped.code, context
@@ -561,6 +594,27 @@ class TaskRunner:
         provider call already sent is not recalled; an interrupted step is not retried by itself."""
         if code := self._stop_code(principal, task, quiet=False):
             raise _TenantStoppedError(code)
+
+    def _pause_if_asked(
+        self,
+        principal: TenantPrincipal,
+        task: Task,
+        worker: str,
+        session: SandboxSession,
+        keep: Callable[[], _Kept] | None = None,
+    ) -> None:
+        """A person asked for a pause (S7-T07): between two actions, give the claim up and let the
+        manager keep the machine, with what the step needs to go on. The worker is then free."""
+        context = session.context
+        if context.pausing is None:
+            return
+        self._still_mine()
+        self._tasks.pause_claimed(
+            principal, task.id, attempt=task.attempts, worker=worker, by=context.pausing,
+            seconds=int(self._sandbox.park_seconds),
+        )  # fmt: skip
+        context.kept = keep() if keep is not None else None
+        raise _PausedError("paused")
 
     def _stop_code(
         self, principal: TenantPrincipal, task: Task, *, quiet: bool = True
@@ -922,10 +976,29 @@ class TaskRunner:
                 role="tool", tool_use_id=use_id, text=text, image=images[0] if images else None
             )
 
-        resumed = self._resume_on_screen(principal, task, step, worker, session, offered, performed)
-        request = request.model_copy(update={"turns": (*request.turns, *resumed)})
-        for turn_no in range(min(turns, MAX_TURNS)):
+        def keep() -> _Kept:
+            # no picture is kept: the screen may be another one afterwards
+            bare = tuple(t.model_copy(update={"image": None}) for t in request.turns)
+            return _Kept(
+                step.id, turn_no, bare, calls, denied, seen, plan, started, planned_now,
+                corrections, last,
+            )  # fmt: skip
+
+        first, kept, session.context.kept = 0, session.context.kept, None
+        if isinstance(kept, _Kept) and kept.step == step.id:
+            first, calls, denied, seen = kept.turn_no, kept.calls, kept.denied, kept.seen
+            plan, started, planned_now = kept.plan, kept.started, kept.planned_now
+            corrections, last = kept.corrections, kept.last
+            told = Turn(role="user", text=PAUSED_NOTE)
+            request = request.model_copy(update={"turns": (*kept.turns, told)})
+        else:
+            resumed = self._resume_on_screen(
+                principal, task, step, worker, session, offered, performed
+            )
+            request = request.model_copy(update={"turns": (*request.turns, *resumed)})
+        for turn_no in range(first, min(turns, MAX_TURNS)):
             self._halt_if_stopped(principal, task, worker)
+            self._pause_if_asked(principal, task, worker, session, keep)
             try:
                 remaining = self._check_budget(principal, task)
                 if (
@@ -963,6 +1036,8 @@ class TaskRunner:
                     "text": "", "model": "", "provider": "", "turns": turn_no + 1,
                     "tool_calls": calls, "escalation": handed, **trace,
                 }  # fmt: skip
+            # an answer that came after the request is dropped, and asked for again afterwards
+            self._pause_if_asked(principal, task, worker, session, keep)
             request = request.model_copy(
                 update={
                     "turns": (
@@ -1008,6 +1083,11 @@ class TaskRunner:
             fresh = repeated = 0  # children newly created / calls that returned an existing child
             for use in response.tool_uses:
                 if use is asked:
+                    continue
+                if session.context.pausing is not None:  # between two actions of one answer
+                    results.append(
+                        Turn(role="tool", tool_use_id=use.id, is_error=True, text=NOT_DONE)
+                    )
                     continue
                 if can_report and use.name == REPORT_TOOL:
                     early = "synthesis_of" not in task.input and (
@@ -1189,6 +1269,7 @@ class TaskRunner:
         now = hashlib.sha256(base64.b64decode(images[0].data)).hexdigest()
         if now != approved.payload["screen"]["sha256"]:
             return turns  # the model decides again, on what is there now
+        self._pause_if_asked(principal, task, worker, session)  # the approval stays, unused
         action = {k: v for k, v in approved.payload.items() if k not in ("session", "screen")}
         second = ToolUse(id="resumed02", name=wires[approved.tool_id], input=action)
         asked = Turn(role="assistant", tool_uses=(second,))

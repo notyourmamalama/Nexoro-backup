@@ -1816,3 +1816,8 @@ Atul (human project owner).
 - **Owner decisions (Atul), from `docs/S7-T03_LIVE_SCREEN_DESIGN.md`:** (D1) a new picture about every 3 seconds over the S4-T17 connection, no video. (D2) Owners and members only. (D3) Nothing is recorded. (D4) While an approval waits, the panel links to it instead of showing the screen. The panel's layout follows the owner's drawing.
 - **Rule:** a look for a person never counts as the agent's own look, and never comes before the agent's action.
 - **Not authorised by this:** a live run, a higher machine limit, the switch on staging. Each needs its own approval.
+
+### 2026-12-31 — People may pause an agent, and an owner may use its computer (S7-T06, S7-T07, S7-T09)
+- **Owner decisions (Atul), from `docs/S7-T06_TAKEOVER_DESIGN.md`:** (D1) a click on the picture, and a new picture comes back. (D2) Owners and members pause and continue; only owners use the computer, one at a time. (D3) The same limits as the agent; no separate approval for an owner's own action. (D4) After 15 minutes without a hand-back the task stops and the machine is deleted; the agent never goes on by itself. (D5) Who paused, took, acted and gave back is recorded; never the typed text, never a picture.
+- **Rule:** no record, no action. After a pause the agent must look again before it may ask for a click.
+- **Not authorised by this:** the new desktop image at E2B, a higher machine limit, a live run, the migration `tk1_0001` on staging. Each needs its own approval.
