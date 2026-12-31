@@ -1,0 +1,72 @@
+{
+  "scope": "in-memory repositories; not the hosted worker, API or PostgreSQL",
+  "template": "nexoro-desktop",
+  "seconds_per_picture": [
+    2.88,
+    1.78,
+    1.25,
+    1.38,
+    2.5,
+    1.09,
+    1.84,
+    2.16
+  ],
+  "answers_while_the_agent_acted": [
+    200,
+    200
+  ],
+  "run_seconds": 71.5,
+  "ledger_attempts": 19,
+  "checks": [
+    {
+      "name": "the agent finished both pages while it was watched",
+      "ok": true,
+      "detail": "completed/ok"
+    },
+    {
+      "name": "the owner saw a whole new screen every time",
+      "ok": true,
+      "detail": "seconds=[2.88, 1.78, 1.25, 1.38, 2.5, 1.09, 1.84, 2.16]"
+    },
+    {
+      "name": "the picture followed the agent to the next page",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "two people were served by one picture",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "another client, a reader and a stranger were refused, and no picture was taken for them",
+      "ok": true,
+      "detail": "{\"another client, this workspace\": 404, \"another client, their own workspace\": 404, \"someone who may only read\": 403, \"nobody signed in\": 401, \"another workspace at the worker\": \"session_lost\", \"pictures taken\": 0}"
+    },
+    {
+      "name": "watching while the agent acts gives a picture or 'too soon', never an error",
+      "ok": true,
+      "detail": "[200, 200]"
+    },
+    {
+      "name": "nothing to see before the start and after the end",
+      "ok": true,
+      "detail": "409 409"
+    },
+    {
+      "name": "no picture in results, audit or records",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "one machine, destroyed, and none runs at the provider",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no key in results, audit or records",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

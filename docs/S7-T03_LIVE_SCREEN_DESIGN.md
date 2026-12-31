@@ -1,7 +1,7 @@
 # S7-T03: watching an agent's screen live (design, proposed 2026-12-30)
 
-**Status: D1 to D4 approved by the owner on 2026-12-30. Built and tested offline the same day. No live run, not on
-staging.** The panel's layout follows the owner's drawing of the same day (below).
+**Status: D1 to D4 approved by the owner on 2026-12-30. Built and tested offline the same day. Live run on one
+real machine on 2026-12-31, VERIFIED by the owner. Not on staging.** The panel's layout follows the owner's drawing of the same day (below).
 
 ## Goal
 

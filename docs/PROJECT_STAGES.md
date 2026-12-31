@@ -23,7 +23,7 @@ Single central progress record. Last updated: **2026-12-06**. Branch `prototype/
 | # | Decision | Needed from | Affects | Blocks now? |
 |---|---|---|---|---|
 | D1 | **Hosted database migration gap.** `fl1_0001` and `dl1_0001` exist only on the local dev database. `docs/DECISIONS.md` (2026-11-22) records the migration SQL as not applied to any live database; no later hosted application is recorded. When and where to apply it. 2026-12-06: the chain through `rw1_0001` is applied to hosted STAGING (S1-T06, `docs/evidence/S1-T06.md`); the dev database and S8-T04 remain. | Owner | S1-T06, S8-T04 | No |
-| D2 | **E2B provision limit.** The owner raised `MAX_PROVISIONS` from 15 to 18 on 2026-12-30 for S7-T01's live run; the local ledger has 18 attempts, so NO provision remains. Any further live E2B run needs a new owner decision to raise the limit. | Owner | any new live E2B work | No |
+| D2 | **E2B provision limit.** The owner raised `MAX_PROVISIONS` from 18 to 19 on 2026-12-31 for one S7-T03 live run (15 to 18 on 2026-12-30 for S7-T01); that run was made the same day; the local ledger has 19 attempts, so NO provision remains. Any further live E2B run needs a new owner decision to raise the limit. | Owner | any new live E2B work | No |
 | D3 | **Leftover files.** Nine untracked files (SQL-editor captures and `migrate.py.recovery-copy`) are in `backend/`; none is used by code or tests. Commit, move to `docs/evidence`, or delete. | Owner | none | No |
 | D4 | **Live evidence is not protected.** The offline tests write their results and event logs to the same temp-folder names as live runs (about 287 event files on 2026-11-24 alone). The real run's results JSON was overwritten that way. Offline runs should write under a pytest temp directory, and a live run's results should be copied into `docs/evidence`. | Owner | S3-T15 confirmation | No |
 | D5 | **Model differentiation (product/configuration decision, not a runtime defect).** All three tier aliases (`nano`, `worker`, `boss`) currently resolve to `nvidia/nemotron-3.5-lightning-30b-a3b` in live runs (the dev stack uses `dev-scripted`). Nexoro routes by tier and enforces the permission boundaries; the tiers do not use different underlying models. Decide later: keep one model for all tiers initially, or configure distinct models and define the intended capability, cost, latency and escalation relationship. Nothing is configured now. A separate entry here is enough; no new Stage 2 task is needed. | Owner | S2-T03, S2-T09 (interpretation only) | No |
@@ -53,11 +53,11 @@ foundations. Nexoro pays AI providers; customers supply no model keys.
 | 4 | Integrations & Agent Identities | 19 | 23 | Email loop verified end to end (unattended intake, a real draft, one human-approved real send) and integration permissions proven at the real execution boundary, including a live revocation check |
 | 5 | Master Studio | 11 | 11 | Staff gate (S5-T01), client creation (S5-T02), the default Lead Agent of a new client (S5-T03), adding specialists under the Lead (S5-T04), publishing a new agent version with its token limit (S5-T05), assigning and removing skills (S5-T06), connections and mailboxes for a client (S5-T07), agent access to mailboxes and connections (S5-T08), per-client features and limits (S5-T09) agent and task monitoring (S5-T10) and emergency stop of all execution, one client or one agent (S5-T11) verified at local and throwaway-stack scope |
 | 6 | Client Application | 13 | 13 | Sign-in and tenant separation verified with two real accounts on a local app; other screens verified at local scope. Approving a real action (S6-T07) and live Gmail connect, reauthorise and disconnect (S6-T10) verified on 2026-12-06 with a throwaway account; some checks remain offline-only (see S6-T10) |
-| 7 | Agent Desktop Visibility & Human Takeover | 2 | 9 | Browser sandbox (S7-T02) and one isolated desktop per agent (S7-T01, live with two agents); nobody can watch or take over a desktop yet |
+| 7 | Agent Desktop Visibility & Human Takeover | 3 | 9 | Browser sandbox (S7-T02) and one isolated desktop per agent (S7-T01, live with two agents); owners and members can watch a working desktop (S7-T03, live on one machine, off on staging); nobody can take one over yet |
 | 8 | Commercial Readiness & Product Integration | 5 | 10 | Hosted deployment (S8-T04), alerts (S8-T05), customer onboarding (S8-T07, built-in email sender only), recovery and load (S8-T08) and the customer workflows (S8-T09) verified on staging; the other five tasks are not complete |
 <!-- STAGE-TABLE-END -->
 
-**Verified task count: 93 out of 109** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09, S8-T05 and S8-T08 on 2026-12-26 and S7-T01 on 2026-12-30: 15 + 10 + 18 + 19 + 11 + 13 + 2 + 5; S8-T10 was added on 2026-12-26) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
+**Verified task count: 94 out of 109** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09, S8-T05 and S8-T08 on 2026-12-26 and S7-T01 on 2026-12-30 and S7-T03 on 2026-12-31: 15 + 10 + 18 + 19 + 11 + 13 + 3 + 5; S8-T10 was added on 2026-12-26) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
 
 ---
 
@@ -1124,14 +1124,14 @@ claimed as rerun.
 - **Notes:** Sandbox-level, scripted driver calls; agent-driven use is S3-T17. Not rerun today.
 
 ### S7-T03 — Live screen streaming
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED (owner, 2026-12-31; scope below)
 - **Dependencies:** S7-T01
 - **Completion criteria:**
-  - [ ] An authorised user sees the agent's screen live; another tenant cannot.
+  - [x] An authorised user sees the agent's screen live; another tenant cannot.
 - **Evidence required:** live run.
-- **Current evidence:** `docs/evidence/s7-t03-live-screen-offline-2026-12-30.md` (offline: scripted agent and desktop). A new picture about every 3 seconds, not video.
+- **Current evidence:** `docs/evidence/s7-t03-live-screen-offline-2026-12-30.md` (offline: scripted agent and desktop). A new picture 3 seconds after the last one (about every 5 seconds on a real machine), not video. The live test is written and rehearsed offline: `docs/evidence/s7-t03-live-run-rehearsal-2026-12-31.md`. **Live, 2026-12-31:** one real E2B desktop, two workspaces, all ten checks passed, 1.1 to 2.9 seconds per picture: `docs/evidence/s7-t03-live-20261231-run-2574dbcee81b/`. Repositories in memory; not staging.
 - **Verification:** two tenants.
-- **Notes:** design `docs/S7-T03_LIVE_SCREEN_DESIGN.md`, D1 to D4 approved by the owner. Clicking a mascot opens the full-screen panel drawn by the owner. Open: the live run on one real machine, and staging; each needs its own approval.
+- **Notes:** design `docs/S7-T03_LIVE_SCREEN_DESIGN.md`, D1 to D4 approved by the owner. Clicking a mascot opens the full-screen panel drawn by the owner. Verified on the owner's decision: one run, one real machine, two workspaces, in-memory records. Not part of this verification: the hosted worker, API or real database together with a real machine; the web page with a real machine. Desktops and the screen view are off on staging; turning them on needs its own approval.
 
 ### S7-T04 — Observation (screen capture for the model)
 - **Status:** IMPLEMENTED — UNVERIFIED
@@ -1326,6 +1326,13 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2026-12-31 — S7-T03 verified: watching a real desktop
+- **Affected tasks:** S7-T03 moves IMPLEMENTED — UNVERIFIED to VERIFIED on the owner's decision; count 93 to 94 of 109 (Stage 7: 3 of 9). D2 updated.
+- **Completed work:** a live test for one machine and its offline rehearsal (4 passed); evidence `docs/evidence/s7-t03-live-run-rehearsal-2026-12-31.md`.
+- **Owner's approval (2026-12-31):** `MAX_PROVISIONS` raised from 18 to 19, for one live screen run.
+- **Live run (2026-12-31, started by the owner):** all ten checks passed on one real machine; ledger 18 to 19; evidence `docs/evidence/s7-t03-live-20261231-run-2574dbcee81b/`.
+- **Not done:** staging (desktops are off there).
 
 ### 2026-12-30 — S7-T03 watching an agent's screen, and the full-screen agent panel (offline)
 - **Affected tasks:** S7-T03 moves NOT STARTED to IMPLEMENTED — UNVERIFIED; the count of verified tasks is unchanged (93 of 109).
