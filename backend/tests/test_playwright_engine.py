@@ -835,3 +835,38 @@ def test_text_goes_only_into_an_open_text_field(focus: str, code: str) -> None:
     with pytest.raises(DriverRefusal, match=code):
         made.insert_text("secret", RequestGate(POLICY))
     assert page.did == ["hello"]
+
+
+def test_a_page_that_opens_while_it_is_read_is_read_again_and_judged_by_its_own_address() -> None:
+    """Seen live: Enter opened the next page, and the reading broke. In a real browser the address can
+    also still be the old one while the text is already the new page's."""
+    e, f = make()
+    e.navigate(HOME, RequestGate(POLICY))
+    new, reads = "https://docs.example.com/second", iter(["broken", "late", "calm"])
+
+    def evaluate(script: str) -> str:
+        match next(reads):
+            case "broken":
+                raise RuntimeError("Execution context was destroyed")
+            case "late":
+                f.page.url = new  # the browser reports the change only now
+        return "new text"
+
+    f.page.evaluate = evaluate  # type: ignore[method-assign]
+    page = e.snapshot()
+    assert (page.url, page.text) == (new, "new text") and next(reads, None) is None
+
+
+def test_a_page_that_never_stands_still_is_refused_and_not_read_for_ever() -> None:
+    e, f = make()
+    e.navigate(HOME, RequestGate(POLICY))
+    count = iter(range(100))
+
+    def evaluate(script: str) -> str:
+        f.page.url = f"https://docs.example.com/{next(count)}"
+        return "moving"
+
+    f.page.evaluate = evaluate  # type: ignore[method-assign]
+    with pytest.raises(DriverRefusal, match="observation_failed"):
+        e.snapshot()
+    assert next(count) == 5

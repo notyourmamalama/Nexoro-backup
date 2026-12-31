@@ -146,6 +146,7 @@ export function LiveScreen({
               { x: e.clientX, y: e.clientY },
             );
             if (dot) void act({ do: "click", ...dot });
+            else if (!busy) setRefused("Click inside the picture.");
           }}
           className={`${FRAME} overflow-hidden ${
             mine
@@ -167,15 +168,17 @@ export function LiveScreen({
 
       <div className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-xs text-(--muted)">
         <p role={paused || pausing ? "status" : undefined}>
-          {mine
-            ? `You are in control. Give it back within ${state.left}, or the task stops.`
-            : paused
-              ? `${taken ? "Another owner is using this computer." : "Paused."} It stops if it does not continue within ${state.left}.`
-              : pausing
-                ? "Pausing. The agent first finishes what it is doing…"
-                : shot
-                  ? `Picture from ${shot.at}. A new one comes every few seconds; no picture is kept.`
-                  : ""}
+          {mine && busy
+            ? "Working on the agent's computer. Wait for the new picture before you go on."
+            : mine
+              ? `You are in control. Give it back within ${state.left}, or the task stops.`
+              : paused
+                ? `${taken ? "Another owner is using this computer." : "Paused."} It stops if it does not continue within ${state.left}.`
+                : pausing
+                  ? "Pausing. The agent first finishes what it is doing…"
+                  : shot
+                    ? `Picture from ${shot.at}. A new one comes every few seconds; no picture is kept.`
+                    : ""}
         </p>
         {role !== "owner" && role !== "member" ? null : state?.status === "running" && !pausing ? (
           <Button

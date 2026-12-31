@@ -53,11 +53,11 @@ foundations. Nexoro pays AI providers; customers supply no model keys.
 | 4 | Integrations & Agent Identities | 19 | 23 | Email loop verified end to end (unattended intake, a real draft, one human-approved real send) and integration permissions proven at the real execution boundary, including a live revocation check |
 | 5 | Master Studio | 11 | 11 | Staff gate (S5-T01), client creation (S5-T02), the default Lead Agent of a new client (S5-T03), adding specialists under the Lead (S5-T04), publishing a new agent version with its token limit (S5-T05), assigning and removing skills (S5-T06), connections and mailboxes for a client (S5-T07), agent access to mailboxes and connections (S5-T08), per-client features and limits (S5-T09) agent and task monitoring (S5-T10) and emergency stop of all execution, one client or one agent (S5-T11) verified at local and throwaway-stack scope |
 | 6 | Client Application | 13 | 13 | Sign-in and tenant separation verified with two real accounts on a local app; other screens verified at local scope. Approving a real action (S6-T07) and live Gmail connect, reauthorise and disconnect (S6-T10) verified on 2026-12-06 with a throwaway account; some checks remain offline-only (see S6-T10) |
-| 7 | Agent Desktop Visibility & Human Takeover | 3 | 9 | Browser sandbox (S7-T02) and one isolated desktop per agent (S7-T01, live with two agents); owners and members can watch a working desktop (S7-T03, live on one machine, off on staging); nobody can take one over yet |
+| 7 | Agent Desktop Visibility & Human Takeover | 6 | 9 | Browser sandbox (S7-T02) and one isolated desktop per agent (S7-T01, live with two agents); owners and members can watch a working desktop (S7-T03, live on one machine, off on staging); people can pause an agent, and an owner can use its computer and give it back, with every action recorded (S7-T06, S7-T07, S7-T09, live on one machine, not on staging) |
 | 8 | Commercial Readiness & Product Integration | 5 | 10 | Hosted deployment (S8-T04), alerts (S8-T05), customer onboarding (S8-T07, built-in email sender only), recovery and load (S8-T08) and the customer workflows (S8-T09) verified on staging; the other five tasks are not complete |
 <!-- STAGE-TABLE-END -->
 
-**Verified task count: 94 out of 109** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09, S8-T05 and S8-T08 on 2026-12-26 and S7-T01 on 2026-12-30 and S7-T03 on 2026-12-31: 15 + 10 + 18 + 19 + 11 + 13 + 3 + 5; S8-T10 was added on 2026-12-26) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
+**Verified task count: 97 out of 109** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09, S8-T05 and S8-T08 on 2026-12-26 and S7-T01 on 2026-12-30 and S7-T03, S7-T06, S7-T07 and S7-T09 on 2026-12-31: 15 + 10 + 18 + 19 + 11 + 13 + 6 + 5; S8-T10 was added on 2026-12-26) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
 
 ---
 
@@ -1154,24 +1154,24 @@ claimed as rerun.
 - **Notes:** none.
 
 ### S7-T06 — Human takeover
-- **Status:** NOT STARTED
+- **Status:** VERIFIED (owner, 2026-12-31; scope below)
 - **Dependencies:** S7-T03
 - **Completion criteria:**
-  - [ ] An authorised human takes control and hands it back explicitly; the agent cannot act meanwhile.
+  - [x] An authorised human takes control and hands it back explicitly; the agent cannot act meanwhile.
 - **Evidence required:** live run.
-- **Current evidence:** built and tested offline (scripted agent and desktop, real PostgreSQL 17 locally): `docs/evidence/s7-t06-takeover-offline-2026-12-31.md`. No live run. The status waits for the owner.
+- **Current evidence:** built and tested offline (scripted agent and desktop, real PostgreSQL 17 locally): `docs/evidence/s7-t06-takeover-offline-2026-12-31.md`. One live run, all checks passed, but one defect found (Enter reported as failed) and fixed offline: `docs/evidence/s7-t06-live-20261231-run-6cf2d37c88b4/README.md`. The image with the fix is built. A second live run failed (3 of 9 checks): `docs/evidence/s7-t06-live-20261231-run-afb9f2a5ee6e/README.md`. The third passed all 9: `docs/evidence/s7-t06-live-20261231-run-085be569e5db/README.md`.
 - **Verification:** takeover mid-task.
-- **Notes:** design `docs/S7-T06_TAKEOVER_DESIGN.md`, D1 to D5 approved by the owner on 2026-12-31. Next, each with its own approval: a new desktop image, one live run, staging (migration `tk1_0001`).
+- **Notes:** design `docs/S7-T06_TAKEOVER_DESIGN.md`, D1 to D5 approved by the owner on 2026-12-31. Next, with its own approval: staging (migration `tk1_0001`). Verified on the owner's decision: one real machine per run, local web app, records in memory, scripted agent; the builder did the steps of the passing run with the owner's agreement. Not part of this verification: staging, the hosted worker or real database together with a real machine, a real model, the end after 15 minutes without a hand-back on a real machine.
 
 ### S7-T07 — Pause and resume
-- **Status:** NOT STARTED
+- **Status:** VERIFIED (owner, 2026-12-31; scope below)
 - **Dependencies:** S7-T01
 - **Completion criteria:**
-  - [ ] A session pauses and resumes without losing state.
+  - [x] A session pauses and resumes without losing state.
 - **Evidence required:** live run.
-- **Current evidence:** built and tested offline together with S7-T06: `docs/evidence/s7-t06-takeover-offline-2026-12-31.md`. No live run. The status waits for the owner.
+- **Current evidence:** built and tested offline together with S7-T06: `docs/evidence/s7-t06-takeover-offline-2026-12-31.md`. One live run, all checks passed, but one defect found (Enter reported as failed) and fixed offline: `docs/evidence/s7-t06-live-20261231-run-6cf2d37c88b4/README.md`. The image with the fix is built. A second live run failed (3 of 9 checks): `docs/evidence/s7-t06-live-20261231-run-afb9f2a5ee6e/README.md`. The third passed all 9: `docs/evidence/s7-t06-live-20261231-run-085be569e5db/README.md`.
 - **Verification:** pause mid-task.
-- **Notes:** only tasks with a desktop can be paused; design as S7-T06.
+- **Notes:** only tasks with a desktop can be paused; design as S7-T06. Verified on the owner's decision: one real machine per run, local web app, records in memory, scripted agent; the builder did the steps of the passing run with the owner's agreement. Not part of this verification: staging, the hosted worker or real database together with a real machine, a real model.
 
 ### S7-T08 — Execution controls
 - **Status:** NOT STARTED
@@ -1184,14 +1184,14 @@ claimed as rerun.
 - **Notes:** none.
 
 ### S7-T09 — Human-versus-agent action attribution
-- **Status:** NOT STARTED
+- **Status:** VERIFIED (owner, 2026-12-31; scope below)
 - **Dependencies:** S7-T06
 - **Completion criteria:**
-  - [ ] Every action in a session records who performed it.
+  - [x] Every action in a session records who performed it.
 - **Evidence required:** audit rows.
-- **Current evidence:** offline: every action of a person is stored with that person's id in the task history: `docs/evidence/s7-t06-takeover-offline-2026-12-31.md`. No live run. The status waits for the owner.
+- **Current evidence:** offline: every action of a person is stored with that person's id in the task history: `docs/evidence/s7-t06-takeover-offline-2026-12-31.md`. One live run, all checks passed, but one defect found (Enter reported as failed) and fixed offline: `docs/evidence/s7-t06-live-20261231-run-6cf2d37c88b4/README.md`. The image with the fix is built. A second live run failed (3 of 9 checks): `docs/evidence/s7-t06-live-20261231-run-afb9f2a5ee6e/README.md`. The third passed all 9: `docs/evidence/s7-t06-live-20261231-run-085be569e5db/README.md`.
 - **Verification:** inspect a session with a takeover.
-- **Notes:** the client's page says "a person", without a name; design as S7-T06.
+- **Notes:** the client's page says "a person", without a name; design as S7-T06. Verified on the owner's decision: one real machine per run, local web app, records in memory, scripted agent; the builder did the steps of the passing run with the owner's agreement. Not part of this verification: staging, the hosted worker or real database together with a real machine, a real model. The record names the account, not whose hand it was.
 
 ---
 
@@ -1327,11 +1327,21 @@ When asked to update Nexoro's progress:
 
 ## Progress history (newest first)
 
+### 2026-12-31 — S7-T06, S7-T07, S7-T09 verified: a person uses an agent's computer
+- **Affected tasks:** S7-T06, S7-T07 and S7-T09 move NOT STARTED to VERIFIED on the owner's decision; count 94 to 97 of 109 (Stage 7: 6 of 9).
+- **Evidence:** the third live run, 9 of 9 checks on one real machine: `docs/evidence/s7-t06-live-20261231-run-085be569e5db/`. The first run found a defect (fixed) and the second failed; both are recorded in the entry below.
+- **Not done:** staging (migration `tk1_0001`, a private worker service, desktops on), each with its own approval.
+
 ### 2026-12-31 — S7-T06, S7-T07, S7-T09: pause an agent and use its computer (offline)
 - **Affected tasks:** S7-T06, S7-T07 and S7-T09 (statuses unchanged until the owner decides; the count stays 94 of 109).
 - **Change:** owners and members pause and continue a working desktop agent; an owner can click, type, press three keys and scroll on its computer and gives it back; the agent goes on with its conversation. Every step is in the task history, without typed text. New migration `tk1_0001`, not applied anywhere but on local test databases. No new dependency or setting.
 - **Evidence:** `docs/evidence/s7-t06-takeover-offline-2026-12-31.md`.
-- **Not done:** the new desktop image (the current one does not know keys and scroll), the live run (limit 19 of 19 used), staging.
+- **Afterwards:** the new desktop image was built at E2B and its own check used keys and scroll on the real screen (build `30ac32c8`).
+- **Live run:** limit raised to 20 by the owner, 20 used. 8 of 8 checks passed on a real machine; one defect found and fixed offline: `docs/evidence/s7-t06-live-20261231-run-6cf2d37c88b4/README.md`.
+- **Image with the fix:** built, build `8a0e400a`; its own check passed.
+- **Second live run:** limit raised to 21 by the owner, 21 used. FAILED, 3 of 9 checks: the click and the text never left the web page, and actions took 9 to 10 s. The page now says when a click does not count: `docs/evidence/s7-t06-live-20261231-run-afb9f2a5ee6e/README.md`.
+- **Third live run:** limit raised to 22 by the owner, 22 used. 9 of 9 checks passed with the fixes, 2.5 to 3.6 s per action; steps done by the builder with the owner's agreement: `docs/evidence/s7-t06-live-20261231-run-085be569e5db/README.md`.
+- **Not done:** staging.
 
 ### 2026-12-31 — S7-T03 verified: watching a real desktop
 - **Affected tasks:** S7-T03 moves IMPLEMENTED — UNVERIFIED to VERIFIED on the owner's decision; count 93 to 94 of 109 (Stage 7: 3 of 9). D2 updated.

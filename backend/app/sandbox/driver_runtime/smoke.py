@@ -25,6 +25,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from app.sandbox.browser_driver import RequestGate
 from app.sandbox.driver_runtime import engine, launcher, screen, start
 from app.sandbox.driver_runtime.config import (
     BROWSER_USER,
@@ -34,6 +35,7 @@ from app.sandbox.driver_runtime.config import (
     SCREEN_HEIGHT,
     SCREEN_WIDTH,
 )
+from app.sandbox.egress import EgressPolicy
 
 NAV_MS = 15_000
 SETTLE_MS = 5_000
@@ -44,7 +46,9 @@ PAGES = {
     "/aligned": b"<html><style>html{background:#f00}*{position:absolute;margin:0}"
     b"p{left:600px;top:300px;width:10px;height:10px;background:#00f}input{left:100px;top:600px}"
     b"</style><p></p><input></html>",
+    "/keys": b'<html><body style="height:3000px"><form action="/second"><input><button>Go</button></form></body></html>',
 }
+KEYS_JS = "() => [document.querySelector('input').value, document.activeElement.tagName]"
 RED, BLUE = b"\xff\x00\x00", b"\x00\x00\xff"
 POINTS = {  # of "/aligned": the corners of the screen, and the blue square from inside and outside
     (0, 0): RED, (SCREEN_WIDTH - 1, 0): RED, (0, SCREEN_HEIGHT - 1): RED,
@@ -56,7 +60,7 @@ STILL_PICTURES = 6  # in a row, 0.4 s apart: longer than a text cursor's blink
 
 class _Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802 - the http.server contract
-        body = PAGES.get(self.path)
+        body = PAGES.get(self.path.partition("?")[0])
         self.send_response(200 if body is not None else 404)
         self.send_header("Content-Type", "text/html")
         self.send_header("Content-Length", str(len(body or b"")))
@@ -65,6 +69,13 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, *args: Any) -> None:
         return None
+
+
+class _Local(RequestGate):
+    """The engine's gate, for our own pages on 127.0.0.1 (the real policy accepts HTTPS only)."""
+
+    def request(self, method: str, url: str) -> bool:
+        return url.startswith(f"http://{LOOPBACK}:")
 
 
 class _Server(socketserver.ThreadingTCPServer):
@@ -130,7 +141,7 @@ def kiosk_checks(
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
     """A desktop as the engine opens it: a point of the picture is that point of the page, a waiting page
-    stays the same picture, and a click at a point reaches the page."""
+    stays the same picture, and a click at a point, the keys and the scroll of a person reach the page."""
     page = engine.desktop_page(context)
     page.goto(base + "aligned", wait_until="domcontentloaded", timeout=NAV_MS)
     for _ in range(20):  # the first paint takes a moment
@@ -156,6 +167,20 @@ def kiosk_checks(
     box = page.get_by_text("Next page").bounding_box(timeout=SETTLE_MS)
     page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     page.wait_for_url("**/second", timeout=SETTLE_MS)
+    page.goto(base + "keys", wait_until="domcontentloaded", timeout=NAV_MS)
+    page.focus("input")
+    page.keyboard.insert_text("ab")
+    page.keyboard.press("Backspace")
+    page.keyboard.press("Tab")
+    if (got := page.evaluate(KEYS_JS)) != ["a", "BUTTON"]:
+        raise AssertionError(f"the keys did not arrive: {got}")
+    page.mouse.wheel(0, 400)
+    page.wait_for_function("() => window.scrollY > 0", timeout=SETTLE_MS)
+    # on the button: opens the next page, which the engine must be able to read while it opens
+    reader = engine.PlaywrightEngine(None, None, context, page, _Local(EgressPolicy(())))
+    reader.press("Enter", _Local(EgressPolicy(())))
+    reader.snapshot()
+    page.wait_for_url("**/second?", timeout=SETTLE_MS)
 
 
 def wipe(home: Path, temp: Path = Path("/tmp")) -> None:  # noqa: S108 - Chromium's own temp folders in the image

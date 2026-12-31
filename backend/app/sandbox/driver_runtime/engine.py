@@ -108,6 +108,7 @@ INTERRUPTED_RETRIES, INTERRUPTED_BACKOFF = (
     5,
     0.5,
 )  # at most 2.5 s of waiting, for that one error only
+READS = 5  # of one page, while it keeps changing; a real browser needed three
 SLEEP: Callable[[float], None] = time.sleep  # replaceable in tests
 MAX_FAILED = 20  # failed-request URLs remembered per action
 DOWNLOAD_STARTING = (
@@ -387,13 +388,21 @@ class PlaywrightEngine:
             return  # nothing navigated, or it is still loading: the observation shows what is there
 
     def _read(self) -> RawPage:
-        try:
-            url = str(self._page.url)
-            title = str(self._page.title())[:MAX_TITLE]
-            text = str(self._page.evaluate(TEXT_JS))
-            found = self._page.eval_on_selector_all(INTERACTIVE, ENUM_JS)
-        except Exception:
-            raise DriverRefusal("observation_failed") from None
+        """The page, read under ONE address. A page that opens meanwhile breaks the reading, or is read while
+        the browser still reports the old address, which the caller judges: then it is read again."""
+        for _ in range(READS):
+            try:
+                url = str(self._page.url)
+                title = str(self._page.title())[:MAX_TITLE]
+                text = str(self._page.evaluate(TEXT_JS))
+                found = self._page.eval_on_selector_all(INTERACTIVE, ENUM_JS)
+                if str(self._page.url) == url:
+                    break
+            except Exception:  # noqa: S110 - usually "execution context was destroyed": the page changed
+                pass
+            self._settle()
+        else:
+            raise DriverRefusal("observation_failed")
         elements: list[Element] = []
         self._index = {}
         for item in found[:MAX_REFS]:

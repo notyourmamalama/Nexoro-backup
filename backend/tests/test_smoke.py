@@ -237,10 +237,31 @@ def kiosk(monkeypatch: pytest.MonkeyPatch, **over: Any) -> list[Any]:
     did: list[Any] = []
 
     class Kiosk(FakePage):
-        mouse = type("M", (), {"click": lambda self, x, y: did.append((x, y))})()
+        mouse = type(
+            "M",
+            (),
+            {
+                "click": lambda self, x, y: did.append((x, y)),
+                "wheel": lambda self, x, y: did.append(("wheel", y)),
+            },
+        )()
+        keyboard = type(
+            "K",
+            (),
+            {
+                "insert_text": lambda self, text: did.append(text),
+                "press": lambda self, key: did.append(key),
+            },
+        )()
 
-        def evaluate(self, script: str) -> bool:
+        def evaluate(self, script: str) -> Any:
+            if script == smoke.KEYS_JS:
+                return over.get("keys", ["a", "BUTTON"])
             return bool(over.get("fills", True))
+
+        def wait_for_function(self, script: str, **kw: Any) -> None:
+            if not over.get("scrolls", True):
+                raise TimeoutError("scroll")
 
         def focus(self, selector: str) -> None:
             did.append(selector)
@@ -251,6 +272,20 @@ def kiosk(monkeypatch: pytest.MonkeyPatch, **over: Any) -> list[Any]:
         def wait_for_url(self, url: str, **kw: Any) -> None:
             did.append(url)
 
+    class Reader:
+        def __init__(self, *args: Any) -> None:
+            assert args[-1].request("GET", "http://127.0.0.1:1/second")
+            assert not args[-1].request("GET", "https://example.org/")
+
+        def press(self, key: str, gate: Any) -> None:
+            did.append(key)
+
+        def snapshot(self) -> None:
+            if not over.get("reads", True):
+                raise RuntimeError("observation_failed")
+            did.append("read")
+
+    monkeypatch.setattr(smoke.engine, "PlaywrightEngine", Reader)
     monkeypatch.setattr(smoke.engine, "desktop_page", lambda context: Kiosk())
     smoke.kiosk_checks(
         None, "http://127.0.0.1:1/", sleep=lambda s: None,
@@ -263,7 +298,10 @@ def kiosk(monkeypatch: pytest.MonkeyPatch, **over: Any) -> list[Any]:
 def test_the_kiosk_check_proves_alignment_a_still_picture_and_a_click_at_a_point(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert kiosk(monkeypatch) == ["input", (38, 18), "**/second"]
+    assert kiosk(monkeypatch) == [
+        "input", (38, 18), "**/second",
+        "input", "ab", "Backspace", "Tab", ("wheel", 400), "Enter", "read", "**/second?",
+    ]  # fmt: skip
     notice = iter(["a", "b", *["same"] * 6])  # something that fades first is waited for
     assert kiosk(monkeypatch, picture=lambda: {"image": next(notice)})
 
@@ -281,6 +319,17 @@ def test_the_kiosk_check_fails_on_a_shifted_page_a_blinking_cursor_or_a_page_tha
         kiosk(monkeypatch, picture=lambda: {"image": str(next(blink) // 2 % 2)})
     with pytest.raises(AssertionError, match="cover the screen"):
         kiosk(monkeypatch, fills=False)
+
+
+def test_the_kiosk_check_fails_when_a_key_or_the_scroll_does_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(AssertionError, match="keys did not arrive"):
+        kiosk(monkeypatch, keys=["ab", "INPUT"])
+    with pytest.raises(TimeoutError, match="scroll"):
+        kiosk(monkeypatch, scrolls=False)
+    with pytest.raises(RuntimeError, match="observation_failed"):
+        kiosk(monkeypatch, reads=False)
 
 
 def test_one_point_of_the_screen_is_read_from_a_one_pixel_picture(

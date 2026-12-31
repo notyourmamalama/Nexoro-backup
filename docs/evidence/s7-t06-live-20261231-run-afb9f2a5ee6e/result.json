@@ -1,0 +1,58 @@
+{
+  "scope": "in-memory repositories; not the hosted worker, API or PostgreSQL",
+  "template": "nexoro-desktop",
+  "seconds_per_action": [
+    10.25,
+    9.03
+  ],
+  "refused": [],
+  "run_seconds": 199.7,
+  "ledger_attempts": 21,
+  "checks": [
+    {
+      "name": "the agent was paused, given back and finished",
+      "ok": true,
+      "detail": "['paused', 'completed']"
+    },
+    {
+      "name": "a click, a text, a key and a scroll of the owner arrived on the machine",
+      "ok": false,
+      "detail": "['scroll', 'key']"
+    },
+    {
+      "name": "the agent found the screen changed by the owner",
+      "ok": false,
+      "detail": ""
+    },
+    {
+      "name": "every action of the owner was answered with a picture, or needed a text field first",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "nobody else could take control or click",
+      "ok": true,
+      "detail": "{\"member_a takes control\": 403, \"member_a clicks\": 403, \"viewer_a takes control\": 403, \"viewer_a clicks\": 403, \"outsider takes control\": 404, \"outsider clicks\": 404}"
+    },
+    {
+      "name": "the history has the pause, the control, every action and the hand-back, all by the owner",
+      "ok": true,
+      "detail": "['scroll', 'key']"
+    },
+    {
+      "name": "the typed text is in no result, audit or history",
+      "ok": false,
+      "detail": ""
+    },
+    {
+      "name": "one machine for both halves, destroyed, and none runs at the provider",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no key in results, audit or history",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

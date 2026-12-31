@@ -36,6 +36,15 @@ The database rules ran on a local PostgreSQL 17. No E2B machine, no model provid
 
 ## Not done
 
-- **A real machine.** The current desktop image does not know keys and scroll and must be built again. How long a click takes
-  there is an estimate (2 to 4 seconds). Staging.
+- **A person on a real machine.** How long a click takes there is an estimate (2 to 4 seconds). Staging.
 - The page says "a person", not which one; the person's id is in the history record.
+
+## Afterwards, the same day: the new desktop image, and the live run prepared
+
+- **Image** `nexoro-desktop` (`vnvrcz4eoflghd7qgje6`), build `30ac32c8-09ea-47ee-b028-926561d619fc`, ready in 60 s, started and
+  approved by the owner. The build's own check (`smoke.py`) now also types, presses Backspace, Tab and Enter and scrolls on the
+  real virtual screen, and a build fails if one of them does nothing: `nexoro-smoke-ok` twice. The price is in the E2B console.
+- **Live run** `backend/tests/live/test_e2b_takeover_live.py`: run later that day, see
+  `s7-t06-live-20261231-run-6cf2d37c88b4/README.md`. It starts the
+  machine only after the owner has signed in to the local page. Offline twin: `backend/tests/test_takeover_live_offline.py`,
+  3 passed. Rehearsed once in the browser with a pretend machine by the builder: all 8 checks passed.
