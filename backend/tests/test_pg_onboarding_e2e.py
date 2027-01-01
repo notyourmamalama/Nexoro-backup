@@ -66,12 +66,13 @@ def test_a_client_goes_from_an_invitation_to_a_completed_task_with_no_script(
 
         # 1. staff type the owner's email: invitation, client, Lead Agent and worker enrolment
         done = invite_tenant(
-            InviteTenantRequest(email="  New.Owner@Client.Example "),
+            InviteTenantRequest(name="Acme", email="  New.Owner@Client.Example "),
             AdminPrincipal(user_id=staff.user),
             repo,
             inviter,
         )
         tenant, owner = done.tenant_id, done.owner_user_id
+        assert done.name_saved
         assert owner == invited
         assert rows(cluster, "SELECT role FROM nexoro.memberships WHERE tenant_id = %s ORDER BY role", [tenant]) == [("member",), ("owner",)]  # fmt: skip
 

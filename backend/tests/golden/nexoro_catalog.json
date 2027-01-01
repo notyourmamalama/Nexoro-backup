@@ -1709,6 +1709,7 @@
    "SELECT",
    false,
    [
+    "created_at",
     "id",
     "status"
    ]
@@ -1948,6 +1949,39 @@
    false,
    [
     "created_at"
+   ]
+  ],
+  [
+   "nexoro.workspace_names",
+   "nexoro_admin_definer",
+   "INSERT",
+   false,
+   [
+    "name",
+    "set_by",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.workspace_names",
+   "nexoro_admin_definer",
+   "SELECT",
+   false,
+   [
+    "name",
+    "number",
+    "tenant_id"
+   ]
+  ],
+  [
+   "nexoro.workspace_names",
+   "nexoro_app",
+   "INSERT",
+   false,
+   [
+    "name",
+    "set_by",
+    "tenant_id"
    ]
   ]
  ],
@@ -4423,6 +4457,21 @@
    "PRIMARY KEY (id)"
   ],
   [
+   "nexoro.workspace_names",
+   "workspace_names_clean",
+   "CHECK (((name = btrim(name)) AND ((length(name) >= 1) AND (length(name) <= 80)) AND (name !~ ((((((((((((((((((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || chr(173)) || chr(1564)) || chr(8203)) || chr(8206)) || '-'::text) || chr(8207)) || chr(8232)) || '-'::text) || chr(8238)) || chr(8288)) || '-'::text) || chr(8303)) || chr(65279)) || chr(917504)) || '-'::text) || chr(917631)) || ']'::text))))"
+  ],
+  [
+   "nexoro.workspace_names",
+   "workspace_names_pkey",
+   "PRIMARY KEY (number)"
+  ],
+  [
+   "nexoro.workspace_names",
+   "workspace_names_tenant_id_fkey",
+   "FOREIGN KEY (tenant_id) REFERENCES nexoro.tenants(id)"
+  ],
+  [
    "nexoro_migrations.alembic_version",
    "alembic_version_pkc",
    "PRIMARY KEY (version_num)"
@@ -4590,6 +4639,13 @@
    "nexoro_app"
   ],
   [
+   "nexoro_admin.list_tenants(p_status text, p_tenant uuid, p_limit integer, p_offset integer)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
    "nexoro_admin.monitor_task(p_tenant uuid, p_task uuid)",
    "nexoro_admin_definer",
    true,
@@ -4675,6 +4731,13 @@
   ],
   [
    "nexoro_admin.set_tenant_status(p_tenant uuid, p_status text, p_reason text)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.set_workspace_name(p_tenant uuid, p_name text)",
    "nexoro_admin_definer",
    true,
    "{\"search_path=pg_catalog, pg_temp\"}",
@@ -5564,6 +5627,16 @@
    "nexoro.users",
    "users_pkey",
    "CREATE UNIQUE INDEX users_pkey ON nexoro.users USING btree (id)"
+  ],
+  [
+   "nexoro.workspace_names",
+   "workspace_names_newest",
+   "CREATE INDEX workspace_names_newest ON nexoro.workspace_names USING btree (tenant_id, number DESC)"
+  ],
+  [
+   "nexoro.workspace_names",
+   "workspace_names_pkey",
+   "CREATE UNIQUE INDEX workspace_names_pkey ON nexoro.workspace_names USING btree (number)"
   ],
   [
    "nexoro_migrations.alembic_version",
@@ -7405,6 +7478,15 @@
    null
   ],
   [
+   "nexoro.tenants",
+   "wn1_staff_tenants_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "((( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)) = '00000000-0000-0000-0000-000000000000'::uuid) AND (EXISTS ( SELECT 1\n   FROM nexoro.users u\n  WHERE ((u.id = ( SELECT c.user_id\n           FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))) AND u.is_active AND u.is_platform_admin))))",
+   null
+  ],
+  [
    "nexoro.token_budgets",
    "ad1_token_budgets_insert",
    "PERMISSIVE",
@@ -7645,6 +7727,42 @@
    "{nexoro_auth_definer}",
    "SELECT",
    "(id = ( SELECT c.user_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   null
+  ],
+  [
+   "nexoro.workspace_names",
+   "wn1_app_insert",
+   "PERMISSIVE",
+   "{nexoro_app}",
+   "INSERT",
+   null,
+   "((tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id)) AND (( SELECT nexoro_sec.current_tenant_role() AS current_tenant_role) = 'owner'::text))"
+  ],
+  [
+   "nexoro.workspace_names",
+   "wn1_app_select",
+   "PERMISSIVE",
+   "{nexoro_app}",
+   "SELECT",
+   "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))",
+   null
+  ],
+  [
+   "nexoro.workspace_names",
+   "wn1_staff_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))"
+  ],
+  [
+   "nexoro.workspace_names",
+   "wn1_staff_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "((tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))) OR ((( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)) = '00000000-0000-0000-0000-000000000000'::uuid) AND (EXISTS ( SELECT 1\n   FROM nexoro.users u\n  WHERE ((u.id = ( SELECT c.user_id\n           FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))) AND u.is_active AND u.is_platform_admin)))))",
    null
   ]
  ],
@@ -8068,6 +8186,20 @@
    "nexoro_owner",
    true,
    true
+  ],
+  [
+   "nexoro.workspace_names",
+   "r",
+   "nexoro_owner",
+   true,
+   true
+  ],
+  [
+   "nexoro.workspace_names_number_seq",
+   "S",
+   "nexoro_owner",
+   false,
+   false
   ],
   [
    "nexoro_migrations.alembic_version",
@@ -8521,6 +8653,12 @@
   ],
   [
    "nexoro.usage_records",
+   "nexoro_app",
+   "SELECT",
+   false
+  ],
+  [
+   "nexoro.workspace_names",
    "nexoro_app",
    "SELECT",
    false

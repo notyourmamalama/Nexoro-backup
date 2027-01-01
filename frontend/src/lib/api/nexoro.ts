@@ -96,6 +96,21 @@ export type TaskResult = {
 const tenant = (id: string) => `/api/v1/client/tenants/${encodeURIComponent(id)}`;
 
 export const getMe = () => apiFetch<Me>("/api/v1/me");
+
+/** Null until someone gives the workspace a name. */
+export const getWorkspaceName = async (t: string): Promise<string | null> =>
+  (await apiFetch<{ name: string | null }>(`${tenant(t)}/profile`)).name;
+/** Only an owner may; 204 has no JSON body, so this uses the raw call. */
+export const renameWorkspace = async (t: string, name: string): Promise<void> => {
+  await apiBlob(`${tenant(t)}/profile`, { method: "PUT", body: { name } });
+};
+export const workspaceLabel = (name: string | null | undefined, id: string): string =>
+  name ?? `Workspace ${id.slice(0, 8)}`;
+/** A name as it will be stored, or null when it has the wrong length. The server checks the characters. */
+export function workspaceName(text: string): string | null {
+  const name = text.trim();
+  return name !== "" && [...name].length <= 80 ? name : null;
+}
 export const listAgents = (t: string) => apiFetch<Agent[]>(`${tenant(t)}/agents`);
 export const listConversations = (t: string) =>
   apiFetch<Conversation[]>(`${tenant(t)}/conversations`);

@@ -56,6 +56,7 @@ from app.tasks.postgres import PostgresTaskRepository
 from app.tasks.repository import TaskRepository
 from app.usage.postgres import PostgresUsageRepository
 from app.usage.repository import UsageRepository
+from app.workspace_names import WorkspaceNames
 
 
 def create_app(
@@ -91,6 +92,7 @@ def create_app(
     owner_inviter: SupabaseInviter | None = None,
     screen_client: ScreenClient | None = None,
     evidence: Evidence | None = None,
+    workspace_names: WorkspaceNames | None = None,
 ) -> FastAPI:
     """Build the API application. Tests pass explicit ``Settings``.
 
@@ -178,6 +180,7 @@ def create_app(
     app.state.usage_repository = usage
     app.state.sandbox_repository = sandbox
     app.state.evidence = evidence  # none: pictures of an agent's work are not kept
+    app.state.workspace_names = workspace_names  # none: reading or changing the name answers 503
     app.state.screen_client = screen_client  # none: no computer action can be approved
     app.state.file_repository = files
     app.state.file_storage = file_storage

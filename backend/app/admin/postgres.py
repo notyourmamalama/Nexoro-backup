@@ -37,7 +37,9 @@ from app.db.tenant_context import (
     SubscriptionRead,
     TenantContextSigner,
     TenantCreation,
+    TenantListRead,
     TenantStatusChange,
+    WorkspaceNameChange,
 )
 from app.skills.errors import ConflictError, InvalidReferenceError
 from app.usage.budget_sql import MAX_LIMIT
@@ -61,6 +63,8 @@ _SET_PLAN = "SELECT nexoro_admin.set_plan(%s, %s, %s, %s, %s, %s, %s)"
 _SET_SUBSCRIPTION = "SELECT nexoro_admin.set_subscription(%s, %s, %s, %s)"
 _READ_SUBSCRIPTION = "SELECT nexoro_admin.read_subscription(%s)"
 _LIST_PLANS = "SELECT nexoro_admin.list_plans()"
+_SET_NAME = "SELECT nexoro_admin.set_workspace_name(%s, %s)"
+_LIST_TENANTS = "SELECT nexoro_admin.list_tenants(%s, %s, %s, %s)"
 _PERMISSION_SQL = {
     "set_channel_access": "SELECT nexoro_admin.set_channel_access(%s, %s, %s, %s)",
     "remove_channel_access": "SELECT nexoro_admin.remove_channel_access(%s, %s, %s)",
@@ -147,6 +151,15 @@ class AdminTenantRepository(Protocol):
     def set_subscription(self, staff_user_id: UUID, change: SubscriptionChange) -> None: ...
     def read_subscription(self, staff_user_id: UUID, tenant_id: UUID) -> dict[str, Any]: ...
     def list_plans(self, staff_user_id: UUID) -> list[dict[str, Any]]: ...
+    def set_name(self, staff_user_id: UUID, tenant_id: UUID, name: str) -> None: ...
+    def list_tenants(
+        self,
+        staff_user_id: UUID,
+        status: str | None,
+        tenant_id: UUID | None,
+        limit: int,
+        offset: int,
+    ) -> dict[str, Any]: ...
 
     def monitor_tenant(
         self, staff_user_id: UUID, tenant_id: UUID, window: int
@@ -396,6 +409,22 @@ class PostgresAdminTenantRepository:
 
     def list_plans(self, staff_user_id: UUID) -> list[dict[str, Any]]:
         return list(self._signed(staff_user_id, NIL_TENANT, _LIST_PLANS, (), billing=PlanList()))
+
+    def set_name(self, staff_user_id: UUID, tenant_id: UUID, name: str) -> None:
+        change = WorkspaceNameChange(tenant_id, name)
+        self._signed(staff_user_id, tenant_id, _SET_NAME, (tenant_id, name), workspace=change)
+
+    def list_tenants(
+        self,
+        staff_user_id: UUID,
+        status: str | None,
+        tenant_id: UUID | None,
+        limit: int,
+        offset: int,
+    ) -> dict[str, Any]:
+        args = (status, tenant_id, limit, offset)
+        read = TenantListRead(*args)
+        return dict(self._signed(staff_user_id, NIL_TENANT, _LIST_TENANTS, args, workspace=read))
 
     def _signed(
         self, staff_user_id: UUID, scope: UUID, sql: str, args: tuple[Any, ...], **claim: Any

@@ -17,6 +17,7 @@ import {
   DataTable,
   Field,
   Icon,
+  ClientName,
   Id,
   must,
   Note,
@@ -293,7 +294,7 @@ export function StudioAudit() {
             {
               label: "Workspace",
               cell: (a) =>
-                a.tenant ? <Id value={a.tenant} /> : <span className="st-muted">none</span>,
+                a.tenant ? <ClientName id={a.tenant} /> : <span className="st-muted">none</span>,
             },
           ]}
         />
@@ -321,7 +322,7 @@ export function StudioApprovals() {
           rowKey={(r) => r.id}
           empty="No task is waiting in the workspaces you have read."
           columns={[
-            { label: "Workspace", cell: (r) => <Id value={r.id} /> },
+            { label: "Workspace", cell: (r) => <ClientName id={r.id} /> },
             {
               label: "Tasks waiting",
               cell: (r) => <span className="st-num">{count(r.waiting)}</span>,

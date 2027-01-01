@@ -1,18 +1,19 @@
 /** Master Studio access. The server decides who is staff (`GET /api/v1/admin/me`); the page only shows its answer. */
 
 import { ApiError, apiBlob, apiFetch } from "./client";
+import { workspaceName } from "./nexoro";
 
 export type AdminMe = { user_id: string; is_platform_admin: boolean };
 export type StudioAccess = { kind: "staff" } | { kind: "refused" } | { kind: "error" };
 
 export const getAdminMe = () => apiFetch<AdminMe>("/api/v1/admin/me");
 
-type ClientTerms = { status: "active" | "suspended"; token_limit: number | null };
+type ClientTerms = { name: string; status: "active" | "suspended"; token_limit: number | null };
 /** An owner who already has an account (by user id), or one to invite by email. */
 export type NewClient = ClientTerms & ({ owner_user_id: string } | { email: string });
 
 export const createClient = (client: NewClient) =>
-  apiFetch<{ tenant_id: string }>(
+  apiFetch<{ tenant_id: string; name_saved: boolean }>(
     "email" in client ? "/api/v1/admin/tenants/invite" : "/api/v1/admin/tenants",
     { method: "POST", body: client },
   );
@@ -23,7 +24,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isId = (text: string): boolean => UUID.test(text);
 
 /** The form's text as the request body, or why it cannot be sent. The server checks everything again. */
-export function newClient(owner: string, status: string, limit: string): NewClient | string {
+export function newClient(
+  called: string,
+  owner: string,
+  status: string,
+  limit: string,
+): NewClient | string {
+  const name = workspaceName(called);
+  if (name === null) return "Give the client's name, 1 to 80 characters.";
   const id = owner.trim();
   const invite = id.includes("@");
   if (invite ? !EMAIL.test(id) : !UUID.test(id))
@@ -34,8 +42,8 @@ export function newClient(owner: string, status: string, limit: string): NewClie
   if (token_limit !== null && !(Number.isInteger(token_limit) && token_limit >= 1))
     return "The token limit must be a whole number of at least 1, or empty for none.";
   return invite
-    ? { email: id.toLowerCase(), status, token_limit }
-    : { owner_user_id: id.toLowerCase(), status, token_limit };
+    ? { name, email: id.toLowerCase(), status, token_limit }
+    : { name, owner_user_id: id.toLowerCase(), status, token_limit };
 }
 
 /** Only an answer that says staff opens the shell. The server's refusal (403) is shown as a refusal; any other
@@ -453,18 +461,30 @@ export const enrolWorker = async (tenant: string): Promise<void> => {
   await apiBlob(`/api/v1/admin/tenants/${tenant}/dispatch`, { method: "POST" });
 };
 
-/** One page of the platform's workspaces, newest first, and how many there are. The server never sends a name or owner. */
+/** One page of the platform's workspaces, newest first, and how many there are. The server never sends the owner. */
 export type WorkspaceList = {
   active: number;
   suspended: number;
-  tenants: { id: string; status: "active" | "suspended"; created_at: string }[];
+  tenants: ClientRow[];
+};
+export type ClientRow = {
+  id: string;
+  name: string | null;
+  status: "active" | "suspended";
+  created_at: string;
 };
 
 /** Every read is audited, so call it when a page opens or on request, never on a timer. */
-export const listWorkspaces = (status: string, limit: number, offset: number) =>
-  apiFetch<WorkspaceList>(
-    `/api/v1/admin/tenants?limit=${limit}&offset=${offset}${status === "all" ? "" : `&status=${status}`}`,
-  );
+export const listWorkspaces = (status: string, limit: number, offset: number, only?: string) => {
+  const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  if (status !== "all") query.set("status", status);
+  if (only) query.set("tenant_id", only);
+  return apiFetch<WorkspaceList>(`/api/v1/admin/tenants?${query}`);
+};
+
+export const renameClient = async (tenant: string, name: string): Promise<void> => {
+  await apiBlob(`/api/v1/admin/tenants/${tenant}/name`, { method: "PUT", body: { name } });
+};
 
 export type MonitoredAgent = {
   id: string;

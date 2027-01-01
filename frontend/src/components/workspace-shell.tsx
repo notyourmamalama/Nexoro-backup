@@ -9,6 +9,7 @@ import { CommandSearch } from "@/components/command-search";
 import { Notifications } from "@/components/dashboard-view";
 import { Icon, type IconName } from "@/components/icon";
 import { OfficeProvider, useOffice } from "@/components/office-provider";
+import { workspaceLabel } from "@/lib/api/nexoro";
 import { signOutAndLeave } from "@/lib/auth/session";
 
 type Item = readonly [path: string, label: string, icon: IconName];
@@ -205,7 +206,7 @@ const leave = (e: React.MouseEvent<HTMLElement>) => {
 };
 
 function Toolbar() {
-  const { tenantId, tasks, approvals, waiting, me, now } = useOffice();
+  const { tenantId, tasks, approvals, waiting, me, name, now } = useOffice();
   const path = usePathname();
   const root = `/app/${tenantId}`;
   const role = me?.memberships.find((m) => m.tenant_id === tenantId)?.role;
@@ -260,7 +261,8 @@ function Toolbar() {
         <Icon name="person" />
       </button>
       <div id="account" popover="auto" onClick={leave} className={`${menu} text-sm`}>
-        <p className="font-medium capitalize">{role ?? "Signed in"}</p>
+        <p className="font-medium break-words">{workspaceLabel(name, tenantId)}</p>
+        <p className="text-xs text-(--muted) capitalize">{role ?? "Signed in"}</p>
         {me ? <p className="text-xs text-(--muted)">Account {me.user_id.slice(0, 8)}</p> : null}
         <ul className="mt-3 flex flex-col gap-1 border-t border-(--line) pt-3">
           {me && me.memberships.length > 1 ? (
@@ -292,8 +294,10 @@ function Toolbar() {
 
       <div className="flex items-center gap-3 border-l border-(--line) pl-3 sm:pl-4">
         <span className="hidden text-right text-xs xl:block">
-          <span className="block text-sm font-medium">Your AI office</span>
-          <span className="block text-(--muted)">Workspace {tenantId.slice(0, 8)}</span>
+          <span className="block max-w-[14rem] truncate text-sm font-medium">
+            {workspaceLabel(name, tenantId)}
+          </span>
+          <span className="block text-(--muted)">Your AI office</span>
         </span>
         <Mark size={40} />
       </div>

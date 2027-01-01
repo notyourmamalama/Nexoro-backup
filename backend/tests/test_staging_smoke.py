@@ -185,7 +185,7 @@ def test_redirects_are_never_followed_so_the_token_cannot_leave_the_named_host()
 OWNER = str(uuid4())
 
 
-def test_create_tenant_posts_only_the_owner_to_the_admin_route_and_prints_no_token(
+def test_create_tenant_posts_the_owner_and_a_name_to_the_admin_route_and_prints_no_token(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     api = Api()
@@ -199,7 +199,8 @@ def test_create_tenant_posts_only_the_owner_to_the_admin_route_and_prints_no_tok
     code = smoke.main(["create-tenant", "--api", BASE, "--owner", OWNER], call=call, token=TOKEN)
     out = capsys.readouterr().out
     assert code == 0 and "11111111-1111-1111-1111-111111111111" in out and TOKEN not in out
-    assert api.calls == [(BASE, "POST", "/api/v1/admin/tenants", TOKEN, {"owner_user_id": OWNER})]
+    body = {"owner_user_id": OWNER, "name": "Smoke test"}
+    assert api.calls == [(BASE, "POST", "/api/v1/admin/tenants", TOKEN, body)]
 
 
 def test_create_tenant_refuses_a_bad_owner_and_a_non_201(

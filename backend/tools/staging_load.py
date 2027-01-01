@@ -99,7 +99,13 @@ def wake(base: str, call: Transport, sleep: Callable[[float], None] = time.sleep
 def ensure_clients(base: str, token: str, owner: str, call: Transport, state: Path) -> list[Any]:
     clients = json.loads(state.read_text("utf-8")) if state.exists() else []
     while len(clients) < CLIENTS:
-        status, made = call(base, "POST", "/api/v1/admin/tenants", token, {"owner_user_id": owner})
+        status, made = call(
+            base,
+            "POST",
+            "/api/v1/admin/tenants",
+            token,
+            {"owner_user_id": owner, "name": "Load test"},
+        )
         _expect(status, 201, "create a test client")
         clients.append({"tenant": made["tenant_id"]})
         state.write_text(json.dumps(clients), "utf-8")  # at once: a client is never made twice

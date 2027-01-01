@@ -74,7 +74,8 @@ export function WithWorkspace({
 }: {
   children: (tenant: string, snapshot: Snapshot) => ReactNode;
 }) {
-  const { saved, current, setCurrent } = useStudio();
+  const { saved, names, current, setCurrent } = useStudio();
+  const label = (id: string) => (names[id] ? `${names[id]} (${id.slice(0, 8)})` : id);
   const tenant = current ?? saved[0]?.id ?? null;
   return (
     <>
@@ -86,9 +87,13 @@ export function WithWorkspace({
               value={tenant ?? ""}
               onChange={(e) => setCurrent(e.target.value)}
             >
-              {tenant && !saved.some((s) => s.id === tenant) ? <option>{tenant}</option> : null}
+              {tenant && !saved.some((s) => s.id === tenant) ? (
+                <option value={tenant}>{label(tenant)}</option>
+              ) : null}
               {saved.map((s) => (
-                <option key={s.id}>{s.id}</option>
+                <option key={s.id} value={s.id}>
+                  {label(s.id)}
+                </option>
               ))}
             </select>
           </Field>

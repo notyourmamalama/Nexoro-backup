@@ -24,6 +24,9 @@ class Recorder:
         self.calls.append((staff, owner, status, limit))
         return self.tenant
 
+    def set_name(self, staff: UUID, tenant: UUID, name: str) -> None:
+        pass
+
     def enroll_dispatch(self, staff: UUID, tenant: UUID) -> UUID:
         if self.fail_enrol:
             raise RuntimeError("no")
@@ -44,7 +47,7 @@ def post(world: World, token: str | None, body: object) -> int:
 def test_only_staff_may_create_and_nothing_is_called_for_anyone_else(world: World) -> None:
     repo = Recorder()
     world.app.state.admin_tenants = repo
-    body = {"owner_user_id": str(uuid4())}
+    body = {"name": "Acme", "owner_user_id": str(uuid4())}
     assert post(world, None, body) == 401
     for user in ("owner_a", "member_a", "viewer_a", "outsider"):
         assert post(world, world.tokens[user], body) == 403
@@ -58,12 +61,20 @@ def test_staff_gets_the_new_id_and_the_repository_gets_the_caller_and_the_detail
     world.app.state.admin_tenants = repo
     response = world.client.post(
         URL,
-        json={"owner_user_id": str(owner), "status": "suspended", "token_limit": 5000},
+        json={
+            "name": "Acme",
+            "owner_user_id": str(owner),
+            "status": "suspended",
+            "token_limit": 5000,
+        },
         headers={"Authorization": f"Bearer {world.tokens['admin']}"},
     )
-    assert response.status_code == 201 and response.json() == {"tenant_id": str(repo.tenant)}
+    assert response.status_code == 201 and response.json() == {
+        "tenant_id": str(repo.tenant),
+        "name_saved": True,
+    }
     assert repo.calls == [(ADMIN_ID, owner, "suspended", 5000)]
-    assert post(world, world.tokens["admin"], {"owner_user_id": str(owner)}) == 201
+    assert post(world, world.tokens["admin"], {"name": "Acme", "owner_user_id": str(owner)}) == 201
     assert repo.calls[-1] == (ADMIN_ID, owner, "active", None)  # the defaults
 
 
@@ -71,11 +82,15 @@ def test_staff_gets_the_new_id_and_the_repository_gets_the_caller_and_the_detail
     "body",
     [
         {},
-        {"owner_user_id": "not-a-uuid"},
-        {"owner_user_id": str(uuid4()), "status": "deleted"},
-        {"owner_user_id": str(uuid4()), "token_limit": 0},
-        {"owner_user_id": str(uuid4()), "token_limit": 10**13},
-        {"owner_user_id": str(uuid4()), "is_platform_admin": True},  # unknown fields are refused
+        {"name": "Acme", "owner_user_id": "not-a-uuid"},
+        {"name": "Acme", "owner_user_id": str(uuid4()), "status": "deleted"},
+        {"name": "Acme", "owner_user_id": str(uuid4()), "token_limit": 0},
+        {"name": "Acme", "owner_user_id": str(uuid4()), "token_limit": 10**13},
+        {
+            "name": "Acme",
+            "owner_user_id": str(uuid4()),
+            "is_platform_admin": True,
+        },  # unknown fields are refused
     ],
 )
 def test_a_bad_body_is_refused_before_the_repository(world: World, body: object) -> None:
@@ -85,7 +100,7 @@ def test_a_bad_body_is_refused_before_the_repository(world: World, body: object)
 
 
 def test_a_clash_is_409_and_no_repository_is_503(world: World) -> None:
-    body = {"owner_user_id": str(uuid4())}
+    body = {"name": "Acme", "owner_user_id": str(uuid4())}
     assert post(world, world.tokens["admin"], body) == 503  # nothing installed
     repo = Recorder()
     repo.fail = ConflictError()
@@ -534,12 +549,14 @@ def test_a_new_client_is_listed_for_the_worker_and_a_failed_listing_says_how_to_
 ) -> None:
     repo = Recorder()
     world.app.state.admin_tenants = repo
-    assert post(world, world.tokens["admin"], {"owner_user_id": str(uuid4())}) == 201
+    assert (
+        post(world, world.tokens["admin"], {"name": "Acme", "owner_user_id": str(uuid4())}) == 201
+    )
     assert repo.enrolled == [(ADMIN_ID, repo.tenant)]
     repo.fail_enrol = True
     response = world.client.post(
         URL,
-        json={"owner_user_id": str(uuid4())},
+        json={"name": "Acme", "owner_user_id": str(uuid4())},
         headers={"Authorization": f"Bearer {world.tokens['admin']}"},
     )
     assert (

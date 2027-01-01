@@ -11,12 +11,12 @@ import { Coverage, OpenById } from "./studio-picker";
 import { useStudio } from "./studio-store";
 import {
   ActionForm,
+  ClientName,
   count,
   DataTable,
   Dialog,
   Field,
   Icon,
-  Id,
   must,
   PageHeader,
   Panel,
@@ -54,7 +54,7 @@ export function CreateClientForm() {
     <ActionForm
       buttons={[{ label: "Create workspace", kind: "primary" }]}
       prepare={({ text }) => {
-        const client = must(newClient(text("owner"), text("status"), text("limit")));
+        const client = must(newClient(text("name"), text("owner"), text("status"), text("limit")));
         return {
           confirm:
             "email" in client
@@ -68,14 +68,19 @@ export function CreateClientForm() {
                 }
               : undefined,
           run: async () => {
-            const { tenant_id } = await createClient(client);
+            const { tenant_id, name_saved } = await createClient(client);
             const now = Date.now();
             save(tenant_id, { createdAt: now, status: client.status, statusAt: now });
-            return `Created the workspace ${tenant_id}.`;
+            return name_saved
+              ? `Created ${client.name}.`
+              : `Created the workspace ${tenant_id}, but its name was not saved. Give it on the client's page.`;
           },
         };
       }}
     >
+      <Field label="Client name" hint="The client sees it and can change it." wide>
+        <input name="name" required maxLength={160} autoComplete="off" className="st-input" />
+      </Field>
       <Field
         label="Owner"
         hint="An email address sends an invitation. An existing account needs its user id."
@@ -114,7 +119,7 @@ export function CreateWorkspaceButton() {
 }
 
 export function StudioWorkspaces() {
-  const { saved, monitors, forget } = useStudio();
+  const { saved, monitors, names, forget } = useStudio();
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
@@ -122,14 +127,14 @@ export function StudioWorkspaces() {
   const [page, setPage] = useState(0);
   const [changing, setChanging] = useState<Change | null>(null);
 
-  const rows = workspaceRows(saved, monitors, query, status, sort);
+  const rows = workspaceRows(saved, monitors, names, query, status, sort);
   const pages = Math.max(1, Math.ceil(rows.length / PAGE));
   const at = Math.min(page, pages - 1);
 
   return (
     <>
       <PageHeader title="Client workspaces" actions={<CreateWorkspaceButton />}>
-        The server does not share a client&apos;s name or owner with staff.
+        The server does not share a client&apos;s owner with staff.
       </PageHeader>
       <OpenById onOpen={(id) => router.push(`/studio/workspaces/${id}`)} />
       <AllWorkspaces onChange={setChanging} />
@@ -142,7 +147,7 @@ export function StudioWorkspaces() {
               <input
                 type="search"
                 value={query}
-                placeholder="Part of a workspace id"
+                placeholder="Part of a name or id"
                 className="st-input"
                 onChange={(e) => {
                   setQuery(e.target.value);
@@ -189,7 +194,7 @@ export function StudioWorkspaces() {
               : "No workspace matches."
           }
           columns={[
-            { label: "Workspace", cell: (r) => <Id value={r.saved.id} /> },
+            { label: "Workspace", cell: (r) => <ClientName id={r.saved.id} /> },
             {
               label: "Client owner",
               cell: () => none("The server does not share the owner with staff"),

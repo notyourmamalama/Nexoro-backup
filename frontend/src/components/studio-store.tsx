@@ -14,7 +14,9 @@ import { fetchHealth, fetchReadiness } from "../lib/api/health";
 import {
   getExecutionState,
   getTenantMonitor,
+  listWorkspaces,
   monitorPath,
+  type ClientRow,
   type TenantMonitor,
 } from "../lib/api/studio";
 import {
@@ -35,6 +37,9 @@ type Studio = {
   saved: Saved[];
   save: (id: string, change?: Partial<Saved>) => void;
   forget: (id: string) => void;
+  /** clients' names by workspace id, as read in this tab; kept in memory only */
+  names: Record<string, string | null>;
+  learn: (rows: ClientRow[]) => void;
   /** what was read in this tab, by workspace id. Memory only. */
   snapshots: Record<string, Snapshot>;
   monitors: Record<string, TenantMonitor>;
@@ -84,6 +89,19 @@ export function StudioProvider({ userId, children }: { userId: string; children:
   const [platform, setPlatform] = useState<Platform>(UNCHECKED);
   const [actions, setActions] = useState<SessionAction[]>([]);
   const [current, setCurrent] = useState<string | null>(null);
+  const [names, setNames] = useState<Record<string, string | null>>({});
+  const learn = useCallback(
+    (rows: ClientRow[]) =>
+      setNames((all) => ({ ...all, ...Object.fromEntries(rows.map((r) => [r.id, r.name])) })),
+    [],
+  );
+  useEffect(() => {
+    // shortcut: the newest 100 clients; an older one shows its name once its page or list page was read
+    listWorkspaces("all", 100, 0).then(
+      (list) => learn(list.tenants),
+      () => {}, // ids are shown instead; the list page reports the problem
+    );
+  }, [learn]);
 
   const change = useCallback(
     (edit: (list: Saved[]) => Saved[]) =>
@@ -157,6 +175,8 @@ export function StudioProvider({ userId, children }: { userId: string; children:
       saved,
       save,
       forget,
+      names,
+      learn,
       snapshots,
       monitors: Object.fromEntries(Object.entries(snapshots).map(([id, s]) => [id, s.data])),
       read,
@@ -172,6 +192,8 @@ export function StudioProvider({ userId, children }: { userId: string; children:
       saved,
       save,
       forget,
+      names,
+      learn,
       snapshots,
       read,
       platform,

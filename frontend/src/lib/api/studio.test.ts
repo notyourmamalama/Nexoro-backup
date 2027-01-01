@@ -37,16 +37,18 @@ describe("newClient", () => {
   const owner = "0A1B2C3D-0000-4000-8000-0123456789AB";
 
   it("builds the request body, with no limit as null", () => {
-    expect(newClient(` ${owner} `, "suspended", " ")).toEqual({
+    expect(newClient(" Acme ", ` ${owner} `, "suspended", " ")).toEqual({
+      name: "Acme",
       owner_user_id: owner.toLowerCase(),
       status: "suspended",
       token_limit: null,
     });
-    expect(newClient(owner, "active", "5000")).toMatchObject({ token_limit: 5000 });
+    expect(newClient("Acme", owner, "active", "5000")).toMatchObject({ token_limit: 5000 });
   });
 
   it("treats an address as an invitation: trimmed, lower-cased, the invite body", () => {
-    expect(newClient(" Owner@Client.Example ", "active", "")).toEqual({
+    expect(newClient("Acme", " Owner@Client.Example ", "active", "")).toEqual({
+      name: "Acme",
       email: "owner@client.example",
       status: "active",
       token_limit: null,
@@ -55,13 +57,15 @@ describe("newClient", () => {
 
   it("explains what is wrong instead of sending it", () => {
     for (const bad of [
-      newClient("x", "active", ""),
-      newClient("a b@c.example", "active", ""),
-      newClient("a@b", "active", ""),
-      newClient(owner, "gone", ""),
-      newClient(owner, "active", "0"),
-      newClient(owner, "active", "1.5"),
-      newClient(owner, "active", "abc"),
+      newClient(" ", owner, "active", ""),
+      newClient("x".repeat(81), owner, "active", ""),
+      newClient("Acme", "x", "active", ""),
+      newClient("Acme", "a b@c.example", "active", ""),
+      newClient("Acme", "a@b", "active", ""),
+      newClient("Acme", owner, "gone", ""),
+      newClient("Acme", owner, "active", "0"),
+      newClient("Acme", owner, "active", "1.5"),
+      newClient("Acme", owner, "active", "abc"),
     ])
       expect(typeof bad).toBe("string");
   });

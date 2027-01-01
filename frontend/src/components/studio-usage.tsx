@@ -3,7 +3,7 @@
 import { usageTotals } from "../lib/api/studio-view";
 import { Coverage } from "./studio-picker";
 import { useStudio } from "./studio-store";
-import { count, DataTable, Id, PageHeader, Panel, Unavailable } from "./studio-ui";
+import { ClientName, count, DataTable, PageHeader, Panel, Unavailable } from "./studio-ui";
 
 export type UsageBar = { id: string; label: string; input: number; output: number };
 
@@ -56,7 +56,7 @@ export function TokenBars({ bars }: { bars: UsageBar[] }) {
 }
 
 export function StudioUsage() {
-  const { monitors } = useStudio();
+  const { monitors, names } = useStudio();
   const rows = Object.entries(monitors)
     .map(([id, m]) => ({
       id,
@@ -71,7 +71,7 @@ export function StudioUsage() {
       </PageHeader>
       <Coverage />
       <Panel title="Tokens by workspace" note="Actual consumption, not limits." flush>
-        <TokenBars bars={rows.map((r) => ({ ...r, label: r.id.slice(0, 8) }))} />
+        <TokenBars bars={rows.map((r) => ({ ...r, label: names[r.id] ?? r.id.slice(0, 8) }))} />
         {rows.length > 0 ? (
           <DataTable
             caption="Usage by workspace"
@@ -79,7 +79,7 @@ export function StudioUsage() {
             rowKey={(r) => r.id}
             empty=""
             columns={[
-              { label: "Workspace", cell: (r) => <Id value={r.id} /> },
+              { label: "Workspace", cell: (r) => <ClientName id={r.id} /> },
               {
                 label: "Input tokens",
                 end: true,

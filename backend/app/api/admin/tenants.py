@@ -1,6 +1,7 @@
 """``POST /api/v1/admin/tenants``: platform staff create a client workspace with its owner."""
 
 import logging
+from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -21,6 +22,7 @@ from app.db.tenant_context import (
     PlanDefinition,
     SubscriptionChange,
 )
+from app.workspace_names import WorkspaceName
 
 router = APIRouter(
     prefix="/api/v1/admin",
@@ -32,6 +34,7 @@ router = APIRouter(
 class CreateTenantRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    name: WorkspaceName
     owner_user_id: UUID
     status: Literal["active", "suspended"] = "active"
     token_limit: int | None = Field(default=None, ge=1, le=MAX_TOKEN_LIMIT)
@@ -42,6 +45,7 @@ class InviteTenantRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    name: WorkspaceName
     email: str = Field(max_length=254, pattern=r"^[^@\s]{1,64}@[^@\s]{1,189}\.[^@\s.]{2,}$")
     status: Literal["active", "suspended"] = "active"
     token_limit: int | None = Field(default=None, ge=1, le=MAX_TOKEN_LIMIT)
@@ -57,12 +61,35 @@ class InviteTenantResponse(BaseModel):
 
     tenant_id: UUID
     owner_user_id: UUID
+    name_saved: bool
 
 
 class CreateTenantResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     tenant_id: UUID
+    name_saved: bool  # false: the client exists, staff give the name again
+
+
+class RenameTenantRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: WorkspaceName
+
+
+class TenantRow(BaseModel):
+    id: UUID
+    name: str | None
+    status: str
+    created_at: datetime
+
+
+class TenantList(BaseModel):
+    """``active`` and ``suspended`` count the whole platform, not the page."""
+
+    active: int
+    suspended: int
+    tenants: list[TenantRow]
 
 
 class SetTenantStatusRequest(BaseModel):
@@ -264,6 +291,16 @@ def _enrol(repository: AdminTenantRepository, staff: UUID, tenant: UUID) -> None
         ) from None
 
 
+def _name(repository: AdminTenantRepository, staff: UUID, tenant: UUID, name: str) -> bool:
+    """A name that cannot be stored never undoes the client: the answer says it is missing."""
+    try:
+        repository.set_name(staff, tenant, name)
+    except Exception:
+        logging.getLogger("nexoro.admin").warning("a new client could not be named")
+        return False
+    return True
+
+
 def get_owner_inviter(request: Request) -> SupabaseInviter:
     installed: SupabaseInviter | None = getattr(request.app.state, "owner_inviter", None)
     if installed is None:
@@ -296,8 +333,9 @@ def invite_tenant(
             502,
             f"The invitation was sent but the client was not created. Retry with user id {owner}.",
         ) from None
+    named = _name(repository, principal.user_id, tenant, body.name)
     _enrol(repository, principal.user_id, tenant)
-    return InviteTenantResponse(tenant_id=tenant, owner_user_id=owner)
+    return InviteTenantResponse(tenant_id=tenant, owner_user_id=owner, name_saved=named)
 
 
 @router.post("/tenants", status_code=201, response_model=CreateTenantResponse)
@@ -309,8 +347,35 @@ def create_tenant(
     tenant = repository.create_tenant(
         principal.user_id, body.owner_user_id, body.status, body.token_limit
     )
+    named = _name(repository, principal.user_id, tenant, body.name)
     _enrol(repository, principal.user_id, tenant)
-    return CreateTenantResponse(tenant_id=tenant)
+    return CreateTenantResponse(tenant_id=tenant, name_saved=named)
+
+
+@router.get("/tenants", response_model=TenantList)
+def list_tenants(
+    principal: Annotated[AdminPrincipal, Depends(require_platform_admin)],
+    repository: Annotated[AdminTenantRepository, Depends(get_admin_tenants)],
+    status: Annotated[Literal["active", "suspended"] | None, Query()] = None,
+    tenant_id: Annotated[UUID | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
+) -> TenantList:
+    """Every client, newest first, or the one named: id, name, state and date only; audited."""
+    return TenantList.model_validate(
+        repository.list_tenants(principal.user_id, status, tenant_id, limit, offset)
+    )
+
+
+@router.put("/tenants/{tenant_id}/name", status_code=204)
+def rename_tenant(
+    tenant_id: UUID,
+    body: RenameTenantRequest,
+    principal: Annotated[AdminPrincipal, Depends(require_platform_admin)],
+    repository: Annotated[AdminTenantRepository, Depends(get_admin_tenants)],
+) -> None:
+    """Give a client's workspace a name; audited."""
+    repository.set_name(principal.user_id, tenant_id, body.name)
 
 
 @router.post("/tenants/{tenant_id}/dispatch", status_code=204)

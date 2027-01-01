@@ -147,6 +147,7 @@ export type Sort = "added" | "agents" | "tokens" | "created";
 export function workspaceRows(
   list: Saved[],
   monitors: Record<string, TenantMonitor | undefined>,
+  names: Record<string, string | null>,
   query: string,
   status: string,
   sort: Sort,
@@ -161,7 +162,7 @@ export function workspaceRows(
           ? r.saved.createdAt
           : r.saved.addedAt;
   return list
-    .filter((s) => s.id.includes(text))
+    .filter((s) => s.id.includes(text) || names[s.id]?.toLowerCase().includes(text))
     .filter((s) => status === "all" || (s.status ?? "unknown") === status)
     .map((saved) => {
       const m = monitors[saved.id];

@@ -9,7 +9,17 @@ import {
   type TaskMonitor,
 } from "../lib/api/studio";
 import { serverSaid } from "../lib/api/studio-view";
-import { DataTable, Dialog, Id, Note, Pill, Skeleton, when, type Tone } from "./studio-ui";
+import {
+  ClientName,
+  DataTable,
+  Dialog,
+  Id,
+  Note,
+  Pill,
+  Skeleton,
+  when,
+  type Tone,
+} from "./studio-ui";
 import { useGuard } from "./use-guard";
 
 const TONES: Record<string, Tone> = {
@@ -63,7 +73,7 @@ export function TaskTable({
         columns={[
           { label: "Task", cell: (t) => <Id value={t.id} /> },
           ...(showWorkspace
-            ? [{ label: "Workspace", cell: (t: TaskRow) => <Id value={t.tenant} /> }]
+            ? [{ label: "Workspace", cell: (t: TaskRow) => <ClientName id={t.tenant} /> }]
             : []),
           {
             label: "Agent",

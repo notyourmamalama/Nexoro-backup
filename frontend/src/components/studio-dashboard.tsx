@@ -27,7 +27,7 @@ function Metric({ label, value, note }: { label: string; value: number | null; n
 }
 
 export function StudioDashboard() {
-  const { saved, snapshots, monitors, platform, actions } = useStudio();
+  const { saved, names, snapshots, monitors, platform, actions } = useStudio();
   const { list, missing, problem } = useWorkspaceList("all", 1, 0); // only its totals are used here
   const [today] = useState(() => DAY.format(new Date()));
   const read = saved.filter((s) => snapshots[s.id]).length;
@@ -109,7 +109,7 @@ export function StudioDashboard() {
                         href={`/studio/workspaces/${a.tenant}?tab=activity`}
                         className="st-text-link st-id"
                       >
-                        {a.tenant.slice(0, 8)}
+                        {names[a.tenant] ?? a.tenant.slice(0, 8)}
                       </Link>
                     ) : (
                       <Link
@@ -137,7 +137,7 @@ export function StudioDashboard() {
                   <li key={e.key} className="flex-wrap">
                     <span className="min-w-0 break-words">{e.text}</span>
                     <span className="st-muted st-small st-num">
-                      {e.tenant ? `${e.tenant.slice(0, 8)}, ` : ""}
+                      {e.tenant ? `${names[e.tenant] ?? e.tenant.slice(0, 8)}, ` : ""}
                       {when(e.at)}
                     </span>
                   </li>

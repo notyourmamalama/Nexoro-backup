@@ -5,13 +5,14 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { useGuard } from "@/components/use-guard";
-import { getMe, type Me } from "@/lib/api/nexoro";
+import { getMe, getWorkspaceName, workspaceLabel, type Me } from "@/lib/api/nexoro";
 
 /** Entry to the client workspace: one workspace opens straight away, several are listed. */
 export default function WorkspaceEntry() {
   const router = useRouter();
   const { explain } = useGuard();
   const [me, setMe] = useState<Me | null>(null);
+  const [names, setNames] = useState<Record<string, string | null>>({});
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -19,7 +20,13 @@ export default function WorkspaceEntry() {
       .then((value) => {
         if (value.memberships.length === 1)
           router.replace(`/app/${value.memberships[0].tenant_id}`);
-        else setMe(value);
+        else {
+          setMe(value);
+          for (const { tenant_id: id } of value.memberships)
+            getWorkspaceName(id)
+              .then((name) => setNames((all) => ({ ...all, [id]: name })))
+              .catch(() => {}); // the short id is shown instead
+        }
       })
       .catch((e: unknown) => setError(explain(e, "Could not load your workspaces.")));
   }, [router, explain]);
@@ -48,8 +55,10 @@ export default function WorkspaceEntry() {
               href={`/app/${m.tenant_id}`}
               className="block rounded-2xl border border-(--line) bg-(--surface) px-4 py-3 hover:border-(--accent) hover:shadow-(--lift)"
             >
-              Workspace <span className="font-mono text-xs">{m.tenant_id.slice(0, 8)}</span> ·{" "}
-              {m.role}
+              <span className="block font-medium break-words">
+                {workspaceLabel(names[m.tenant_id], m.tenant_id)}
+              </span>
+              <span className="text-sm text-(--muted) capitalize">{m.role}</span>
             </Link>
           </li>
         ))}

@@ -249,10 +249,12 @@ def test_the_real_app_has_the_expected_routes_and_the_walk_sees_them() -> None:
     assert {r.path for r in routes} == {
         ME_PATH,
         CLIENT_PATH,
+        "/api/v1/client/tenants/{tenant_id}/profile",
         "/api/v1/admin/me",
         "/api/v1/admin/tenants",
         "/api/v1/admin/tenants/invite",
         "/api/v1/admin/tenants/{tenant_id}/dispatch",
+        "/api/v1/admin/tenants/{tenant_id}/name",
         "/api/v1/admin/tenants/{tenant_id}/status",
         "/api/v1/admin/execution",
         "/api/v1/admin/execution/stop",

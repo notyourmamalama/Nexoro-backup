@@ -73,6 +73,7 @@ from app.tasks.evidence import evidence_enabled
 from app.tasks.evidence_postgres import PostgresEvidence
 from app.tasks.postgres import PostgresTaskRepository
 from app.usage.postgres import PostgresUsageRepository
+from app.workspace_names import PostgresWorkspaceNames
 
 logger = logging.getLogger("nexoro.startup")
 
@@ -170,6 +171,7 @@ def build_api(environ: Mapping[str, str], engine: Engine, settings: Settings) ->
         webhook_identities=identities.resolve,
         screen_client=client_from_environ(environ),
         evidence=PostgresEvidence(engine, signer) if evidence_enabled(environ) else None,
+        workspace_names=PostgresWorkspaceNames(engine, signer),
     )
     # the verifier built from THESE settings, not whatever the process-wide cache would build
     app.dependency_overrides[get_token_verifier] = lambda: verifier

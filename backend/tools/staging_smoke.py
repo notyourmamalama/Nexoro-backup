@@ -176,7 +176,8 @@ def show_task(base: str, tenant: str, task: str, token: str, call: Transport) ->
 
 
 def create_tenant(base: str, owner: str, token: str, call: Transport) -> dict[str, Any]:
-    status, made = call(base, "POST", "/api/v1/admin/tenants", token, {"owner_user_id": owner})
+    body = {"owner_user_id": owner, "name": "Smoke test"}
+    status, made = call(base, "POST", "/api/v1/admin/tenants", token, body)
     _expect(status, 201, "create tenant (is the token a platform admin's?)")
     return {"tenant_id": (made or {}).get("tenant_id")}
 

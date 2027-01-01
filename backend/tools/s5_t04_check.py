@@ -14,7 +14,12 @@ def main() -> int:
     staff, a, owner = (
         sign_in(e) for e in (two.STAFF_EMAIL, two.TEST_EMAILS[0], two.NEW_OWNER_EMAIL)
     )
-    body = {"owner_user_id": str(two.NEW_OWNER), "status": "active", "token_limit": None}
+    body = {
+        "name": "Check client",
+        "owner_user_id": str(two.NEW_OWNER),
+        "status": "active",
+        "token_limit": None,
+    }
     code, made = call("/api/v1/admin/tenants", staff, base=API, method="POST", body=body)
     check("staff create a client: 201", code == 201 and "tenant_id" in made, (code, made))
     tenant = made.get("tenant_id", "")

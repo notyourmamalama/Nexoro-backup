@@ -19,7 +19,12 @@ def main() -> int:
         "before: the new owner has no account yet (refused)",
         call("/api/v1/me", owner, base=API)[0] in (401, 403),
     )
-    body = {"owner_user_id": str(two.NEW_OWNER), "status": "active", "token_limit": 5000}
+    body = {
+        "name": "Check client",
+        "owner_user_id": str(two.NEW_OWNER),
+        "status": "active",
+        "token_limit": 5000,
+    }
     check("a client owner cannot create a client", call("/api/v1/admin/tenants", a, base=API, method="POST", body=body)[0] == 403)  # fmt: skip
     code, made = call("/api/v1/admin/tenants", staff, base=API, method="POST", body=body)
     check(

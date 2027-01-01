@@ -15,6 +15,7 @@ import {
   DataTable,
   Dialog,
   Field,
+  ClientName,
   Id,
   PageHeader,
   Panel,
@@ -63,7 +64,7 @@ function AgentDialog({ row, onClose }: { row: AgentRow; onClose: () => void }) {
   const facts: [string, React.ReactNode][] = [
     ["Agent", <Id key="a" value={agent.id} />],
     ["Kind", agent.coordinator ? "Lead Agent" : "Specialist"],
-    ["Workspace", <Id key="w" value={tenant} />],
+    ["Workspace", <ClientName key="w" id={tenant} />],
     [
       "Status",
       <Pill key="s" tone={TONES[row.state]}>
@@ -158,7 +159,7 @@ export function AgentTable({
           { label: "Agent", cell: (r) => <Id value={r.agent.id} /> },
           { label: "Kind", cell: (r) => (r.agent.coordinator ? "Lead" : "Specialist") },
           ...(showWorkspace
-            ? [{ label: "Workspace", cell: (r: AgentRow) => <Id value={r.tenant} /> }]
+            ? [{ label: "Workspace", cell: (r: AgentRow) => <ClientName id={r.tenant} /> }]
             : []),
           {
             label: "Status",

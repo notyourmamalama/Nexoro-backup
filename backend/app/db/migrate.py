@@ -60,6 +60,7 @@ from app.admin import global_stop_sql as admin_global_stop_sql
 from app.admin import integrations_sql as admin_integrations_sql
 from app.admin import lead_sql as admin_lead_sql
 from app.admin import monitor_sql as admin_monitor_sql
+from app.admin import name_sql as admin_name_sql
 from app.admin import permission_sql as admin_permission_sql
 from app.admin import plan_sql as admin_plan_sql
 from app.admin import skill_sql as admin_skill_sql
@@ -317,6 +318,11 @@ REVISIONS: tuple[Revision, ...] = (
         admin_contract_sql.REVISION,
         admin_contract_sql.upgrade_statements,
         admin_contract_sql.downgrade_statements,
+    ),
+    Revision(
+        admin_name_sql.REVISION,
+        admin_name_sql.upgrade_statements,
+        admin_name_sql.downgrade_statements,
     ),
 )
 BASE = "base"  # no revision applied

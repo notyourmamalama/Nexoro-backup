@@ -30,6 +30,9 @@ class Repo:
         self.calls.append((staff, owner, status, limit))
         return self.tenant
 
+    def set_name(self, staff: UUID, tenant: UUID, name: str) -> None:
+        pass
+
     def enroll_dispatch(self, staff: UUID, tenant: UUID) -> UUID:
         self.enrolled.append(tenant)
         return uuid4()
@@ -60,7 +63,7 @@ def post(world: World, who: str | None, body: object):
 def test_only_staff_may_invite_and_nobody_else_reaches_the_inviter(world: World) -> None:
     inviter, repo = Inviter(), Repo()
     world.app.state.owner_inviter, world.app.state.admin_tenants = inviter, repo
-    body = {"email": "owner@client.example"}
+    body = {"name": "Acme", "email": "owner@client.example"}
     assert post(world, None, body).status_code == 401
     for user in ("owner_a", "member_a", "viewer_a", "outsider"):
         assert post(world, user, body).status_code == 403
@@ -73,10 +76,19 @@ def test_staff_invites_then_the_client_is_created_for_the_new_account(world: Wor
     response = post(
         world,
         "admin",
-        {"email": "  Owner@Client.Example ", "status": "suspended", "token_limit": 9},
+        {
+            "name": "Acme",
+            "email": "  Owner@Client.Example ",
+            "status": "suspended",
+            "token_limit": 9,
+        },
     )
     assert response.status_code == 201
-    assert response.json() == {"tenant_id": str(repo.tenant), "owner_user_id": str(inviter.user)}
+    assert response.json() == {
+        "tenant_id": str(repo.tenant),
+        "owner_user_id": str(inviter.user),
+        "name_saved": True,
+    }
     assert inviter.emails == ["owner@client.example"]  # trimmed and lower-cased
     assert repo.calls == [(ADMIN_ID, inviter.user, "suspended", 9)]
     assert repo.enrolled == [repo.tenant]  # the worker is told about the new client
@@ -84,16 +96,18 @@ def test_staff_invites_then_the_client_is_created_for_the_new_account(world: Wor
 
 @pytest.mark.parametrize(
     "body",
-    [{}, {"email": "no-at-sign"}, {"email": "a b@c.example"}, {"email": "x@y"}, {"email": "a@b.c"}]
+    [{"email": bad} for bad in ("", "no-at-sign", "a b@c.example", "x@y", "a@b.c")]
     + [
         {"email": "a@b.example", "owner_user_id": str(uuid4())},
         {"email": "a" * 250 + "@b.example"},
     ],
 )
-def test_a_bad_body_is_refused_before_anything_is_called(world: World, body: object) -> None:
+def test_a_bad_body_is_refused_before_anything_is_called(
+    world: World, body: dict[str, str]
+) -> None:
     inviter, repo = Inviter(), Repo()
     world.app.state.owner_inviter, world.app.state.admin_tenants = inviter, repo
-    assert post(world, "admin", body).status_code == 422
+    assert post(world, "admin", {"name": "Acme"} | body).status_code == 422
     assert inviter.emails == [] and repo.calls == []
 
 
@@ -104,7 +118,7 @@ def test_a_failed_invitation_creates_no_client(world: World, reason: str, status
     inviter, repo = Inviter(), Repo()
     inviter.error = reason
     world.app.state.owner_inviter, world.app.state.admin_tenants = inviter, repo
-    assert post(world, "admin", {"email": "o@c.example"}).status_code == status
+    assert post(world, "admin", {"name": "Acme", "email": "o@c.example"}).status_code == status
     assert repo.calls == []
 
 
@@ -115,14 +129,14 @@ def test_a_failed_creation_names_the_new_user_so_staff_can_retry_and_leaks_nothi
     repo.fail = True
     world.app.state.owner_inviter, world.app.state.admin_tenants = inviter, repo
     with caplog.at_level(logging.DEBUG):
-        response = post(world, "admin", {"email": "o@c.example"})
+        response = post(world, "admin", {"name": "Acme", "email": "o@c.example"})
     assert response.status_code == 502 and str(inviter.user) in response.json()["detail"]
     assert KEY not in response.text and KEY not in caplog.text
 
 
 def test_with_no_inviter_installed_the_route_answers_503(world: World) -> None:
     world.app.state.owner_inviter, world.app.state.admin_tenants = None, Repo()
-    assert post(world, "admin", {"email": "o@c.example"}).status_code == 503
+    assert post(world, "admin", {"name": "Acme", "email": "o@c.example"}).status_code == 503
 
 
 # --- the Supabase client against a stand-in transport ---------------------------------------------

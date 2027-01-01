@@ -8,12 +8,12 @@ import { notOffered, serverSaid } from "../lib/api/studio-view";
 import { StopForm } from "./studio-emergency";
 import { useStudio } from "./studio-store";
 import {
+  ClientName,
   count,
   DataTable,
   Dialog,
   Field,
   Icon,
-  Id,
   Note,
   Panel,
   Pill,
@@ -34,7 +34,7 @@ export function ChangeDialog({ change, onClose }: { change: Change; onClose: () 
       onClose={onClose}
     >
       <p className="mb-3">
-        <Id value={change.id} />
+        <ClientName id={change.id} />
       </p>
       <StopForm scope="tenant" tenant={change.id} only={change.way} />
     </Dialog>
@@ -44,12 +44,12 @@ export function ChangeDialog({ change, onClose }: { change: Change; onClose: () 
 type Read = { list: WorkspaceList | null; missing: boolean; problem: string | null };
 
 /** One page of the server's own list. Read when shown, after a staff action in this tab, and on `again`. */
-export function useWorkspaceList(status: string, limit: number, offset: number) {
-  const { actions } = useStudio();
+export function useWorkspaceList(status: string, limit: number, offset: number, only?: string) {
+  const { actions, learn } = useStudio();
   const { explain } = useGuard();
   const [read, setRead] = useState<Read>({ list: null, missing: false, problem: null });
   const [turn, setTurn] = useState(0);
-  const asked = `${status} ${limit} ${offset} ${turn} ${actions.length}`;
+  const asked = `${status} ${limit} ${offset} ${only} ${turn} ${actions.length}`;
   const [answered, setAnswered] = useState("");
   useEffect(() => {
     let live = true; // an answer for a page already left must not replace the newer one
@@ -58,8 +58,11 @@ export function useWorkspaceList(status: string, limit: number, offset: number) 
       setRead(next);
       setAnswered(asked);
     };
-    listWorkspaces(status, limit, offset).then(
-      (list) => show({ list, missing: false, problem: null }),
+    listWorkspaces(status, limit, offset, only).then(
+      (list) => {
+        learn(list.tenants);
+        show({ list, missing: false, problem: null });
+      },
       (error: unknown) => {
         const missing = notOffered(error);
         const problem = missing
@@ -71,7 +74,7 @@ export function useWorkspaceList(status: string, limit: number, offset: number) 
     return () => {
       live = false;
     };
-  }, [asked, status, limit, offset, explain]);
+  }, [asked, status, limit, offset, only, learn, explain]);
   return { ...read, busy: answered !== asked, again: () => setTurn((n) => n + 1) };
 }
 
@@ -150,7 +153,7 @@ export function AllWorkspaces({ onChange }: { onChange: (change: Change) => void
                 : "No workspace has this status."
           }
           columns={[
-            { label: "Workspace", cell: (t) => <Id value={t.id} /> },
+            { label: "Workspace", cell: (t) => <ClientName id={t.id} /> },
             {
               label: "Status",
               cell: (t) => (

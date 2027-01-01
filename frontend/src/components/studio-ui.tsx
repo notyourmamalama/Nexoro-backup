@@ -169,6 +169,19 @@ export function Id({ value }: { value: string }) {
   );
 }
 
+/** A client by its name, with the short id beside it: two clients may have the same name. */
+export function ClientName({ id }: { id: string }) {
+  const name = useStudio().names[id];
+  return name ? (
+    <span className="inline-flex max-w-full flex-wrap items-baseline gap-x-2">
+      <span className="min-w-0 font-medium break-words">{name}</span>
+      <Id value={id} />
+    </span>
+  ) : (
+    <Id value={id} />
+  );
+}
+
 const TIME = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 export const when = (time: string | number) => TIME.format(new Date(time));
 export const count = (n: number) => n.toLocaleString();

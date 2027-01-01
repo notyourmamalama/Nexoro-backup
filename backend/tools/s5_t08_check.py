@@ -16,7 +16,7 @@ def main() -> int:
     staff, owner, other = (
         sign_in(e) for e in (two.STAFF_EMAIL, two.NEW_OWNER_EMAIL, two.TEST_EMAILS[0])
     )
-    code, made = call("/api/v1/admin/tenants", staff, {"owner_user_id": str(two.NEW_OWNER), "status": "active", "token_limit": None}, method="POST", base=API)  # fmt: skip
+    code, made = call("/api/v1/admin/tenants", staff, {"name": "Check client", "owner_user_id": str(two.NEW_OWNER), "status": "active", "token_limit": None}, method="POST", base=API)  # fmt: skip
     tenant = made.get("tenant_id", "")
     check("staff create a client", code == 201 and tenant != "", (code, made))
     admin, workspace = f"/api/v1/admin/tenants/{tenant}", f"/api/v1/client/tenants/{tenant}"

@@ -129,10 +129,13 @@ describe("the saved list", () => {
   it("searches, filters and sorts, with unknown values last", () => {
     const list = remember(remember([], A, 1, { status: "suspended" }), B, 2);
     const ids = (...args: [string, string, "added" | "agents"]) =>
-      workspaceRows(list, { [A]: monitor() }, ...args).map((r) => r.saved.id);
+      workspaceRows(list, { [A]: monitor() }, { [A]: "Müller GmbH" }, ...args).map(
+        (r) => r.saved.id,
+      );
     expect(ids("", "all", "added")).toEqual([B, A]);
     expect(ids("", "all", "agents")).toEqual([A, B]);
     expect(ids(" 0A1B", "all", "added")).toEqual([A]);
+    expect(ids("müller", "all", "added")).toEqual([A]);
     expect(ids("", "suspended", "added")).toEqual([A]);
     expect(ids("", "unknown", "added")).toEqual([B]);
   });

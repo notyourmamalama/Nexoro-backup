@@ -4,9 +4,11 @@ import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import { isId } from "../lib/api/studio";
+import { workspaceName } from "../lib/api/nexoro";
+import { isId, renameClient } from "../lib/api/studio";
 import { totals } from "../lib/api/studio-view";
 import { AgentTable } from "./studio-agents";
+import { useWorkspaceList } from "./studio-directory";
 import { StopForm } from "./studio-emergency";
 import { StudioEntitlements } from "./studio-entitlements";
 import { StudioIntegrations } from "./studio-integrations";
@@ -16,7 +18,19 @@ import { Workspace, WithWorkspace } from "./studio-picker";
 import { StudioSkills } from "./studio-skills";
 import { StudioSpecialist } from "./studio-specialist";
 import { useStudio, type Snapshot } from "./studio-store";
-import { Dialog, count, Id, Note, PageHeader, Panel, Unavailable, when } from "./studio-ui";
+import {
+  ActionForm,
+  Dialog,
+  count,
+  Field,
+  Id,
+  Note,
+  PageHeader,
+  Panel,
+  Pill,
+  Unavailable,
+  when,
+} from "./studio-ui";
 import { TokenBars } from "./studio-usage";
 import { SavedStatus } from "./studio-workspaces";
 
@@ -32,14 +46,14 @@ const TABS = [
 export function StudioWorkspacePage() {
   const { tenantId } = useParams<{ tenantId: string }>();
   const tenant = tenantId.toLowerCase();
-  const { setCurrent } = useStudio();
+  const { names, setCurrent } = useStudio();
   const valid = isId(tenant);
   useEffect(() => {
     if (valid) setCurrent(tenant);
   }, [tenant, valid, setCurrent]);
   return (
     <>
-      <PageHeader title="Client workspace">
+      <PageHeader title={names[tenant] ?? "Client workspace"}>
         <Link href="/studio/workspaces" className="st-text-link">
           All client workspaces
         </Link>
@@ -74,6 +88,8 @@ function WorkspaceDetail({ tenant, snapshot }: { tenant: string; snapshot: Snaps
   const tab = useSearchParams().get("tab") ?? "overview";
   const [adding, setAdding] = useState(false);
   const [changing, setChanging] = useState(false);
+  const [naming, setNaming] = useState(false);
+  const row = useWorkspaceList("all", 1, 0, tenant).list?.tenants[0];
   const { data } = snapshot;
   const sums = totals([data]);
   const entry = saved.find((s) => s.id === tenant);
@@ -147,28 +163,46 @@ function WorkspaceDetail({ tenant, snapshot }: { tenant: string; snapshot: Snaps
             <Panel
               title="Client information"
               actions={
-                <button
-                  type="button"
-                  className="st-btn"
-                  data-small
-                  onClick={() => setChanging(true)}
-                >
-                  Suspend or reactivate
-                </button>
+                <div className="st-actions">
+                  <button
+                    type="button"
+                    className="st-btn"
+                    data-small
+                    onClick={() => setNaming(true)}
+                  >
+                    Change name
+                  </button>
+                  <button
+                    type="button"
+                    className="st-btn"
+                    data-small
+                    onClick={() => setChanging(true)}
+                  >
+                    Suspend or reactivate
+                  </button>
+                </div>
               }
             >
               <dl className="grid grid-cols-[130px_1fr] gap-x-4 gap-y-2">
+                <dt className="st-muted">Name</dt>
+                <dd className="break-words">{row ? (row.name ?? "No name yet") : "Not read"}</dd>
                 <dt className="st-muted">Workspace</dt>
                 <dd>
                   <Id value={tenant} />
                 </dd>
                 <dt className="st-muted">Status</dt>
                 <dd>
-                  <SavedStatus saved={entry} />
+                  {row ? (
+                    <Pill tone={row.status === "active" ? "ok" : "bad"}>
+                      {row.status === "active" ? "Active" : "Suspended"}
+                    </Pill>
+                  ) : (
+                    <SavedStatus saved={entry} />
+                  )}
                 </dd>
                 <dt className="st-muted">Created</dt>
-                <dd>{entry?.createdAt ? when(entry.createdAt) : "Not shared with staff"}</dd>
-                <dt className="st-muted">Name and owner</dt>
+                <dd>{row ? when(row.created_at) : "Not read"}</dd>
+                <dt className="st-muted">Owner</dt>
                 <dd>Not shared with staff</dd>
               </dl>
             </Panel>
@@ -216,6 +250,35 @@ function WorkspaceDetail({ tenant, snapshot }: { tenant: string; snapshot: Snaps
           </Panel>
         </>
       )}
+      {naming ? (
+        <Dialog title="Change the client's name" onClose={() => setNaming(false)}>
+          <ActionForm
+            buttons={[{ label: "Save name", kind: "primary" }]}
+            prepare={({ text }) => {
+              const name = workspaceName(text("name"));
+              if (name === null) throw new Error("Use 1 to 80 characters.");
+              return {
+                tenant,
+                run: async () => {
+                  await renameClient(tenant, name);
+                  return `Changed the name to ${name}.`;
+                },
+              };
+            }}
+          >
+            <Field label="Client name" hint="The client sees it. The change is audited." wide>
+              <input
+                name="name"
+                required
+                maxLength={160}
+                autoComplete="off"
+                defaultValue={row?.name ?? ""}
+                className="st-input"
+              />
+            </Field>
+          </ActionForm>
+        </Dialog>
+      ) : null}
       {changing ? (
         <Dialog title="Suspend or reactivate" onClose={() => setChanging(false)}>
           <StopForm scope="tenant" tenant={tenant} />

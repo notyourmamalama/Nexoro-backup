@@ -499,6 +499,49 @@ class MonitorRead:
         return claim
 
 
+@dataclass(frozen=True)
+class WorkspaceNameChange:
+    """The name staff give ONE client's workspace (``wn1_0001``)."""
+
+    tenant_id: UUID
+    name: str
+    token: UUID = field(default_factory=uuid4)
+
+    def claim(self) -> dict[str, object]:
+        return {
+            "v": 1,
+            "purpose": "platform_set_workspace_name",
+            "tenant": str(self.tenant_id),
+            "name": self.name,
+            "nonce": str(self.token),
+        }
+
+
+@dataclass(frozen=True)
+class TenantListRead:
+    """One page of the platform's workspaces, or the one named (``wn1_0001``)."""
+
+    status: str | None
+    tenant_id: UUID | None
+    limit: int
+    offset: int
+    token: UUID = field(default_factory=uuid4)
+
+    def claim(self) -> dict[str, object]:
+        claim: dict[str, object] = {
+            "v": 1,
+            "purpose": "platform_list_tenants",
+            "limit": self.limit,
+            "offset": self.offset,
+            "nonce": str(self.token),
+        }
+        if self.status is not None:
+            claim["status"] = self.status
+        if self.tenant_id is not None:
+            claim["tenant"] = str(self.tenant_id)
+        return claim
+
+
 class TenantContextSigner:
     """Signs the tenant context for one (user, tenant, transaction)."""
 
@@ -525,6 +568,7 @@ class TenantContextSigner:
         monitor: MonitorRead | None = None,
         dispatch: DispatchEnrollment | DispatchDiscovery | None = None,
         billing: PlanDefinition | SubscriptionChange | SubscriptionRead | PlanList | None = None,
+        workspace: WorkspaceNameChange | TenantListRead | None = None,
     ) -> str:
         """``move`` authorises one mailbox move in this transaction (``rl1_0001``): the database
         role cannot make such a claim, it needs the signing key."""
@@ -557,6 +601,7 @@ class TenantContextSigner:
                     monitor,
                     dispatch,
                     billing,
+                    workspace,
                 )
             )
             > 1
@@ -576,6 +621,7 @@ class TenantContextSigner:
             or monitor
             or dispatch
             or billing
+            or workspace
         ) is not None:
             payload["admin"] = admin.claim()
         body = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
