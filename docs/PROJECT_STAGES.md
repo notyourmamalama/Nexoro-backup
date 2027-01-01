@@ -53,11 +53,11 @@ foundations. Nexoro pays AI providers; customers supply no model keys.
 | 4 | Integrations & Agent Identities | 20 | 23 | Email loop verified end to end (unattended intake, a real draft, one human-approved real send) and integration permissions proven at the real execution boundary, including a live revocation check; a real model used a real desktop with the owner's approval (S4-T17, one live run, not on staging) |
 | 5 | Master Studio | 11 | 11 | Staff gate (S5-T01), client creation (S5-T02), the default Lead Agent of a new client (S5-T03), adding specialists under the Lead (S5-T04), publishing a new agent version with its token limit (S5-T05), assigning and removing skills (S5-T06), connections and mailboxes for a client (S5-T07), agent access to mailboxes and connections (S5-T08), per-client features and limits (S5-T09) agent and task monitoring (S5-T10) and emergency stop of all execution, one client or one agent (S5-T11) verified at local and throwaway-stack scope |
 | 6 | Client Application | 13 | 13 | Sign-in and tenant separation verified with two real accounts on a local app; other screens verified at local scope. Approving a real action (S6-T07) and live Gmail connect, reauthorise and disconnect (S6-T10) verified on 2026-12-06 with a throwaway account; some checks remain offline-only (see S6-T10) |
-| 7 | Agent Desktop Visibility & Human Takeover | 7 | 9 | Browser sandbox (S7-T02) and one isolated desktop per agent (S7-T01, live with two agents); owners and members can watch a working desktop (S7-T03, live on one machine, off on staging); people can pause an agent, and an owner can use its computer and give it back, with every action recorded (S7-T06, S7-T07, S7-T09, live on one machine, not on staging); the model gets a new picture after each action (S7-T04, one live run, not on staging) |
+| 7 | Agent Desktop Visibility & Human Takeover | 8 | 9 | Browser sandbox (S7-T02) and one isolated desktop per agent (S7-T01, live with two agents); owners and members can watch a working desktop (S7-T03, live on one machine, off on staging); people can pause an agent, and an owner can use its computer and give it back, with every action recorded (S7-T06, S7-T07, S7-T09, live on one machine, not on staging); the model gets a new picture after each action (S7-T04, one live run, not on staging); Stop, a 25-minute limit and the emergency stop delete a working desktop within about 10 seconds (S7-T08, live on three machines, not on staging) |
 | 8 | Commercial Readiness & Product Integration | 5 | 10 | Hosted deployment (S8-T04), alerts (S8-T05), customer onboarding (S8-T07, built-in email sender only), recovery and load (S8-T08) and the customer workflows (S8-T09) verified on staging; the other five tasks are not complete |
 <!-- STAGE-TABLE-END -->
 
-**Verified task count: 99 out of 109** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09, S8-T05 and S8-T08 on 2026-12-26 and S7-T01 on 2026-12-30 and S7-T03, S7-T06, S7-T07, S7-T09 and S4-T17 on 2026-12-31 and S7-T04 on 2027-01-01: 15 + 10 + 18 + 20 + 11 + 13 + 7 + 5; S8-T10 was added on 2026-12-26) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
+**Verified task count: 100 out of 109** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09, S8-T05 and S8-T08 on 2026-12-26 and S7-T01 on 2026-12-30 and S7-T03, S7-T06, S7-T07, S7-T09 and S4-T17 on 2026-12-31 and S7-T04 and S7-T08 on 2027-01-01: 15 + 10 + 18 + 20 + 11 + 13 + 8 + 5; S8-T10 was added on 2026-12-26) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
 
 ---
 
@@ -1174,14 +1174,14 @@ claimed as rerun.
 - **Notes:** only tasks with a desktop can be paused; design as S7-T06. Verified on the owner's decision: one real machine per run, local web app, records in memory, scripted agent; the builder did the steps of the passing run with the owner's agreement. Not part of this verification: staging, the hosted worker or real database together with a real machine, a real model.
 
 ### S7-T08 — Execution controls
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED (owner, 2027-01-01; scope below)
 - **Dependencies:** S7-T07
 - **Completion criteria:**
-  - [ ] Stop, time limit and emergency stop apply to a session and are enforced server-side.
+  - [x] Stop, time limit and emergency stop apply to a session and are enforced server-side.
 - **Evidence required:** live run.
-- **Current evidence:** built and tested offline (scripted agent and desktop, real PostgreSQL 17 locally, Stop button tried in the browser): `docs/evidence/s7-t08-controls-offline-2027-01-01.md`. No real machine yet.
+- **Current evidence:** built and tested offline (scripted agent and desktop, real PostgreSQL 17 locally, Stop button tried in the browser): `docs/evidence/s7-t08-controls-offline-2027-01-01.md`. Live with three E2B desktops (2027-01-01): `docs/evidence/s7-t08-live-20270101-run-ab6ab4b6711b/`, 9 of 10 checks passed; the tenth measured from the wrong moment (test corrected, the machine was gone about 3.2 s after its limit by calculation).
 - **Verification:** stop a running session.
-- **Notes:** design `docs/S7-T08_EXECUTION_CONTROLS_DESIGN.md`, D1 to D5 approved by the owner on 2027-01-01. Next, with its own approval: the live run with three short machines and no AI (D5).
+- **Notes:** design `docs/S7-T08_EXECUTION_CONTROLS_DESIGN.md`, D1 to D5 approved by the owner on 2027-01-01. Verified on the owner's decision: three real machines, a scripted agent, records in memory; the time limit was shortened to 90 s and its 3.2 s are calculated, not measured directly. Not part of this verification: the corrected test on a real machine, staging, the hosted worker or real database.
 
 ### S7-T09 — Human-versus-agent action attribution
 - **Status:** VERIFIED (owner, 2026-12-31; scope below)
@@ -1326,6 +1326,12 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2027-01-01 — S7-T08 verified: three real desktops ended by Stop, the time limit and the emergency stop
+- **Affected tasks:** S7-T08 moves IMPLEMENTED — UNVERIFIED to VERIFIED on the owner's decision; count 99 to 100 of 109 (Stage 7: 8 of 9).
+- **Result:** gone after 5.0 s (Stop), 5.3 s (emergency stop, in the middle of a tool call) and about 3.2 s (time limit, calculated). 9 of 10 checks passed; the tenth was a fault of the test, now corrected and caught by the offline trial.
+- **Evidence:** `docs/evidence/s7-t08-live-20270101-run-ab6ab4b6711b/`. E2B limit raised from 24 to 27 by the owner; 27 used.
+- **Not done:** the corrected test on a real machine, staging, the full backend suite.
 
 ### 2027-01-01 — S7-T08 built offline: stop, time limit, emergency stop
 - **Affected tasks:** S7-T08 moves NOT STARTED to IMPLEMENTED — UNVERIFIED; the count stays 99 of 109.

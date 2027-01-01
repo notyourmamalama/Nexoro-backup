@@ -1,7 +1,8 @@
 # S7-T08: stop, time limit and emergency stop for an agent's desktop (design, 2027-01-01)
 
 **Status: D1 to D5 approved by the owner on 2027-01-01. Built and tested offline the same day
-(`docs/evidence/s7-t08-controls-offline-2027-01-01.md`). The live run (D5) needs its own approval.**
+(`docs/evidence/s7-t08-controls-offline-2027-01-01.md`). The live run (D5) followed the same day
+(`docs/evidence/s7-t08-live-20270101-run-ab6ab4b6711b/`); the owner marked S7-T08 VERIFIED.**
 
 The task asks: *stop, time limit and emergency stop apply to a session and are enforced server-side.* "Session" is the time one
 machine lives for one task.

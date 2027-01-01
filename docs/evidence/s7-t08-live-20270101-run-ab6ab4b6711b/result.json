@@ -1,0 +1,104 @@
+{
+  "scope": "in-memory repositories; not the hosted worker, API or PostgreSQL",
+  "template": "nexoro-desktop",
+  "time_limit_seconds": 90.0,
+  "seconds_until_ready": [
+    17.0,
+    12.3,
+    13.1
+  ],
+  "cases": [
+    {
+      "case": "stop",
+      "there": 1,
+      "gone_after": 5.0,
+      "reply": 200,
+      "outcome": "lost_claim",
+      "status": "cancelled",
+      "code": null,
+      "started_again": false,
+      "pictures": 1,
+      "answers": 2
+    },
+    {
+      "case": "time limit",
+      "there": 1,
+      "gone_after": 15.5,
+      "there_before_the_end": 1,
+      "outcome": "failed",
+      "status": "failed",
+      "code": "session_time_limit",
+      "started_again": false,
+      "pictures": 1,
+      "answers": 2
+    },
+    {
+      "case": "emergency stop",
+      "there": 1,
+      "gone_after": 5.3,
+      "calls_after_the_stop": 4,
+      "refused_after": 5.5,
+      "refused_with": "environment_unavailable",
+      "outcome": "stopped",
+      "status": "failed",
+      "code": "agent_stopped",
+      "started_again": false,
+      "pictures": 4,
+      "answers": 1
+    }
+  ],
+  "run_seconds": 153.1,
+  "ledger_attempts": 27,
+  "checks": [
+    {
+      "name": "Stop: the machine was there, and gone within 10 seconds while the agent still thought",
+      "ok": true,
+      "detail": "5.0 s"
+    },
+    {
+      "name": "Stop: the task is cancelled, and nothing more was done on the machine",
+      "ok": true,
+      "detail": "{'case': 'stop', 'there': 1, 'gone_after': 5.0, 'reply': 200, 'outcome': 'lost_claim', 'status': 'cancelled', 'code': None, 'started_again': False, 'pictures': 1, 'answers': 2}"
+    },
+    {
+      "name": "Emergency stop: gone within 10 seconds, in the middle of a tool call",
+      "ok": true,
+      "detail": "5.3 s"
+    },
+    {
+      "name": "Emergency stop: the running tool call got no more answers from the machine",
+      "ok": true,
+      "detail": "5.5 s, environment_unavailable"
+    },
+    {
+      "name": "Emergency stop: the task ended because staff stopped the agent",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Time limit: the machine was there shortly before its time was over, and gone within 10 seconds after",
+      "ok": false,
+      "detail": "15.5 s"
+    },
+    {
+      "name": "Time limit: the task ended with that reason",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no stopped task started again",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "three machines, and none runs at the provider",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no key in results or audit",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}
