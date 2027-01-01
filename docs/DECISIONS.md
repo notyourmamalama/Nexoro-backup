@@ -1848,3 +1848,9 @@ Atul (human project owner).
 - **Replaces:** D1, D4 and D5 of "The end of a grace period acts by itself (S8-T01)" of the same day. D2 and D3 stay.
 - **Rule:** nothing in Nexoro closes a client because of money or a date; a person does.
 - **Staging:** the unused `past_due` state and `enforce_grace` of `pl1_0001` stay in the database. `pl2_0001` still needs its own approval.
+
+### 2027-01-01 — Direction after the first client: screens, one job, voice
+- **Owner decisions (Atul), from `docs/VISION_ROADMAP.md`:** (V1) Nexoro's own staff may see a client's live screen only when the client allows it, for a limited time, and recorded. (V2) The first job done in depth is the Inbox Worker: it sorts customer emails, drafts replies and sends them after approval. Marketing, the first choice earlier that day, comes later, after shared parts (repeating work, spreadsheets, calendar, customer list). (V4) Away from the screen an agent asks for approval by a phone notification first; calls come later and for small actions only.
+- **Today:** only a client's owner and members can see a live screen; no staff access, notification or outgoing call is built.
+- **Open:** (V3) the first countries for calls, needed before the voice stage. The present phone plan covers only the US and Canada.
+- **Not authorised by this:** building any stage, a provider account, a call, or staff access to a screen. The first client (stage A) comes first.

@@ -32,8 +32,8 @@ The local demo system: the real API, the real worker, and a throwaway PostgreSQL
 ## Tests
 All passed: 49 in the PostgreSQL files for plans, limits, staff access, worker enrolment, evidence and the catalogue; 216 for the
 routes, staff access, worker, alerts and migrations; web 245, types, lint and build. The catalogue record gained exactly one
-column and two functions. **The full backend suite was not run after this change.** The run started on `c2748ca` was stopped
-after 15 of its 22 parts, without a failure, because that version was replaced.
+column and two functions. The full backend suite then ran on commit `914bc9c`: 6,860 passed, 0 failed, 39 skipped (they need a
+real provider, key or database).
 
 ## Limits
 - When a contract ends, nobody is closed until an admin sets it to ended.

@@ -55,9 +55,11 @@ foundations. Nexoro pays AI providers; customers supply no model keys.
 | 6 | Client Application | 13 | 13 | Sign-in and tenant separation verified with two real accounts on a local app; other screens verified at local scope. Approving a real action (S6-T07) and live Gmail connect, reauthorise and disconnect (S6-T10) verified on 2026-12-06 with a throwaway account; some checks remain offline-only (see S6-T10) |
 | 7 | Agent Desktop Visibility & Human Takeover | 9 | 9 | Browser sandbox (S7-T02) and one isolated desktop per agent (S7-T01, live with two agents); owners and members can watch a working desktop (S7-T03, live on one machine, off on staging); people can pause an agent, and an owner can use its computer and give it back, with every action recorded (S7-T06, S7-T07, S7-T09, live on one machine, not on staging); the model gets a new picture after each action (S7-T04, one live run, not on staging); Stop, a 25-minute limit and the emergency stop delete a working desktop within about 10 seconds (S7-T08, live on three machines, not on staging); a finished task shows what the agent did, with pictures of key moments kept 14 days (S7-T05, live on one machine, off by default, not on staging) |
 | 8 | Commercial Readiness & Product Integration | 5 | 10 | Hosted deployment (S8-T04), alerts (S8-T05), customer onboarding (S8-T07, built-in email sender only), recovery and load (S8-T08) and the customer workflows (S8-T09) verified on staging; the other five tasks are not complete |
+| 9 | Complete Interface | 0 | 7 | Not started |
+| 10 | Core Functions | 0 | 10 | Not started |
 <!-- STAGE-TABLE-END -->
 
-**Verified task count: 101 out of 109; one more (S8-T02) is not needed, so 7 are left** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09, S8-T05 and S8-T08 on 2026-12-26 and S7-T01 on 2026-12-30 and S7-T03, S7-T06, S7-T07, S7-T09 and S4-T17 on 2026-12-31 and S7-T04, S7-T08 and S7-T05 on 2027-01-01: 15 + 10 + 18 + 20 + 11 + 13 + 9 + 5; S8-T10 was added on 2026-12-26) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
+**Verified task count: 101 out of 126; one more (S8-T02) is not needed, so 24 are left: 7 of stages 1 to 8 and the 17 of stages 9 and 10, added on 2027-01-01** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09, S8-T05 and S8-T08 on 2026-12-26 and S7-T01 on 2026-12-30 and S7-T03, S7-T06, S7-T07, S7-T09 and S4-T17 on 2026-12-31 and S7-T04, S7-T08 and S7-T05 on 2027-01-01: 15 + 10 + 18 + 20 + 11 + 13 + 9 + 5; S8-T10 was added on 2026-12-26) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
 
 ---
 
@@ -1302,6 +1304,238 @@ claimed as rerun.
 
 ---
 
+# STAGE 9 — Complete Interface
+
+Added on 2027-01-01 by the owner: the base is finished before agents for jobs are added.
+
+### S9-T01 — Front page
+- **Status:** NOT STARTED
+- **Dependencies:** S8-T04
+- **Completion criteria:**
+  - [ ] A visitor understands the product and reaches sign-in on a phone and a computer.
+- **Subtasks:**
+  - [ ] Short page: what Nexoro is, one sign-in button for clients, a small link for staff.
+  - [ ] Remove the technical health box from the public page.
+  - [ ] Links to the privacy text and terms (texts from the lawyer).
+- **Before the first client:** yes
+- **Current evidence:** none.
+- **Notes:** `docs/STAGES_9_10_PLAN.md`.
+
+### S9-T02 — One look and no dead ends
+- **Status:** NOT STARTED
+- **Dependencies:** S6-T02
+- **Completion criteria:**
+  - [ ] The list from step 1 is empty.
+- **Subtasks:**
+  - [ ] Walk through all 15 client pages on phone, tablet and computer; list what differs or breaks.
+  - [ ] Same empty, loading and error messages everywhere, each with a next step.
+  - [ ] Keyboard use, readable contrast, reduced motion.
+  - [ ] Remove the two "Not available yet" lists as the functions below arrive.
+- **Before the first client:** yes
+- **Current evidence:** none.
+- **Notes:** `docs/STAGES_9_10_PLAN.md`.
+
+### S9-T03 — First steps for a new owner
+- **Status:** NOT STARTED
+- **Dependencies:** S9-T05, S10-T01
+- **Completion criteria:**
+  - [ ] A person who has never seen Nexoro finishes it without help.
+- **Subtasks:**
+  - [ ] A short checklist on the overview: name the workspace, add a document, ask the Lead Agent, approve a first email.
+  - [ ] Each line ticks itself from real data; the owner can hide it.
+- **Before the first client:** yes
+- **Current evidence:** none.
+- **Notes:** `docs/STAGES_9_10_PLAN.md`.
+
+### S9-T04 — Chats in order
+- **Status:** NOT STARTED
+- **Dependencies:** S6-T03
+- **Completion criteria:**
+  - [ ] An old chat is found again in a few seconds.
+- **Subtasks:**
+  - [ ] One list of all chats with search.
+  - [ ] Rename and delete (delete exists in the API only; asks once).
+  - [ ] Clear names instead of untitled chats.
+- **Before the first client:** no
+- **Current evidence:** none.
+- **Notes:** `docs/STAGES_9_10_PLAN.md`.
+
+### S9-T05 — Company knowledge page
+- **Status:** NOT STARTED
+- **Dependencies:** S1-T11
+- **Completion criteria:**
+  - [ ] A made-up price list is uploaded, confirmed, and an agent answers from it and names it.
+- **Subtasks:**
+  - [ ] List of documents with their state; open and download.
+  - [ ] Upload (**owner decision needed:** uploads are off on staging until files are checked for viruses, or only staff add files).
+  - [ ] Facts found in a document: approve or reject.
+  - [ ] Show on an answer which document it came from.
+- **Before the first client:** yes
+- **Current evidence:** none.
+- **Notes:** `docs/STAGES_9_10_PLAN.md`.
+
+### S9-T06 — What agents remember
+- **Status:** NOT STARTED
+- **Dependencies:** S1-T10
+- **Completion criteria:**
+  - [ ] A wrong note is archived and agents stop using it.
+- **Subtasks:**
+  - [ ] List and search; see where a note came from.
+  - [ ] Add a note; archive a wrong one.
+- **Before the first client:** no
+- **Current evidence:** none.
+- **Notes:** `docs/STAGES_9_10_PLAN.md`.
+
+### S9-T07 — Client list in Studio
+- **Status:** NOT STARTED
+- **Dependencies:** S5-T02; S10-T01 for names
+- **Completion criteria:**
+  - [ ] A second staff browser shows every client and its state.
+- **Subtasks:**
+  - [ ] Add the database function and its endpoint, each read audited.
+  - [ ] Turn on the screen that is already built; add the name.
+- **Before the first client:** yes
+- **Current evidence:** none.
+- **Notes:** `docs/STAGES_9_10_PLAN.md`.
+
+---
+
+# STAGE 10 — Core Functions
+
+Added on 2027-01-01 by the owner. S10-T10 closes the base; the Inbox Worker and later jobs are in `docs/VISION_ROADMAP.md`.
+
+### S10-T01 — Workspace name
+- **Status:** NOT STARTED
+- **Dependencies:** S5-T02
+- **Completion criteria:**
+  - [ ] The id is no longer needed to recognise a client.
+- **Subtasks:**
+  - [ ] Store a name; the owner and staff can change it, each change audited.
+  - [ ] Show it in the menu, the workspace chooser, Studio and invites. A logo comes later.
+- **Before the first client:** yes
+- **Current evidence:** none.
+- **Notes:** `docs/STAGES_9_10_PLAN.md`.
+
+### S10-T02 — Team members
+- **Status:** NOT STARTED
+- **Dependencies:** S8-T07
+- **Completion criteria:**
+  - [ ] An owner adds, changes and removes a made-up colleague without staff.
+- **Subtasks:**
+  - [ ] Design: who may invite whom, the last owner cannot be removed.
+  - [ ] Members page: people, roles, open invites.
+  - [ ] Invite, change role, remove; removal ends access at once; all audited.
+  - [ ] Checks that a member or viewer cannot do any of this.
+- **Before the first client:** yes
+- **Current evidence:** none.
+- **Notes:** `docs/STAGES_9_10_PLAN.md`.
+
+### S10-T03 — My account
+- **Status:** NOT STARTED
+- **Dependencies:** S8-T07
+- **Completion criteria:**
+  - [ ] Each works with a test account on staging.
+- **Subtasks:**
+  - [ ] Own name, shown on approvals and in the history.
+  - [ ] Change password while signed in; sign out everywhere.
+  - [ ] Two-step sign-in for owners (exists for staff).
+- **Before the first client:** yes
+- **Current evidence:** none.
+- **Notes:** `docs/STAGES_9_10_PLAN.md`.
+
+### S10-T04 — Notifications
+- **Status:** NOT STARTED
+- **Dependencies:** S6-T02; an own email service (open from S8-T07) for step 2
+- **Completion criteria:**
+  - [ ] An owner who is signed out learns of a waiting approval within a few minutes.
+- **Subtasks:**
+  - [ ] Stored notifications with read and unread.
+  - [ ] An email when an approval waits or a task fails. No private content in it, only a link. Needs an own email service (custom SMTP, still open from S8-T07).
+  - [ ] Choose which ones to get.
+  - [ ] Phone notification with an approve button (decision V4): its own security design, later.
+- **Before the first client:** yes (steps 1 to 3)
+- **Current evidence:** none.
+- **Notes:** `docs/STAGES_9_10_PLAN.md`.
+
+### S10-T05 — Approval rules
+- **Status:** NOT STARTED
+- **Dependencies:** S3-T12
+- **Completion criteria:**
+  - [ ] A rule lets one harmless action run alone and stops a similar one outside the rule.
+- **Subtasks:**
+  - [ ] Options and limits: which actions may ever run alone. Sending to strangers, paying and deleting always ask.
+  - [ ] Owner's page with a few clear choices per agent; "always ask" is the default.
+  - [ ] Enforced by the server, every automatic action recorded, one switch back to "ask for everything".
+- **Before the first client:** no
+- **Current evidence:** none.
+- **Notes:** `docs/STAGES_9_10_PLAN.md`.
+
+### S10-T06 — Repeating work
+- **Status:** NOT STARTED
+- **Dependencies:** S3-T03
+- **Completion criteria:**
+  - [ ] A made-up daily report runs three days in a row, once each.
+- **Subtasks:**
+  - [ ] "Every day, week or month at this time", in the client's time zone.
+  - [ ] List, pause, edit, delete; the next run is shown.
+  - [ ] No double run after a restart; limits and the token budget apply.
+- **Before the first client:** no
+- **Current evidence:** none.
+- **Notes:** `docs/STAGES_9_10_PLAN.md`.
+
+### S10-T07 — Answer speed
+- **Status:** NOT STARTED
+- **Dependencies:** S8-T09
+- **Completion criteria:**
+  - [ ] The owner accepts a measured time.
+- **Subtasks:**
+  - [ ] Read the times staging already has.
+  - [ ] Compare two models, if the AI is the slow part (own approval, billable).
+  - [ ] Measure again on production.
+- **Before the first client:** yes
+- **Current evidence:** none.
+- **Notes:** `docs/STAGES_9_10_PLAN.md`.
+
+### S10-T08 — Agents' computers on the hosted system
+- **Status:** NOT STARTED
+- **Dependencies:** S7-T03 to S7-T09
+- **Completion criteria:**
+  - [ ] An owner watches, takes over and stops an agent on staging.
+- **Subtasks:**
+  - [ ] Worker as a private service; switch desktops on for staging only.
+  - [ ] Test with the hosted worker and database (billable, own approval).
+  - [ ] Staff view only with the client's permission (decision V1): design, then build.
+- **Before the first client:** no
+- **Current evidence:** none.
+- **Notes:** `docs/STAGES_9_10_PLAN.md`.
+
+### S10-T09 — Your data: download and close
+- **Status:** NOT STARTED
+- **Dependencies:** S8-T07; legal advice
+- **Completion criteria:**
+  - [ ] A made-up client is downloaded, closed and gone.
+- **Subtasks:**
+  - [ ] Owner downloads chats, tasks, files and history.
+  - [ ] Close a workspace: waiting time, then deletion, with what must be kept by law.
+- **Before the first client:** ask the lawyer
+- **Current evidence:** none.
+- **Notes:** `docs/STAGES_9_10_PLAN.md`.
+
+### S10-T10 — Acceptance of the base
+- **Status:** NOT STARTED
+- **Dependencies:** the tasks marked for the first client; S8-T06, S8-T10
+- **Completion criteria:**
+  - [ ] The owner decides that the base is finished, after the full suite and a complete walk with a new made-up client on staging.
+- **Subtasks:**
+  - [ ] Full test suite; complete walk with a new made-up client on staging, from invite to approved email.
+  - [ ] A person who has not seen Nexoro tries it; fix what stops them.
+  - [ ] The owner decides that the base is finished.
+- **Before the first client:** yes, as the last step
+- **Current evidence:** none.
+- **Notes:** `docs/STAGES_9_10_PLAN.md`.
+
+---
+
 ## Future update rules
 
 When asked to update Nexoro's progress:
@@ -1327,6 +1561,16 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2027-01-01 — Stages 9 and 10 added: the base before the job workers
+- **Affected tasks:** 17 new tasks, all NOT STARTED, on the owner's decision (S9-T01 to T07, S10-T01 to T10). The total goes from 109 to 126; the verified count stays 101.
+- **Basis:** `docs/STAGES_9_10_PLAN.md`, checked against the code at `914bc9c`. 11 of them are meant to be done before the first client.
+- **Not authorised by this:** building any of them, a staging change, switching uploads or desktops on, or a billable model call.
+
+### 2027-01-01 — Contract state instead of payments, and the full backend suite on `914bc9c`: no failure
+- **Affected tasks:** S8-T02 moves NOT STARTED to NOT NEEDED on the owner's decision (payment stays outside Nexoro); S8-T01 stays IN PROGRESS; the verified count stays 101 of 109.
+- **Result:** 6,860 passed, 0 failed, 39 skipped, with PostgreSQL 17 locally: 316 files in 22 chunks with two workers (about 48 minutes), then the 40 tests of `test_principal_live.py` on a throwaway server.
+- **Skipped:** tests that need a real provider, key or database, as in the entry below.
 
 ### 2027-01-01 — Full backend suite on `aa9d076`: no failure
 - **Affected tasks:** none; the count stays 101 of 109.
