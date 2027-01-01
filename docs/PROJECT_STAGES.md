@@ -57,7 +57,7 @@ foundations. Nexoro pays AI providers; customers supply no model keys.
 | 8 | Commercial Readiness & Product Integration | 5 | 10 | Hosted deployment (S8-T04), alerts (S8-T05), customer onboarding (S8-T07, built-in email sender only), recovery and load (S8-T08) and the customer workflows (S8-T09) verified on staging; the other five tasks are not complete |
 <!-- STAGE-TABLE-END -->
 
-**Verified task count: 101 out of 109** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09, S8-T05 and S8-T08 on 2026-12-26 and S7-T01 on 2026-12-30 and S7-T03, S7-T06, S7-T07, S7-T09 and S4-T17 on 2026-12-31 and S7-T04, S7-T08 and S7-T05 on 2027-01-01: 15 + 10 + 18 + 20 + 11 + 13 + 9 + 5; S8-T10 was added on 2026-12-26) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
+**Verified task count: 101 out of 109; one more (S8-T02) is not needed, so 7 are left** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09, S8-T05 and S8-T08 on 2026-12-26 and S7-T01 on 2026-12-30 and S7-T03, S7-T06, S7-T07, S7-T09 and S4-T17 on 2026-12-31 and S7-T04, S7-T08 and S7-T05 on 2027-01-01: 15 + 10 + 18 + 20 + 11 + 13 + 9 + 5; S8-T10 was added on 2026-12-26) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
 
 ---
 
@@ -66,6 +66,7 @@ foundations. Nexoro pays AI providers; customers supply no model keys.
 | Status | Meaning |
 |---|---|
 | NOT STARTED | No meaningful implementation evidence exists. |
+| NOT NEEDED | The owner decided that the product does not need it. It stays in the total and is not work left. |
 | IN PROGRESS | Implementation has started but is incomplete. |
 | IMPLEMENTED — UNVERIFIED | Code or infrastructure exists, but the acceptance criteria are not proven. |
 | VERIFIED | The task's own acceptance criteria are met with sufficient evidence. |
@@ -1205,17 +1206,17 @@ claimed as rerun.
 - **Evidence required:** end-to-end run.
 - **Current evidence:** **Offline 2026-12-09 (design `docs/S8-T01_PLANS_DESIGN.md`, D1-D5 approved):** migration `pl1_0001` (`plans`, `subscriptions`, `tenant_entitlements.max_desktops`; staff functions `set_plan`, `set_subscription`, `enforce_grace`, each with a signed one-use claim, an active platform admin and an audit row; a plan's limits are copied into the entitlements; `canceled` suspends the workspace and ends running tasks, a return to active resumes it, `past_due` records when its grace ends). API: `PUT /plans/{code}`, `PUT /tenants/{id}/subscription`, `POST /tenants/{id}/subscription/enforce-grace`. `tests/test_pg_plans.py` (5, real PostgreSQL 17): plan stored and audited, limits copied and the API refuses past them, a plan change does not move existing clients until reapplied, cancel/resume, grace, authorisation and tenant isolation.
 - **Verification:** change a plan.
-- **Notes:** the rest was built offline on 2027-01-01 (`docs/S8-T01_COMPLETION_DESIGN.md`, D1-D6; `docs/evidence/s8-t01-plans-offline-2027-01-01.md`): the worker closes a client when its grace ends, a suspension by hand survives a payment, Studio shows the present plan and the plan list, owners see the end date. The whole story ran locally in the browser with the real API, worker and PostgreSQL. Not on staging: the migration `pl2_0001` needs its own approval. No payment provider (S8-T02).
+- **Notes:** owner decision 2027-01-01: Nexoro is sold by contract and payment happens outside it. An admin sets a client's contract to active or ended by hand; past due, grace and the timer were removed. Studio shows the present plan and the plan list, and a suspension by hand survives a change of the contract (`docs/evidence/s8-t01-contract-offline-2027-01-01.md`, played through locally). Not on staging: the migration `pl2_0001` needs its own approval.
 
 ### S8-T02 — Billing and payments
-- **Status:** NOT STARTED
+- **Status:** NOT NEEDED
 - **Dependencies:** S8-T01
 - **Completion criteria:**
   - [ ] A payment provider charges a subscription and updates state through verified webhooks.
 - **Evidence required:** provider test mode run.
 - **Current evidence:** none.
 - **Verification:** test-mode charge.
-- **Notes:** provider not chosen.
+- **Notes:** owner decision 2027-01-01: clients pay under a contract, outside Nexoro (`docs/DECISIONS.md`). Nothing was built. Reopen it only if Nexoro should charge clients itself.
 
 ### S8-T03 — Entitlement enforcement
 - **Status:** IN PROGRESS

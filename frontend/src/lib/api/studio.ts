@@ -407,7 +407,7 @@ export function newPlan(
 
 export type Subscription = {
   path: string;
-  body: { plan: string; state: string; grace_days: number };
+  body: { plan: string; state: string };
 };
 
 export const saveSubscription = async (request: Subscription): Promise<void> => {
@@ -419,18 +419,14 @@ export function newSubscription(
   tenant: string,
   plan: string,
   state: string,
-  grace: string,
 ): Subscription | string {
   const tenantId = tenant.trim().toLowerCase();
   if (!UUID.test(tenantId)) return "The client id must be a UUID.";
   if (!PLAN_CODE.test(plan.trim())) return "Give the code of a plan in the catalog.";
-  if (!["trialing", "active", "past_due", "canceled"].includes(state)) return "Choose a state.";
-  const days = Number(grace.trim() === "" ? "7" : grace);
-  if (!(Number.isInteger(days) && days >= 0 && days <= 90))
-    return "The grace period must be 0 to 90 whole days.";
+  if (!["active", "canceled"].includes(state)) return "Choose whether the contract is active.";
   return {
     path: `/api/v1/admin/tenants/${tenantId}/subscription`,
-    body: { plan: plan.trim(), state, grace_days: days },
+    body: { plan: plan.trim(), state },
   };
 }
 
@@ -440,8 +436,6 @@ export type ClientPlan = {
   subscription: {
     plan: string;
     state: string;
-    grace_days: number;
-    grace_until: string | null;
     /** the subscription, not a person, closed the workspace */
     suspended_workspace: boolean;
   } | null;
@@ -453,12 +447,6 @@ export type CatalogPlan = Plan["body"] & { code: string };
 export const getClientPlan = (tenant: string) =>
   apiFetch<ClientPlan>(`/api/v1/admin/tenants/${tenant}/subscription`);
 export const listPlans = () => apiFetch<CatalogPlan[]>("/api/v1/admin/plans");
-
-/** Suspends the client only if its past-due grace has ended; answers whether it did. */
-export const enforceGrace = (tenant: string) =>
-  apiFetch<{ suspended: boolean }>(`/api/v1/admin/tenants/${tenant}/subscription/enforce-grace`, {
-    method: "POST",
-  });
 
 /** Lists the client for the worker; refused when it already is. Needed only after a failed creation. */
 export const enrolWorker = async (tenant: string): Promise<void> => {

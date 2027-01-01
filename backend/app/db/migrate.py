@@ -53,10 +53,10 @@ from sqlalchemy.engine import Connection
 
 from app.admin import agent_stop_sql as admin_agent_stop_sql
 from app.admin import configure_sql as admin_configure_sql
+from app.admin import contract_sql as admin_contract_sql
 from app.admin import dispatch_sql as admin_dispatch_sql
 from app.admin import entitlement_sql as admin_entitlement_sql
 from app.admin import global_stop_sql as admin_global_stop_sql
-from app.admin import grace_sql as admin_grace_sql
 from app.admin import integrations_sql as admin_integrations_sql
 from app.admin import lead_sql as admin_lead_sql
 from app.admin import monitor_sql as admin_monitor_sql
@@ -314,9 +314,9 @@ REVISIONS: tuple[Revision, ...] = (
         task_evidence_sql.downgrade_statements,
     ),
     Revision(
-        admin_grace_sql.REVISION,
-        admin_grace_sql.upgrade_statements,
-        admin_grace_sql.downgrade_statements,
+        admin_contract_sql.REVISION,
+        admin_contract_sql.upgrade_statements,
+        admin_contract_sql.downgrade_statements,
     ),
 )
 BASE = "base"  # no revision applied

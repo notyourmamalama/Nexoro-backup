@@ -356,7 +356,7 @@ export function StudioSettings() {
   return (
     <>
       <PageHeader title="Platform settings">
-        Plans decide the limits a client gets when you set its subscription.
+        Plans decide the limits a client gets when you set its contract.
       </PageHeader>
       <Panel
         title="Create or change a plan"

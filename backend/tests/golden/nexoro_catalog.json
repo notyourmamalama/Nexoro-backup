@@ -1371,7 +1371,6 @@
    false,
    [
     "grace_days",
-    "grace_enforced_at",
     "grace_until",
     "plan_code",
     "state",
@@ -1388,7 +1387,6 @@
     "changed_at",
     "changed_by",
     "grace_days",
-    "grace_enforced_at",
     "grace_until",
     "plan_code",
     "state",
@@ -4544,13 +4542,6 @@
   ],
   [
    "nexoro_admin.dispatch_targets()",
-   "nexoro_admin_definer",
-   true,
-   "{\"search_path=pg_catalog, pg_temp\"}",
-   "nexoro_app"
-  ],
-  [
-   "nexoro_admin.end_grace()",
    "nexoro_admin_definer",
    true,
    "{\"search_path=pg_catalog, pg_temp\"}",

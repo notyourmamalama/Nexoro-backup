@@ -18,6 +18,7 @@ from app.core.security.contracts import PermissionDeniedError
 from app.core.security.infrastructure import InfrastructureReason, InfrastructureUnavailableError
 from app.db.principal_context import SETTING_NAME
 from app.db.tenant_context import (
+    UNUSED_GRACE_DAYS,
     AgentConfigure,
     AgentStopChange,
     ChannelCreate,
@@ -26,7 +27,6 @@ from app.db.tenant_context import (
     DispatchEnrollment,
     EntitlementChange,
     GlobalStopChange,
-    GraceCheck,
     MonitorRead,
     PermissionChange,
     PlanDefinition,
@@ -59,7 +59,6 @@ _MONITOR_TASK = "SELECT nexoro_admin.monitor_task(%s, %s)"
 _SET_ENTITLEMENTS = "SELECT nexoro_admin.set_entitlements(%s, %s, %s)"
 _SET_PLAN = "SELECT nexoro_admin.set_plan(%s, %s, %s, %s, %s, %s, %s)"
 _SET_SUBSCRIPTION = "SELECT nexoro_admin.set_subscription(%s, %s, %s, %s)"
-_ENFORCE_GRACE = "SELECT nexoro_admin.enforce_grace(%s)"
 _READ_SUBSCRIPTION = "SELECT nexoro_admin.read_subscription(%s)"
 _LIST_PLANS = "SELECT nexoro_admin.list_plans()"
 _PERMISSION_SQL = {
@@ -146,7 +145,6 @@ class AdminTenantRepository(Protocol):
     def set_entitlements(self, staff_user_id: UUID, change: EntitlementChange) -> None: ...
     def set_plan(self, staff_user_id: UUID, plan: PlanDefinition) -> None: ...
     def set_subscription(self, staff_user_id: UUID, change: SubscriptionChange) -> None: ...
-    def enforce_grace(self, staff_user_id: UUID, tenant_id: UUID) -> bool: ...
     def read_subscription(self, staff_user_id: UUID, tenant_id: UUID) -> dict[str, Any]: ...
     def list_plans(self, staff_user_id: UUID) -> list[dict[str, Any]]: ...
 
@@ -387,19 +385,8 @@ class PostgresAdminTenantRepository:
         self._signed(staff_user_id, NIL_TENANT, _SET_PLAN, args, billing=plan)
 
     def set_subscription(self, staff_user_id: UUID, change: SubscriptionChange) -> None:
-        args = (change.tenant_id, change.plan_code, change.state, change.grace_days)
+        args = (change.tenant_id, change.plan_code, change.state, UNUSED_GRACE_DAYS)
         self._signed(staff_user_id, change.tenant_id, _SET_SUBSCRIPTION, args, billing=change)
-
-    def enforce_grace(self, staff_user_id: UUID, tenant_id: UUID) -> bool:
-        return bool(
-            self._signed(
-                staff_user_id,
-                tenant_id,
-                _ENFORCE_GRACE,
-                (tenant_id,),
-                billing=GraceCheck(tenant_id),
-            )
-        )
 
     def read_subscription(self, staff_user_id: UUID, tenant_id: UUID) -> dict[str, Any]:
         read = SubscriptionRead(tenant_id)

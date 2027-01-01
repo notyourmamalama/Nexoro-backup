@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from app.api.admin.tenants import get_admin_integrations
+from app.db.tenant_context import SubscriptionChange
 from app.skills.errors import ConflictError
 from tests.rbac_support import ADMIN_ID, World, build_world
 
@@ -570,9 +571,7 @@ def test_only_staff_may_retry_the_listing(world: World) -> None:
 
 SUBSCRIPTION = {
     "plan": "duo",
-    "state": "past_due",
-    "grace_days": 7,
-    "grace_until": "2027-01-08T00:00:00+00:00",
+    "state": "active",
     "suspended_workspace": False,
 }
 
@@ -587,6 +586,11 @@ class Plans(Recorder):
         return [{"code": "duo", "name": "Duo", "mailboxes_enabled": True, "max_agents": 2}]
 
 
+class Contracts(Recorder):
+    def set_subscription(self, staff: UUID, change: SubscriptionChange) -> None:
+        self.calls.append((staff, change.tenant_id, change.plan_code, change.state))
+
+
 def test_only_staff_read_plans_and_a_clients_subscription(world: World) -> None:
     repo, tenant = Plans(), uuid4()
     world.app.state.admin_tenants = repo
@@ -599,5 +603,22 @@ def test_only_staff_read_plans_and_a_clients_subscription(world: World) -> None:
     plans = world.get(paths[0], world.tokens["admin"]).json()
     assert (plans[0]["code"], plans[0]["max_agents"], plans[0]["max_desktops"]) == ("duo", 2, None)
     found = world.get(paths[1], world.tokens["admin"]).json()
-    assert found["subscription"]["state"] == "past_due" and found["limits"] is None
+    assert found["subscription"]["state"] == "active" and found["limits"] is None
     assert repo.calls == [(ADMIN_ID, ADMIN_ID, "list", None), (ADMIN_ID, tenant, "read", None)]
+
+
+def test_a_contract_is_active_or_ended_and_nothing_else_can_be_set(world: World) -> None:
+    repo, tenant = Contracts(), uuid4()
+    world.app.state.admin_tenants = repo
+    headers = {"Authorization": f"Bearer {world.tokens['admin']}"}
+
+    def put(body: dict[str, object]) -> int:
+        url = f"{URL}/{tenant}/subscription"
+        return world.client.put(url, headers=headers, json=body).status_code
+
+    for state in ("past_due", "trialing", "nonsense"):
+        assert put({"plan": "duo", "state": state}) == 422
+    assert put({"plan": "duo", "state": "active", "grace_days": 7}) == 422
+    assert repo.calls == []
+    assert [put({"plan": "duo", "state": s}) for s in ("active", "canceled")] == [204, 204]
+    assert repo.calls == [(ADMIN_ID, tenant, "duo", s) for s in ("active", "canceled")]

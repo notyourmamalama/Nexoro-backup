@@ -1,6 +1,6 @@
 # S8-T01: finishing plans and subscriptions (design, 2027-01-01)
 
-**Status: D1 to D6 approved 2027-01-01 and built offline (`docs/evidence/s8-t01-plans-offline-2027-01-01.md`). `pl2_0001` is not applied to staging.** It continues `docs/S8-T01_PLANS_DESIGN.md`
+**Status: D1, D4 and D5 withdrawn by the owner on 2027-01-01: payment happens outside Nexoro, so nothing here acts on a late payment any more. D2 and D3 are built (`docs/evidence/s8-t01-contract-offline-2027-01-01.md`). The rest of this text is kept as history.** It continues `docs/S8-T01_PLANS_DESIGN.md`
 (approved 2026-12-09, built as `pl1_0001`).
 
 The task asks: *plans and a tenant's subscription state are stored and drive status.* Evidence required: an end-to-end run.

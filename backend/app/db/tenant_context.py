@@ -424,6 +424,9 @@ class PlanDefinition:
         return claim
 
 
+UNUSED_GRACE_DAYS: Final = 0  # an argument of ``set_subscription`` that nothing acts on any more
+
+
 @dataclass(frozen=True)
 class SubscriptionChange:
     """The plan and state of ONE client's subscription (``pl1_0001``)."""
@@ -431,7 +434,6 @@ class SubscriptionChange:
     tenant_id: UUID
     plan_code: str
     state: str
-    grace_days: int = 7
     token: UUID = field(default_factory=uuid4)
 
     def claim(self) -> dict[str, object]:
@@ -441,23 +443,7 @@ class SubscriptionChange:
             "tenant": str(self.tenant_id),
             "plan": self.plan_code,
             "state": self.state,
-            "grace_days": self.grace_days,
-            "nonce": str(self.token),
-        }
-
-
-@dataclass(frozen=True)
-class GraceCheck:
-    """Suspend ONE client whose past-due grace has ended (``pl1_0001``)."""
-
-    tenant_id: UUID
-    token: UUID = field(default_factory=uuid4)
-
-    def claim(self) -> dict[str, object]:
-        return {
-            "v": 1,
-            "purpose": "platform_enforce_grace",
-            "tenant": str(self.tenant_id),
+            "grace_days": UNUSED_GRACE_DAYS,
             "nonce": str(self.token),
         }
 
@@ -538,12 +524,7 @@ class TenantContextSigner:
         entitlements: EntitlementChange | None = None,
         monitor: MonitorRead | None = None,
         dispatch: DispatchEnrollment | DispatchDiscovery | None = None,
-        billing: PlanDefinition
-        | SubscriptionChange
-        | GraceCheck
-        | SubscriptionRead
-        | PlanList
-        | None = None,
+        billing: PlanDefinition | SubscriptionChange | SubscriptionRead | PlanList | None = None,
     ) -> str:
         """``move`` authorises one mailbox move in this transaction (``rl1_0001``): the database
         role cannot make such a claim, it needs the signing key."""

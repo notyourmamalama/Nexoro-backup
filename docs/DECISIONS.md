@@ -1842,3 +1842,9 @@ Atul (human project owner).
 - **Owner decisions (Atul), from `docs/S8-T01_COMPLETION_DESIGN.md`:** (D1) the worker checks overdue clients on its normal visits. (D2) A suspension made by hand stays when the client pays. (D3) Studio shows the present plan, state, limits and end of grace, and the plan list; each read is in the audit log. (D4) Owners only see the overdue line with the date; no e-mail. (D5) When the grace ends the whole workspace is closed and nothing is deleted. (D6) Proven locally first.
 - **Rule:** the timer acts once per overdue period; `nexoro_admin.end_grace()` needs no staff claim because it can act only on the client of the signed context, and only after its grace has ended by the database's clock.
 - **Not authorised by this:** the migration `pl2_0001` on staging.
+
+### 2027-01-01 — Nexoro is sold by contract; payment stays outside the software
+- **Owner decision (Atul):** clients pay under a contract, outside Nexoro. Removed: past due, grace days, the worker closing a client by itself, the owner's overdue line, and the manual payments that were being built. S8-T02 (payment provider) is not needed. Kept: plans as the limits a contract allows, a contract state set by hand (active or ended), suspension by hand, the audit log, and usage and token budgets.
+- **Replaces:** D1, D4 and D5 of "The end of a grace period acts by itself (S8-T01)" of the same day. D2 and D3 stay.
+- **Rule:** nothing in Nexoro closes a client because of money or a date; a person does.
+- **Staging:** the unused `past_due` state and `enforce_grace` of `pl1_0001` stay in the database. `pl2_0001` still needs its own approval.

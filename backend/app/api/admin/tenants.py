@@ -1,7 +1,6 @@
 """``POST /api/v1/admin/tenants``: platform staff create a client workspace with its owner."""
 
 import logging
-from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -193,13 +192,12 @@ class PlanRequest(BaseModel):
 
 
 class SubscriptionRequest(BaseModel):
-    """A client's plan and state; the plan's limits are copied, and the state can suspend it."""
+    """A client's plan and whether its contract runs (``active``) or has ended (``canceled``)."""
 
     model_config = ConfigDict(extra="forbid")
 
     plan: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,49}$")
-    state: Literal["trialing", "active", "past_due", "canceled"]
-    grace_days: int = Field(default=7, ge=0, le=90)
+    state: Literal["active", "canceled"]
 
 
 class PlanRow(PlanRequest):
@@ -210,9 +208,7 @@ class PlanRow(PlanRequest):
 
 class SubscriptionRow(BaseModel):
     plan: str
-    state: Literal["trialing", "active", "past_due", "canceled"]
-    grace_days: int
-    grace_until: datetime | None
+    state: str  # a row from before 2027 can also be trialing or past_due; nothing acts on those
     suspended_workspace: bool  # the subscription, not a person, closed the workspace
 
 
@@ -518,18 +514,8 @@ def set_subscription(
 ) -> None:
     """Set a client's plan and state; limits follow the plan and a cancelled client is suspended."""
     repository.set_subscription(
-        principal.user_id, SubscriptionChange(tenant_id, body.plan, body.state, body.grace_days)
+        principal.user_id, SubscriptionChange(tenant_id, body.plan, body.state)
     )
-
-
-@router.post("/tenants/{tenant_id}/subscription/enforce-grace")
-def enforce_grace(
-    tenant_id: UUID,
-    principal: Annotated[AdminPrincipal, Depends(require_platform_admin)],
-    repository: Annotated[AdminTenantRepository, Depends(get_admin_tenants)],
-) -> dict[str, bool]:
-    """Suspend the client if its past-due grace has ended. Returns whether it did."""
-    return {"suspended": repository.enforce_grace(principal.user_id, tenant_id)}
 
 
 @router.put("/tenants/{tenant_id}/channels/{channel_id}/agents/{agent_id}", status_code=204)

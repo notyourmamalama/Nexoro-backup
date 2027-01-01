@@ -1,6 +1,6 @@
-"""The end of a grace period acts by itself; staff read plans (S8-T01).
+"""Staff read plans, and a suspension made by hand stays (S8-T01).
 
-SQL in ``app.admin.grace_sql``.
+SQL in ``app.admin.contract_sql``.
 
 Revision ID: pl2_0001
 Revises: ev2_0001
@@ -10,7 +10,7 @@ Create Date: 2027-01-01
 from collections.abc import Sequence
 
 from alembic import op
-from app.admin.grace_sql import (
+from app.admin.contract_sql import (
     DOWN_REVISION,
     REVISION,
     downgrade_statements,

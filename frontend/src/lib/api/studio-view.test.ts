@@ -212,14 +212,13 @@ describe("plans and subscriptions", () => {
     expect(newPlan("growth", "X", true, { ...limits, agents: "1.5" }, true)).toMatch(/limit/);
   });
 
-  it("builds a subscription, with 7 days of grace unless told otherwise", () => {
-    expect(newSubscription(A, "growth", "past_due", "")).toEqual({
+  it("builds a contract state: active or ended, and nothing else", () => {
+    expect(newSubscription(A, "growth", "canceled")).toEqual({
       path: `/api/v1/admin/tenants/${A}/subscription`,
-      body: { plan: "growth", state: "past_due", grace_days: 7 },
+      body: { plan: "growth", state: "canceled" },
     });
-    expect(newSubscription(A, "growth", "paused", "")).toMatch(/state/);
-    expect(newSubscription(A, "growth", "active", "91")).toMatch(/grace/);
-    expect(newSubscription("x", "growth", "active", "")).toMatch(/UUID/);
+    expect(newSubscription(A, "growth", "past_due")).toMatch(/contract/);
+    expect(newSubscription("x", "growth", "active")).toMatch(/UUID/);
   });
 });
 

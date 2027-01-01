@@ -30,7 +30,6 @@ from pathlib import Path
 from fastapi import FastAPI
 from sqlalchemy.engine import Engine
 
-from app.admin.grace import PostgresGrace
 from app.admin.invites import SupabaseInviter
 from app.admin.postgres import PostgresAdminTenantRepository
 from app.agents.postgres import PostgresAgentRepository
@@ -170,7 +169,6 @@ def build_api(environ: Mapping[str, str], engine: Engine, settings: Settings) ->
         tier_aliases=models.tier_aliases if models is not None else None,
         webhook_identities=identities.resolve,
         screen_client=client_from_environ(environ),
-        grace=PostgresGrace(engine, signer),
         evidence=PostgresEvidence(engine, signer) if evidence_enabled(environ) else None,
     )
     # the verifier built from THESE settings, not whatever the process-wide cache would build
