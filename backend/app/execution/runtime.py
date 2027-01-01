@@ -28,6 +28,7 @@ from pathlib import Path
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
+from app.admin.grace import PostgresGrace, on_visits
 from app.agents.postgres import PostgresAgentRepository
 from app.comms.automation import MailboxAutomation
 from app.comms.draft_postgres import PostgresDraftLedger
@@ -436,6 +437,12 @@ def build_runtime(
         clean_up()  # first: it never raises
         return runner.end_due()
 
+    end_of_grace = on_visits(PostgresGrace(engine, signer).end)
+
+    def look(principal: TenantPrincipal) -> None:
+        end_of_grace(principal)  # first: a closed client's queue is not late
+        alerts.look(tasks, principal)
+
     name = worker or worker_name(environ)
     dispatcher = Dispatcher(
         targets,
@@ -446,7 +453,7 @@ def build_runtime(
         max_runs_per_tenant=int(_number(environ, MAX_RUNS_VARIABLE, 3, 1, 50)),
         backoff_seconds=_number(environ, BACKOFF_VARIABLE, 300.0, 1, 3600),
         files=file_service.process_pending if file_service is not None else None,
-        look=lambda principal: alerts.look(tasks, principal),
+        look=look,
     )
 
     checks: dict[str, Callable[[], None]] = {

@@ -434,6 +434,26 @@ export function newSubscription(
   };
 }
 
+/** A client's plan as it is now. No subscription: no plan was set. No limits: everything is allowed. */
+export type ClientPlan = {
+  workspace: "active" | "suspended";
+  subscription: {
+    plan: string;
+    state: string;
+    grace_days: number;
+    grace_until: string | null;
+    /** the subscription, not a person, closed the workspace */
+    suspended_workspace: boolean;
+  } | null;
+  limits: Omit<Plan["body"], "name" | "active"> | null;
+};
+export type CatalogPlan = Plan["body"] & { code: string };
+
+/** Both reads are audited, so call them when a page opens or after a change, never on a timer. */
+export const getClientPlan = (tenant: string) =>
+  apiFetch<ClientPlan>(`/api/v1/admin/tenants/${tenant}/subscription`);
+export const listPlans = () => apiFetch<CatalogPlan[]>("/api/v1/admin/plans");
+
 /** Suspends the client only if its past-due grace has ended; answers whether it did. */
 export const enforceGrace = (tenant: string) =>
   apiFetch<{ suspended: boolean }>(`/api/v1/admin/tenants/${tenant}/subscription/enforce-grace`, {

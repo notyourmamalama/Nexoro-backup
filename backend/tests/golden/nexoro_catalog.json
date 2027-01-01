@@ -1371,9 +1371,11 @@
    false,
    [
     "grace_days",
+    "grace_enforced_at",
     "grace_until",
     "plan_code",
     "state",
+    "suspended_workspace",
     "tenant_id"
    ]
   ],
@@ -1386,9 +1388,11 @@
     "changed_at",
     "changed_by",
     "grace_days",
+    "grace_enforced_at",
     "grace_until",
     "plan_code",
-    "state"
+    "state",
+    "suspended_workspace"
    ]
   ],
   [
@@ -4546,6 +4550,13 @@
    "nexoro_app"
   ],
   [
+   "nexoro_admin.end_grace()",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
    "nexoro_admin.enforce_grace(p_tenant uuid)",
    "nexoro_admin_definer",
    true,
@@ -4581,6 +4592,13 @@
    "nexoro_app"
   ],
   [
+   "nexoro_admin.list_plans()",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
    "nexoro_admin.monitor_task(p_tenant uuid, p_task uuid)",
    "nexoro_admin_definer",
    true,
@@ -4603,6 +4621,13 @@
   ],
   [
    "nexoro_admin.read_credential(p_tenant uuid, p_connection uuid)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.read_subscription(p_tenant uuid)",
    "nexoro_admin_definer",
    true,
    "{\"search_path=pg_catalog, pg_temp\"}",

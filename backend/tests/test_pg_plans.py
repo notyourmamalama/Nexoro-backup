@@ -2,17 +2,29 @@
 """``pl1_0001`` on a real PostgreSQL 17 (skipped unless NEXORO_IT_PG_BIN is set): plans and subscriptions, the
 limits a plan copies into the client's entitlements, and the workspace status the subscription state drives."""
 
+from typing import Any
+from uuid import uuid4
+
 import pytest
 
+from app.admin import grace
+from app.admin.grace_sql import downgrade_statements, upgrade_statements
 from app.admin.postgres import PostgresAdminTenantRepository
 from app.agents.models import AgentCreate
 from app.core.security.contracts import PermissionDeniedError
 from app.db.tenant_context import PlanDefinition, SubscriptionChange
 from app.entitlements import AGENT_LIMIT, EntitlementError
 from app.skills.errors import InvalidReferenceError
-from tests.pg_support import principal_of
+from tests.pg_support import Cluster, principal_of, scalar
 from tests.test_pg_admin_tenant import Staff
-from tests.test_pg_integration import DbError, Stack, pg_cluster, stack  # noqa: F401
+from tests.test_pg_integration import (  # noqa: F401
+    DbError,
+    Stack,
+    fresh_cluster,
+    pg_cluster,
+    stack,
+)
+from tests.test_pg_service_paths import _runtime
 
 pytestmark = pytest.mark.pgreal
 
@@ -20,6 +32,7 @@ pytestmark = pytest.mark.pgreal
 class Rig:
     def __init__(self, stack: Stack) -> None:
         self.stack = stack
+        stack.cluster_scalar = lambda sql, *p: scalar(stack.cluster, sql, list(p))  # type: ignore[attr-defined]
         self.staff = Staff(stack.cluster)
         self.repo = PostgresAdminTenantRepository(stack.engine, stack.signer)
         self.who = stack.member()
@@ -59,9 +72,6 @@ class Rig:
 
 @pytest.fixture
 def rig(stack: Stack) -> Rig:
-    from tests.pg_support import scalar
-
-    stack.cluster_scalar = lambda sql, *p: scalar(stack.cluster, sql, list(p))  # type: ignore[attr-defined]
     return Rig(stack)
 
 
@@ -279,3 +289,151 @@ def test_a_plan_without_mailboxes_stops_an_existing_mailbox_tool_with_the_fixed_
     rig.plan("mail", mailboxes=True, agents=None)
     rig.subscribe("active", "mail")
     repo.require_mailboxes(principal_of(rig.who))  # turned back on: allowed again
+
+
+# ------------------------------------------------------------------ pl2_0001: the grace ends by itself
+
+
+def _overdue(rig: Rig, tenant: object = None) -> None:
+    with rig.stack.cluster.admin() as conn:
+        conn.execute(
+            "UPDATE nexoro.subscriptions SET grace_until = now() - interval '1 minute' WHERE tenant_id = %s",
+            [tenant or rig.tenant],
+        )
+
+
+def _visit(rig: Rig, who: Any = None) -> bool:
+    return grace.PostgresGrace(rig.stack.engine, rig.stack.signer).end(principal_of(who or rig.who))
+
+
+def _audit(rig: Rig, function: str) -> int:
+    return int(
+        rig.stack.cluster_scalar(
+            "SELECT count(*) FROM nexoro.audit_logs WHERE function = %s AND detail ->> 'tenant_id' = %s",
+            function,
+            str(rig.tenant),
+        )
+    )
+
+
+def test_the_worker_closes_a_client_only_after_its_grace_and_only_once(rig: Rig) -> None:
+    other = rig.stack.member()
+    rig.plan()
+    assert _visit(rig) is False  # no subscription at all
+    rig.subscribe("past_due")
+    assert _visit(rig) is False and rig.status() == "active"  # still has its seven days
+    agent = rig.new_agent()
+    rig.stack.task(rig.who, agent.id)  # type: ignore[attr-defined]
+    running = rig.stack.claim(rig.who, "w1")
+    assert running is not None
+    _overdue(rig)
+    assert _visit(rig, other) is False and rig.status() == "active"  # another client's visit
+    assert _visit(rig) is True and rig.status() == "suspended"
+    assert (
+        rig.stack.cluster_scalar("SELECT error_code FROM nexoro.tasks WHERE id = %s", running.id)
+        == "tenant_suspended"
+    )
+    assert _visit(rig) is False and _audit(rig, "end_grace") == 1
+    rig.subscribe("active")
+    assert rig.status() == "active"
+    rig.subscribe("past_due")  # a new overdue period counts again
+    _overdue(rig)
+    assert _visit(rig) is True and _audit(rig, "end_grace") == 2
+
+
+def test_a_workspace_staff_opened_by_hand_is_not_closed_again(rig: Rig) -> None:
+    rig.plan()
+    rig.subscribe("past_due")
+    _overdue(rig)
+    assert _visit(rig) is True
+    rig.repo.set_status(rig.staff.user, rig.tenant, "active", "agreed to wait")
+    rig.subscribe("past_due")  # saving it again is not a new period
+    assert _visit(rig) is False and rig.status() == "active"
+    assert rig.repo.enforce_grace(rig.staff.user, rig.tenant) is True  # staff still can
+
+
+@pytest.mark.parametrize("closed_first", [False, True])
+def test_a_suspension_by_hand_survives_a_payment(rig: Rig, closed_first: bool) -> None:
+    rig.plan()
+    rig.subscribe("past_due")
+    if closed_first:
+        _overdue(rig)
+        assert _visit(rig) is True
+        rig.repo.set_status(rig.staff.user, rig.tenant, "active", "agreed to wait")
+    rig.repo.set_status(rig.staff.user, rig.tenant, "suspended", "misuse")
+    rig.subscribe("active")
+    assert rig.status() == "suspended"
+    rig.subscribe("canceled")
+    rig.subscribe("active")
+    assert rig.status() == "suspended"
+
+
+def test_staff_read_the_present_plan_and_the_catalog(rig: Rig) -> None:
+    empty = rig.repo.read_subscription(rig.staff.user, rig.tenant)
+    assert empty == {"workspace": "active", "subscription": None, "limits": None}
+    rig.plan("duo")
+    rig.plan("old", active=False)
+    rig.subscribe("past_due", grace=3)
+    found = rig.repo.read_subscription(rig.staff.user, rig.tenant)
+    assert found["workspace"] == "active" and found["limits"]["max_agents"] == 2
+    sub = found["subscription"]
+    assert (sub["plan"], sub["state"], sub["grace_days"]) == ("duo", "past_due", 3)
+    assert sub["grace_until"] and sub["suspended_workspace"] is False
+    plans = {p["code"]: p["active"] for p in rig.repo.list_plans(rig.staff.user)}
+    assert plans["duo"] is True and plans["old"] is False
+    assert _audit(rig, "read_subscription") == 2
+
+
+def test_only_staff_read_plans_and_only_their_own_state_reaches_a_client(rig: Rig) -> None:
+    rig.plan()
+    rig.subscribe("past_due")
+    with pytest.raises(PermissionDeniedError):
+        rig.repo.read_subscription(rig.who.user, rig.tenant)
+    with pytest.raises(PermissionDeniedError):
+        rig.repo.list_plans(rig.who.user)
+    with pytest.raises(InvalidReferenceError):
+        rig.repo.read_subscription(rig.staff.user, uuid4())
+    kept = grace.PostgresGrace(rig.stack.engine, rig.stack.signer)
+    state, until = kept.state(principal_of(rig.who)) or ("", None)
+    assert state == "past_due" and until is not None
+    assert kept.state(principal_of(rig.stack.member())) is None
+    with rig.stack.engine.begin() as c, pytest.raises(Exception, match="no signed context"):
+        c.exec_driver_sql("SELECT nexoro_admin.end_grace()")
+
+
+def test_the_rollback_refuses_while_the_subscription_keeps_a_client_closed(
+    fresh_cluster: Cluster,
+) -> None:
+    fresh_cluster.migrate()
+    fresh_cluster.add_signing_key()
+
+    def run(statements: list[Any]) -> None:
+        with fresh_cluster.admin() as conn, conn.transaction():
+            for statement in statements:
+                conn.execute(statement.sql)
+
+    run(downgrade_statements())
+    run(upgrade_statements())
+    rig = Rig(Stack(fresh_cluster))
+    rig.plan()
+    rig.subscribe("canceled")
+    with pytest.raises(Exception, match="pl2 rollback refused"):
+        run(downgrade_statements())
+    rig.subscribe("active")
+    run(downgrade_statements())
+
+
+def test_the_real_worker_closes_an_overdue_client_on_its_normal_visit(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime = _runtime(stack, monkeypatch)
+    try:
+        rig = Rig(stack)
+        rig.tenant = runtime.dispatcher._source.targets()[0].tenant_id
+        rig.plan()
+        rig.subscribe("past_due")
+        _overdue(rig)
+        runtime.dispatcher.run_pass()
+        assert rig.status() == "suspended" and _audit(rig, "end_grace") == 1
+    finally:
+        runtime.close()

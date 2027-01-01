@@ -1,7 +1,7 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { apiFetch, ApiError } from "./client";
-import { listFiles, uploadsAllowed } from "./nexoro";
+import { listFiles, overdueNotice, uploadsAllowed } from "./nexoro";
 
 vi.mock("./client", async (original) => ({
   ...(await original<typeof import("./client")>()),
@@ -27,4 +27,16 @@ it("offers files only when the server says so", async () => {
   await expect(uploadsAllowed("t")).resolves.toBe(false);
   vi.mocked(apiFetch).mockRejectedValueOnce(new ApiError(404, "an older server"));
   await expect(uploadsAllowed("t")).resolves.toBe(false);
+});
+
+describe("the overdue notice", () => {
+  const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+  it("speaks only while a payment is overdue, and never of a date that has passed", () => {
+    expect(overdueNotice({ state: null, grace_until: null })).toBeNull();
+    expect(overdueNotice({ state: "active", grace_until: null })).toBeNull();
+    expect(overdueNotice({ state: "past_due", grace_until: at(3 * 86_400_000) })).toMatch(
+      /ends on .*\d/,
+    );
+    expect(overdueNotice({ state: "past_due", grace_until: at(-1000) })).toMatch(/at any moment/);
+  });
 });

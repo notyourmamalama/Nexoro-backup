@@ -30,9 +30,11 @@ from app.db.tenant_context import (
     MonitorRead,
     PermissionChange,
     PlanDefinition,
+    PlanList,
     SkillAssignment,
     SpecialistAdd,
     SubscriptionChange,
+    SubscriptionRead,
     TenantContextSigner,
     TenantCreation,
     TenantStatusChange,
@@ -58,6 +60,8 @@ _SET_ENTITLEMENTS = "SELECT nexoro_admin.set_entitlements(%s, %s, %s)"
 _SET_PLAN = "SELECT nexoro_admin.set_plan(%s, %s, %s, %s, %s, %s, %s)"
 _SET_SUBSCRIPTION = "SELECT nexoro_admin.set_subscription(%s, %s, %s, %s)"
 _ENFORCE_GRACE = "SELECT nexoro_admin.enforce_grace(%s)"
+_READ_SUBSCRIPTION = "SELECT nexoro_admin.read_subscription(%s)"
+_LIST_PLANS = "SELECT nexoro_admin.list_plans()"
 _PERMISSION_SQL = {
     "set_channel_access": "SELECT nexoro_admin.set_channel_access(%s, %s, %s, %s)",
     "remove_channel_access": "SELECT nexoro_admin.remove_channel_access(%s, %s, %s)",
@@ -143,6 +147,8 @@ class AdminTenantRepository(Protocol):
     def set_plan(self, staff_user_id: UUID, plan: PlanDefinition) -> None: ...
     def set_subscription(self, staff_user_id: UUID, change: SubscriptionChange) -> None: ...
     def enforce_grace(self, staff_user_id: UUID, tenant_id: UUID) -> bool: ...
+    def read_subscription(self, staff_user_id: UUID, tenant_id: UUID) -> dict[str, Any]: ...
+    def list_plans(self, staff_user_id: UUID) -> list[dict[str, Any]]: ...
 
     def monitor_tenant(
         self, staff_user_id: UUID, tenant_id: UUID, window: int
@@ -394,6 +400,15 @@ class PostgresAdminTenantRepository:
                 billing=GraceCheck(tenant_id),
             )
         )
+
+    def read_subscription(self, staff_user_id: UUID, tenant_id: UUID) -> dict[str, Any]:
+        read = SubscriptionRead(tenant_id)
+        return dict(
+            self._signed(staff_user_id, tenant_id, _READ_SUBSCRIPTION, (tenant_id,), billing=read)
+        )
+
+    def list_plans(self, staff_user_id: UUID) -> list[dict[str, Any]]:
+        return list(self._signed(staff_user_id, NIL_TENANT, _LIST_PLANS, (), billing=PlanList()))
 
     def _signed(
         self, staff_user_id: UUID, scope: UUID, sql: str, args: tuple[Any, ...], **claim: Any

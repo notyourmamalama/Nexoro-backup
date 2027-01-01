@@ -566,3 +566,38 @@ def test_only_staff_may_retry_the_listing(world: World) -> None:
         == 204
     )
     assert repo.enrolled == [(ADMIN_ID, tenant)]
+
+
+SUBSCRIPTION = {
+    "plan": "duo",
+    "state": "past_due",
+    "grace_days": 7,
+    "grace_until": "2027-01-08T00:00:00+00:00",
+    "suspended_workspace": False,
+}
+
+
+class Plans(Recorder):
+    def read_subscription(self, staff: UUID, tenant: UUID) -> dict[str, object]:
+        self.calls.append((staff, tenant, "read", None))
+        return {"workspace": "active", "subscription": SUBSCRIPTION, "limits": None}
+
+    def list_plans(self, staff: UUID) -> list[dict[str, object]]:
+        self.calls.append((staff, staff, "list", None))
+        return [{"code": "duo", "name": "Duo", "mailboxes_enabled": True, "max_agents": 2}]
+
+
+def test_only_staff_read_plans_and_a_clients_subscription(world: World) -> None:
+    repo, tenant = Plans(), uuid4()
+    world.app.state.admin_tenants = repo
+    paths = ("/api/v1/admin/plans", f"{URL}/{tenant}/subscription")
+    for path in paths:
+        assert world.client.get(path).status_code == 401
+        for user in ("owner_a", "member_a", "viewer_a", "outsider"):
+            assert world.get(path, world.tokens[user]).status_code == 403
+    assert repo.calls == []
+    plans = world.get(paths[0], world.tokens["admin"]).json()
+    assert (plans[0]["code"], plans[0]["max_agents"], plans[0]["max_desktops"]) == ("duo", 2, None)
+    found = world.get(paths[1], world.tokens["admin"]).json()
+    assert found["subscription"]["state"] == "past_due" and found["limits"] is None
+    assert repo.calls == [(ADMIN_ID, ADMIN_ID, "list", None), (ADMIN_ID, tenant, "read", None)]

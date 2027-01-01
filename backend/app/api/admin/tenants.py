@@ -1,6 +1,7 @@
 """``POST /api/v1/admin/tenants``: platform staff create a client workspace with its owner."""
 
 import logging
+from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -199,6 +200,35 @@ class SubscriptionRequest(BaseModel):
     plan: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,49}$")
     state: Literal["trialing", "active", "past_due", "canceled"]
     grace_days: int = Field(default=7, ge=0, le=90)
+
+
+class PlanRow(PlanRequest):
+    """A plan as the catalog holds it."""
+
+    code: str
+
+
+class SubscriptionRow(BaseModel):
+    plan: str
+    state: Literal["trialing", "active", "past_due", "canceled"]
+    grace_days: int
+    grace_until: datetime | None
+    suspended_workspace: bool  # the subscription, not a person, closed the workspace
+
+
+class LimitsRow(BaseModel):
+    mailboxes_enabled: bool
+    max_agents: int | None
+    max_desktops: int | None
+    max_concurrent_tasks: int | None
+
+
+class ClientPlan(BaseModel):
+    """None: no plan was set, or no limits were (everything is allowed)."""
+
+    workspace: Literal["active", "suspended"]
+    subscription: SubscriptionRow | None
+    limits: LimitsRow | None
 
 
 class SetAgentStopRequest(BaseModel):
@@ -438,6 +468,15 @@ def set_entitlements(
     )
 
 
+@router.get("/plans", response_model=list[PlanRow])
+def list_plans(
+    principal: Annotated[AdminPrincipal, Depends(require_platform_admin)],
+    repository: Annotated[AdminTenantRepository, Depends(get_admin_tenants)],
+) -> list[PlanRow]:
+    """Every plan of the catalog, retired ones too; audited."""
+    return [PlanRow.model_validate(row) for row in repository.list_plans(principal.user_id)]
+
+
 @router.put("/plans/{code}", status_code=204)
 def set_plan(
     code: Annotated[str, Path(pattern=r"^[a-z][a-z0-9_-]{0,49}$")],
@@ -458,6 +497,16 @@ def set_plan(
             body.active,
         ),
     )
+
+
+@router.get("/tenants/{tenant_id}/subscription", response_model=ClientPlan)
+def read_subscription(
+    tenant_id: UUID,
+    principal: Annotated[AdminPrincipal, Depends(require_platform_admin)],
+    repository: Annotated[AdminTenantRepository, Depends(get_admin_tenants)],
+) -> ClientPlan:
+    """A client's present plan, state and limits; audited."""
+    return ClientPlan.model_validate(repository.read_subscription(principal.user_id, tenant_id))
 
 
 @router.put("/tenants/{tenant_id}/subscription", status_code=204)

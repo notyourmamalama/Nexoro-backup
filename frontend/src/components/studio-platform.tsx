@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 
-import { newPlan, savePlan } from "../lib/api/studio";
+import { listPlans, newPlan, savePlan } from "../lib/api/studio";
 import { totals } from "../lib/api/studio-view";
-import { MailboxChoice } from "./studio-entitlements";
+import { limitsText, MailboxChoice, useLoaded } from "./studio-entitlements";
 import { ConnectorCatalog, StudioIntegrations } from "./studio-integrations";
 import { StudioPermissions } from "./studio-permissions";
 import { Coverage, WithWorkspace } from "./studio-picker";
@@ -19,9 +19,11 @@ import {
   Icon,
   Id,
   must,
+  Note,
   PageHeader,
   Panel,
   Pill,
+  Skeleton,
   Unavailable,
   when,
 } from "./studio-ui";
@@ -350,6 +352,7 @@ export function StudioApprovals() {
 }
 
 export function StudioSettings() {
+  const plans = useLoaded(listPlans);
   return (
     <>
       <PageHeader title="Platform settings">
@@ -361,6 +364,7 @@ export function StudioSettings() {
       >
         <ActionForm
           buttons={[{ label: "Save plan", kind: "primary" }]}
+          onDone={() => void plans.again()}
           prepare={({ text, on }) => {
             const request = must(
               newPlan(
@@ -371,13 +375,12 @@ export function StudioSettings() {
                 on("active"),
               ),
             );
-            const limit = (n: number | null) => (n === null ? "no limit" : count(n));
             return {
               confirm: {
                 title: `Save the plan "${text("code").trim()}"?`,
                 impact: [
                   "If a plan with this code exists, all its values are replaced.",
-                  `Mailboxes ${request.body.mailboxes_enabled ? "allowed" : "not allowed"}. Agents: ${limit(request.body.max_agents)}. Desktops: ${limit(request.body.max_desktops)}. Tasks at once: ${limit(request.body.max_concurrent_tasks)}.`,
+                  limitsText(request.body),
                   request.body.active
                     ? "It can be given to clients."
                     : "It can no longer be given to clients.",
@@ -414,10 +417,31 @@ export function StudioSettings() {
         </ActionForm>
       </Panel>
       <Panel title="Plan catalog" flush>
-        <Unavailable title="Saved plans cannot be listed">
-          The server accepts a plan but does not return the catalog. Keep your own note of the plan
-          codes.
-        </Unavailable>
+        {plans.data ? (
+          <DataTable
+            caption="Plans"
+            rows={plans.data}
+            rowKey={(p) => p.code}
+            empty="No plans yet."
+            columns={[
+              { label: "Name", cell: (p) => p.name },
+              { label: "Code", cell: (p) => <span className="st-id">{p.code}</span> },
+              { label: "Limits", cell: (p) => limitsText(p) },
+              {
+                label: "Offered",
+                cell: (p) => (
+                  <Pill tone={p.active ? "ok" : "none"}>{p.active ? "yes" : "no longer"}</Pill>
+                ),
+              },
+            ]}
+          />
+        ) : plans.at ? (
+          <div className="st-body">
+            <Note tone="bad">{plans.problem ?? "The plans could not be read."}</Note>
+          </div>
+        ) : (
+          <Skeleton />
+        )}
       </Panel>
       <Panel title="Other settings" flush>
         <Unavailable title="Set in the backend's environment">

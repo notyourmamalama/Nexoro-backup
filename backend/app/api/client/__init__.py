@@ -12,6 +12,7 @@ from app.api.client import (
     monitoring,
     sandbox,
     skills,
+    subscription,
     tasks,
     tenant_me,
     turns,
@@ -20,6 +21,7 @@ from app.api.client import (
 
 router = APIRouter()
 router.include_router(tenant_me.router)
+router.include_router(subscription.router)
 router.include_router(agents.router)
 router.include_router(skills.router)
 router.include_router(memory.router)

@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
+from app.admin.grace import PostgresGrace
 from app.admin.invites import SupabaseInviter
 from app.admin.postgres import AdminTenantRepository
 from app.agents.postgres import PostgresAgentRepository
@@ -91,6 +92,7 @@ def create_app(
     owner_inviter: SupabaseInviter | None = None,
     screen_client: ScreenClient | None = None,
     evidence: Evidence | None = None,
+    grace: PostgresGrace | None = None,
 ) -> FastAPI:
     """Build the API application. Tests pass explicit ``Settings``.
 
@@ -177,6 +179,7 @@ def create_app(
     app.state.handover_repository = handovers
     app.state.usage_repository = usage
     app.state.sandbox_repository = sandbox
+    app.state.grace = grace  # none: owners see no subscription state
     app.state.evidence = evidence  # none: pictures of an agent's work are not kept
     app.state.screen_client = screen_client  # none: no computer action can be approved
     app.state.file_repository = files

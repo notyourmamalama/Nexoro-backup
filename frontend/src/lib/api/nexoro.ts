@@ -96,6 +96,20 @@ export type TaskResult = {
 const tenant = (id: string) => `/api/v1/client/tenants/${encodeURIComponent(id)}`;
 
 export const getMe = () => apiFetch<Me>("/api/v1/me");
+/** Owners only. No state: no plan was ever set for this workspace. */
+export type SubscriptionState = { state: string | null; grace_until: string | null };
+export const getSubscription = (t: string) =>
+  apiFetch<SubscriptionState>(`${tenant(t)}/subscription`);
+
+/** What an owner is told while a payment is overdue; null when there is nothing to say. */
+export function overdueNotice({ state, grace_until }: SubscriptionState): string | null {
+  if (state !== "past_due" || !grace_until) return null;
+  const end = new Date(grace_until);
+  const day = end.toLocaleDateString(undefined, { day: "numeric", month: "long" });
+  return end.getTime() <= Date.now()
+    ? "A payment is overdue. Access to this workspace can end at any moment. Please contact Nexoro."
+    : `A payment is overdue. Access to this workspace ends on ${day}. Please contact Nexoro.`;
+}
 export const listAgents = (t: string) => apiFetch<Agent[]>(`${tenant(t)}/agents`);
 export const listConversations = (t: string) =>
   apiFetch<Conversation[]>(`${tenant(t)}/conversations`);

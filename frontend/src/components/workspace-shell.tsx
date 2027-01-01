@@ -3,12 +3,13 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 
 import { CommandSearch } from "@/components/command-search";
 import { Notifications } from "@/components/dashboard-view";
 import { Icon, type IconName } from "@/components/icon";
-import { OfficeProvider, useOffice } from "@/components/office-provider";
+import { OfficeProvider, useOffice, usePoll } from "@/components/office-provider";
+import { getSubscription, overdueNotice } from "@/lib/api/nexoro";
 import { signOutAndLeave } from "@/lib/auth/session";
 
 type Item = readonly [path: string, label: string, icon: IconName];
@@ -301,6 +302,20 @@ function Toolbar() {
   );
 }
 
+/** Owners only: a payment is overdue, and when the access ends. A failed read shows nothing. */
+function Overdue() {
+  const { tenantId, me } = useOffice();
+  const owner = me?.memberships.find((m) => m.tenant_id === tenantId)?.role === "owner";
+  const load = useCallback(() => getSubscription(tenantId), [tenantId]);
+  const read = usePoll(load, "", 300_000, { on: owner, keep: true });
+  const text = read.state === "ok" ? overdueNotice(read.data) : null;
+  return text ? (
+    <p role="status" className="border-b border-(--line) bg-(--wait)/15 px-5 py-2.5 text-sm">
+      {text}
+    </p>
+  ) : null;
+}
+
 /** The frame around every page of one client workspace. */
 export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   const { tenantId } = useParams<{ tenantId: string }>();
@@ -310,6 +325,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
         <Sidebar />
         <div className="flex min-w-0 flex-1 flex-col">
           <Toolbar />
+          <Overdue />
           {children}
         </div>
       </div>
