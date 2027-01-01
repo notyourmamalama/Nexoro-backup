@@ -1,0 +1,117 @@
+{
+  "scope": "in-memory repositories; not the hosted worker, API or PostgreSQL",
+  "template": "nexoro-desktop",
+  "model": "gemini-3.5-flash-lite",
+  "seconds_waited_for_the_owner": [
+    109.4,
+    48.6
+  ],
+  "machine_seconds": 207.2,
+  "ledger_attempts": 24,
+  "model_turns": [
+    {
+      "seconds": 0.9,
+      "tool_calls": [
+        {
+          "name": "computer_screenshot",
+          "input": {}
+        }
+      ],
+      "text": "",
+      "input_tokens": 467,
+      "output_tokens": 10
+    },
+    {
+      "seconds": 2.0,
+      "tool_calls": [
+        {
+          "name": "computer_click",
+          "input": {
+            "x": 143,
+            "y": 326
+          }
+        }
+      ],
+      "text": "",
+      "input_tokens": 1730,
+      "output_tokens": 22
+    },
+    {
+      "seconds": 2.2,
+      "tool_calls": [
+        {
+          "name": "computer_type",
+          "input": {
+            "text": "lantern"
+          }
+        }
+      ],
+      "text": "",
+      "input_tokens": 1951,
+      "output_tokens": 16
+    },
+    {
+      "seconds": 2.9,
+      "tool_calls": [],
+      "text": "lantern",
+      "input_tokens": 2157,
+      "output_tokens": 1
+    }
+  ],
+  "approvals": [
+    "consumed",
+    "consumed"
+  ],
+  "checks": [
+    {
+      "name": "the task paused for a person, then completed",
+      "ok": true,
+      "detail": "awaiting_approval awaiting_approval completed"
+    },
+    {
+      "name": "nothing was done on the machine before its approval",
+      "ok": true,
+      "detail": "[0, 1]"
+    },
+    {
+      "name": "the owner was shown exactly the screen each approval is for",
+      "ok": true,
+      "detail": "looks=2"
+    },
+    {
+      "name": "two approvals were used, once each, decided by the owner",
+      "ok": true,
+      "detail": "consumed consumed"
+    },
+    {
+      "name": "exactly the approved click, then the approved word reached the machine, once each",
+      "ok": true,
+      "detail": "[{\"tool\": \"computer.click\", \"x\": 143, \"y\": 326}, {\"tool\": \"computer.type\", \"text\": \"lantern\"}]"
+    },
+    {
+      "name": "the model got a new picture after each action without asking",
+      "ok": true,
+      "detail": "computer_screenshot computer_click computer_type"
+    },
+    {
+      "name": "the model answered with the word in the field",
+      "ok": true,
+      "detail": "lantern"
+    },
+    {
+      "name": "one machine, destroyed, and none runs at the provider",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the model stayed under its call cap",
+      "ok": true,
+      "detail": "calls=4"
+    },
+    {
+      "name": "no key in results, audit, records or model input",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

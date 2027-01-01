@@ -35,15 +35,24 @@ SITE = {
 }
 INDEX_PNG = live.PICTURE.read_bytes()
 SECOND_PNG = base64.b64decode(screen_png(1024, 768))
+READY_PNG = base64.b64decode(screen_png(1024, 768, 200))  # the cursor is in the field
+TYPED_PNG = base64.b64decode(screen_png(1024, 768, 100))
+AT = (148, 471)  # in the field
 
 
 class Engine(FakeBrowserEngine):
+    focused = False
+
     def click_at(self, x: int, y: int, gate: RequestGate) -> None:
-        if live.on_link((x, y)):
-            self.click("e1", gate)
+        self.focused = live.on_field(x, y)
+
+    def insert_text(self, text: str, gate: RequestGate) -> None:
+        if self.focused:
+            self.typed["q"] = text
 
     def picture(self) -> dict[str, Any]:
-        png = SECOND_PNG if self._now == SECOND else INDEX_PNG
+        png = TYPED_PNG if self.typed else READY_PNG if self.focused else INDEX_PNG
+        png = SECOND_PNG if self._now == SECOND else png
         return {"width": 1024, "height": 768, "image": base64.b64encode(png).decode()}
 
 
@@ -70,11 +79,11 @@ class DesktopSdk(DriverSdk):
 
 
 class Seeing:
-    """Decides from the picture it is shown, as a real model must; ``point`` is where it believes the link is."""
+    """Decides from the picture it is shown, as a real model must; ``point`` is where it believes the field is."""
 
     name = "seeing"
 
-    def __init__(self, point: tuple[int, int] = (40, 267)) -> None:
+    def __init__(self, point: tuple[int, int] = AT) -> None:
         self.point, self.calls = point, 0
 
     def complete(self, request: ModelRequest) -> ModelResponse:
@@ -82,23 +91,27 @@ class Seeing:
         last = request.turns[-1]
         if last.image is None:
             return call("computer_screenshot", {}, f"look{self.calls}")
-        if base64.b64decode(last.image.data) == SECOND_PNG:
-            return response(text=HIDDEN)
+        png = base64.b64decode(last.image.data)
+        if png == TYPED_PNG:
+            return response(text=live.WORD)
+        if png == READY_PNG or last.text == '{"clicked": true}':
+            return call("computer_type", {"text": live.WORD}, f"act{self.calls}")
         x, y = self.point
         return call("computer_click", {"x": x, "y": y}, f"act{self.calls}")
 
 
-def decide(verb: str) -> Any:
+def decide(*verbs: str) -> Any:
     """What the approvals page does, over the real local server: look at the screen, then answer."""
+    left = list(verbs)
 
     def tell(rig: Rig, url: str) -> None:
         base = f"{url}/api/v1/client/tenants/{TENANT_A}/approvals"
         headers = {"Authorization": f"Bearer {rig.env.w.tokens['owner_a']}"}
         with httpx.Client(headers=headers, timeout=10) as page:
             [asked] = [a for a in page.get(base).json() if a["status"] == "pending"]
-            assert page.get(f"{base}/{asked['id']}/screen").content == INDEX_PNG
+            assert page.get(f"{base}/{asked['id']}/screen").content in (INDEX_PNG, READY_PNG)
             body = {"payload_digest": asked["payload_digest"]}
-            assert page.post(f"{base}/{asked['id']}/{verb}", json=body).status_code == 200
+            assert page.post(f"{base}/{asked['id']}/{left.pop(0)}", json=body).status_code == 200
 
     return tell
 
@@ -106,39 +119,48 @@ def decide(verb: str) -> Any:
 def run(tmp: Path, sdk: DesktopSdk, model: Seeing, limit: int = 1, tell: Any = None) -> list[str]:
     checks = live.run_review(
         GATE, Ledger(tmp / "ledger.json", limit=limit), secrets.token_bytes(32),
-        live.Counted(model, live.MAX_CALLS), "seeing-1", port=0, tell=tell or decide("approve"),
+        live.Counted(model, live.MAX_CALLS), "seeing-1", port=0, tell=tell or decide("approve", "approve"),
         sdk=sdk, resolver=lambda host: ["93.184.216.34"], running=lambda gate, task: [],
         kill=lambda gate, box: None, verify=lambda gate: None, base_env={}, out_dir=tmp,
     )  # fmt: skip
     return [c.name for c in checks if not c.ok]
 
 
-def test_the_whole_run_passes_with_one_machine_and_one_approved_click(tmp_path: Path) -> None:
+def test_the_whole_run_passes_with_one_machine_and_two_approved_actions(tmp_path: Path) -> None:
     sdk, model = DesktopSdk(), Seeing()
     assert run(tmp_path, sdk, model) == []
     assert len(sdk.created) == 1 and set(sdk.killed) == set(sdk.drivers)
-    assert model.calls == 3  # look, click; after the approval it has the new picture: answer
+    assert model.calls == 4  # look, click, type, answer: it never asks for a second picture
     assert Ledger(tmp_path / "ledger.json").attempts() == 1
     assert not (tmp_path / "ledger.lock").exists()
     [folder] = tmp_path.glob("nexoro-screen-live-*")
     assert (folder / "1-asked.png").read_bytes() == INDEX_PNG
-    assert (folder / "2-after.png").read_bytes() == SECOND_PNG
+    assert (folder / "2-asked.png").read_bytes() == READY_PNG
+    assert (folder / "after.png").read_bytes() == TYPED_PNG
     kept = (folder / "result.json").read_text(encoding="utf-8")
     assert ENV["NEXORO_E2B_API_KEY"] not in kept and not re.search("tok-[0-9]", kept)
 
 
-def test_a_click_beside_the_link_fails_the_run(tmp_path: Path) -> None:
-    failed = run(tmp_path, DesktopSdk(), Seeing((40, 347)))  # a 0-1000 answer read as pixels
-    assert "the click opened the next page, and the model read it on the screen" in failed
+def test_a_click_beside_the_field_fails_the_run(tmp_path: Path) -> None:
+    failed = run(tmp_path, DesktopSdk(), Seeing((145, 613)), tell=decide(*["approve"] * 3))
+    # a 0-1000 answer read as pixels: the field never gets the cursor, so the model clicks again
+    assert "the model answered with the word in the field" in failed
+
+
+def test_a_text_the_owner_rejects_is_never_typed(tmp_path: Path) -> None:
+    failed = run(tmp_path, DesktopSdk(), Seeing(), tell=decide("approve", "reject"))
+    assert "two approvals were used, once each, decided by the owner" in failed
+    [folder] = tmp_path.glob("nexoro-screen-live-*")
+    assert (folder / "after.png").read_bytes() == READY_PNG
 
 
 def test_a_rejected_click_never_reaches_the_machine(tmp_path: Path) -> None:
     sdk = DesktopSdk()
     failed = run(tmp_path, sdk, Seeing(), tell=decide("reject"))
-    assert "one approval was used, once, decided by the owner" in failed
+    assert "two approvals were used, once each, decided by the owner" in failed
     [folder] = tmp_path.glob("nexoro-screen-live-*")
     checks = json.loads((folder / "result.json").read_text(encoding="utf-8"))["checks"]
-    [clicked] = [c for c in checks if c["name"].startswith("exactly the approved click")]
+    [clicked] = [c for c in checks if c["name"].startswith("exactly the approved click,")]
     assert clicked["detail"] == "[]" and set(sdk.killed) == set(sdk.drivers)
 
 
@@ -176,7 +198,7 @@ def test_google_gets_its_own_call_back_and_its_click_becomes_pixels(
             {
                 "id": f"f{n}",
                 "type": "function",
-                "function": {"name": "computer_click", "arguments": '{"x": 40, "y": 346}'},
+                "function": {"name": "computer_click", "arguments": '{"x": 145, "y": 613}'},
             }
             for n in (1, 2)
         ]  # two at once: only the first has a signature
@@ -186,8 +208,9 @@ def test_google_gets_its_own_call_back_and_its_click_becomes_pixels(
             "usage": {"prompt_tokens": 1, "completion_tokens": 1},
         })  # fmt: skip
 
-    model = live.gemini(live.TRIES + 1, httpx.MockTransport(google))
-    assert all(live.on_link(p) for p in live.find_link(model, live.MODEL))
+    model = live.gemini(2 * live.TRIES + 1, httpx.MockTransport(google))
+    assert live.first_actions(model, live.MODEL) == [(148, 470, None)] * live.TRIES
+    assert live.on_field(148, 470)
     [made_up] = [u for m in sent[0]["messages"] for u in m.get("tool_calls", [])]
     assert (
         made_up["extra_content"]["google"]["thought_signature"]
@@ -197,7 +220,7 @@ def test_google_gets_its_own_call_back_and_its_click_becomes_pixels(
 
     first = model.requests[0]
     uses = tuple(
-        ToolUse(id=f"f{n}", name="computer_click", input={"x": 40, "y": 266}) for n in (1, 2)
+        ToolUse(id=f"f{n}", name="computer_click", input={"x": 148, "y": 470}) for n in (1, 2)
     )
     model.complete(
         first.model_copy(update={"turns": (*first.turns, Turn(role="assistant", tool_uses=uses))})
@@ -205,7 +228,7 @@ def test_google_gets_its_own_call_back_and_its_click_becomes_pixels(
     back = sent[-1]["messages"][-1]["tool_calls"]
     assert [u.get("extra_content") for u in back] == [given, None]
     assert {u["function"]["arguments"] for u in back} == {
-        '{"x": 40, "y": 346}'
+        '{"x": 145, "y": 613}'
     }  # as Google wrote it
 
 
@@ -222,6 +245,7 @@ def test_only_numbers_of_the_scale_become_pixels() -> None:
 
 
 def test_the_model_check_accepts_pixels_and_refuses_another_scale() -> None:
-    assert all(live.on_link(p) for p in live.find_link(Seeing(), "m"))
-    assert not any(live.on_link(p) for p in live.find_link(Seeing((40, 347)), "m"))
-    assert not live.on_link((None, None))
+    assert live.first_actions(Seeing(), "m") == [(*AT, live.WORD)] * live.TRIES and live.on_field(
+        *AT
+    )
+    assert not live.on_field(145, 613) and not live.on_field(None, None)

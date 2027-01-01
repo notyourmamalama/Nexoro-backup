@@ -1,7 +1,7 @@
 # S7-T04: the agent sees the screen after each action (design, proposed 2027-01-01)
 
-**Status: D1 to D4 approved by the owner on 2027-01-01; built and tested offline the same day. The live run (D4) needs its own
-approval. Not on staging.**
+**Status: D1 to D4 approved by the owner on 2027-01-01; built, and shown live on one real
+machine the same day (`docs/evidence/s7-t04-live-20270101-run-1cec2f5d9d35/`). Not on staging.**
 
 **As built, different from the proposal:** the limit is **9 actions in a whole task**, not 10 per step. Each approval uses one of
 the 10 starts a task may have, a limit fixed in the database; pauses and retries use the same starts. At the last start nobody is

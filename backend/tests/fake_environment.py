@@ -19,7 +19,7 @@ from app.sandbox.environment import CredentialRejected, action_digest, environme
 from app.sandbox.models import SandboxSpec
 
 
-def screen_png(width: int, height: int) -> str:
+def screen_png(width: int, height: int, shade: int = 255) -> str:
     """A real, blank greyscale PNG of that size, base64 encoded."""
 
     def chunk(kind: bytes, data: bytes) -> bytes:
@@ -27,7 +27,7 @@ def screen_png(width: int, height: int) -> str:
             struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
         )
 
-    raw = zlib.compress((b"\x00" + b"\xff" * width) * height)
+    raw = zlib.compress((b"\x00" + bytes([shade]) * width) * height)
     header = struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)
     png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", raw) + chunk(b"IEND", b"")
     return base64.b64encode(png).decode()

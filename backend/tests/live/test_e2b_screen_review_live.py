@@ -1,18 +1,19 @@
 # ruff: noqa: E501, T201
-"""S4-T17 against a REAL model and a REAL desktop: the model asks to click, the owner sees the screen and decides.
+"""S4-T17 and S7-T04 against a REAL model and a REAL desktop: the model clicks a field and types a word in it; the owner
+sees the screen and decides both times; after each action the model gets the new picture without asking.
 
-1. ``test_the_model_finds_the_link``: no machine. The model is shown a saved picture of Nexoro's synthetic page and must
-   ask to click on its 'Next page' link, three times out of three. Run it first: it is what tells whether this model
-   accepts tools and pictures together and answers in pixels.
-2. ``test_the_owner_approves_a_real_click``: ONE machine, no retry. The real ``TaskRunner``, ``ModelGateway``,
+1. ``test_the_model_clicks_then_types``: no machine. The model is shown a saved picture of Nexoro's synthetic page and must
+   ask to click in its Search field and then to type the word, three times out of three. Run it first: it is what tells
+   whether this model accepts tools and pictures together and points at the right place.
+2. ``test_the_owner_approves_a_click_and_a_text``: ONE machine, no retry. The real ``TaskRunner``, ``ModelGateway``,
    ``SandboxManager``, ``ToolExecutor``, ``E2BBackend``, screen listener and approval routes. The owner decides on the
    local approvals page (this test serves the API and the built web page; the machine starts after the sign-in).
 
 SCOPE. The repositories are IN MEMORY and the sign-in is the test world's: not the hosted worker, API or PostgreSQL.
 Evidence: a new folder ``nexoro-screen-live-<id>`` in the temp folder with the checks and the pictures.
 
-    pytest tests/live/test_e2b_screen_review_live.py -k finds_the_link -s
-    pytest tests/live/test_e2b_screen_review_live.py --run-e2b-live -k real_click -s
+    pytest tests/live/test_e2b_screen_review_live.py -k clicks_then_types -s
+    pytest tests/live/test_e2b_screen_review_live.py --run-e2b-live -k click_and_a_text -s
 """
 
 import base64
@@ -66,7 +67,7 @@ from app.sandbox.live_gate import Ledger, LiveConfig, LiveGateError, require, ve
 from app.sandbox.models import Limits
 from app.sandbox.screen_view import ScreenClient, ScreenServer
 from app.tasks.models import ApprovalStatus
-from tests.browser_agent_world import ALIAS, HIDDEN, gateway_for
+from tests.browser_agent_world import ALIAS, gateway_for
 from tests.live.test_e2b_browser_live import Plan
 from tests.live.test_e2b_takeover_live import (
     API_PORT,
@@ -80,17 +81,18 @@ from tests.rbac_support import TENANT_A
 from tests.test_browser_environment import Rig
 from tests.test_connectors import MEMBER, OWNER, Clock
 
+WORD = "lantern"
 GOAL = (
     "You control a computer whose screen is 1024 pixels wide and 768 pixels high. It shows a web page. "
-    "First take a screenshot. Then click once, in the middle of the link called 'Next page'; x and y are "
-    "pixels from the top left corner. After the click take another screenshot, and reply with the "
-    "identifier written in capital letters on the new page, and nothing else."
+    "First take a screenshot. Then click once, in the middle of the text field labelled 'Search'; x and y are "
+    f"pixels from the top left corner. Then type the word {WORD} once. You are shown the new screen after each "
+    "action. At the end reply with the text you see in the Search field, and nothing else."
 )
 PICTURE = Path(__file__).with_name("synthetic_index.png")  # taken by the S7-T01 live run
-LINK = (8, 256, 73, 277)  # 'Next page' on it, measured: x from, y from, x to, y to
+FIELD = (56, 461, 241, 482)  # 'Search' on it, measured: x from, y from, x to, y to
 TRIES = 3
 MAX_CALLS = 10  # of the model in the whole run, whatever the loop does
-MAX_ASKED = 2  # approvals: the second only if the screen changed before the first one was used
+MAX_ASKED = 3  # approvals: the third only if the screen changed before one was used
 LAST_SECONDS = 150  # kept for what follows a decision; the machine ends at the gate's timeout
 GATE: LiveConfig | None
 SKIP: str | None
@@ -192,8 +194,8 @@ def gemini(cap: int, inner: httpx.BaseTransport | None = None) -> Counted:
     )
 
 
-def find_link(provider: ModelProvider, model: str) -> list[tuple[Any, Any]]:
-    """Where the model asks to click when it is shown the saved picture, ``TRIES`` times."""
+def first_actions(provider: ModelProvider, model: str) -> list[tuple[Any, Any, Any]]:
+    """Where the model clicks on the saved picture, and what it types after that; ``TRIES`` times."""
     data = base64.b64encode(PICTURE.read_bytes()).decode()
     look = ToolUse(id="looked001", name="computer_screenshot", input={})
     request = ModelRequest(
@@ -219,30 +221,40 @@ def find_link(provider: ModelProvider, model: str) -> list[tuple[Any, Any]]:
         ),
         max_tokens=2048,
     )
-    points = []
+    asked = []
     for _ in range(TRIES):
-        uses = provider.complete(request).tool_uses
-        first = uses[0].input if uses and uses[0].name == "computer_click" else {}
-        points.append((first.get("x"), first.get("y")))
-    return points
+        uses = provider.complete(request).tool_uses[:1]
+        if not uses or uses[0].name != "computer_click":
+            asked.append((None, None, None))
+            continue
+        told = Turn(
+            role="tool",
+            tool_use_id=uses[0].id,
+            text='{"clicked": true}',
+            image=request.turns[-1].image,  # a click in an empty field changes almost nothing
+        )
+        turns = (*request.turns, Turn(role="assistant", tool_uses=uses), told)
+        then = provider.complete(request.model_copy(update={"turns": turns})).tool_uses[:1]
+        text = then[0].input.get("text") if then and then[0].name == "computer_type" else None
+        asked.append((uses[0].input.get("x"), uses[0].input.get("y"), text))
+    return asked
 
 
-def on_link(point: tuple[Any, Any]) -> bool:
-    x, y = point
+def on_field(x: Any, y: Any) -> bool:
     return (
         isinstance(x, int)
         and isinstance(y, int)
-        and LINK[0] <= x <= LINK[2]
-        and LINK[1] <= y <= LINK[3]
+        and FIELD[0] <= x <= FIELD[2]
+        and FIELD[1] <= y <= FIELD[3]
     )
 
 
 class Watched(LedgeredBackend):
-    """One machine behind the ledger; remembers the last picture and every click that reached it."""
+    """One machine behind the ledger; remembers the last picture and every action that reached it."""
 
     def __init__(self, inner: Any, ledger: Ledger) -> None:
         super().__init__(inner, ledger, Plan(1), lambda name, detail: print("MACHINE:", name))
-        self.clicks: list[dict[str, Any]] = []
+        self.actions: list[dict[str, Any]] = []
         self.picture = b""
         self.started = time.monotonic()
 
@@ -253,7 +265,7 @@ class Watched(LedgeredBackend):
     def execute(self, handle: str, credential: str, action: dict[str, Any]) -> dict[str, Any]:
         result = super().execute(handle, credential, action)
         if action.get("tool") not in ("computer.screenshot", "browser.navigate"):
-            self.clicks.append(dict(action))
+            self.actions.append(dict(action))
         if "image" in result:
             self.picture = base64.b64decode(result["image"])
         return result
@@ -355,7 +367,7 @@ def run_review(
     seen: list[bytes] = []
     outcomes: list[str] = []
     waited: list[float] = []
-    clicks_before: int | None = None
+    done_before: list[int] = []  # actions on the machine at each question
     left: list[Any] | None = None
     task: UUID | None = None
     with patch.object(Clock, "now", lambda self: datetime.now(UTC)):  # an approval really expires
@@ -369,7 +381,7 @@ def run_review(
             rig.tasks, rig.executor, rig.sandbox, model=gateway_for(model, model_id=model_id),
             lease_seconds=60, heartbeat_seconds=10,
         )  # fmt: skip
-        rig.scope = ["browser.navigate", "computer.screenshot", "computer.click"]
+        rig.scope = ["browser.navigate", "computer.screenshot", "computer.click", "computer.type"]
         step = {"model": {"model": ALIAS, "prompt": GOAL, "max_turns": 6, "max_tokens": 2048}}
 
         def pending() -> list[Any]:
@@ -391,10 +403,9 @@ def run_review(
             try:
                 # the worker is not the owner: nobody may approve what they asked for themselves
                 outcomes.append(rig.runner.run_once(MEMBER, "w1").outcome)
-                (folder / "1-asked.png").write_bytes(machine.picture)
                 while outcomes[-1] == "awaiting_approval" and len(waited) < MAX_ASKED:
-                    if clicks_before is None:
-                        clicks_before = len(machine.clicks)
+                    done_before.append(len(machine.actions))
+                    (folder / f"{len(done_before)}-asked.png").write_bytes(machine.picture)
                     end = machine.started + gate.sandbox_timeout - LAST_SECONDS
                     print(
                         f"WAITING FOR YOU: approve or reject within {int(end - time.monotonic())} s:"
@@ -411,7 +422,7 @@ def run_review(
                         break  # nobody decided in time: nothing runs
                     outcomes.append(rig.runner.run_once(MEMBER, "w1").outcome)
             finally:
-                (folder / "2-after.png").write_bytes(machine.picture)
+                (folder / "after.png").write_bytes(machine.picture)
                 try:
                     for handle in list(machine.handles):
                         with contextlib.suppress(Exception):
@@ -437,22 +448,40 @@ def run_review(
     hidden += [environment_key(master, h).hex() for h in machine.handles]
     if os.environ.get(KEY_VARIABLE):
         hidden.append(os.environ[KEY_VARIABLE])
-    approved = {k: v for k, v in used[0].payload.items() if k in ("x", "y")} if used else {}
+    used.reverse()  # in the order they were asked for
+    approved = [
+        {"tool": a.tool_id, **{k: a.payload[k] for k in ("x", "y", "text") if k in a.payload}}
+        for a in used
+    ]
+    shown = {hashlib.sha256(png).hexdigest() for png in seen}
+    names = {u.id: u.name for r in model.requests for t in r.turns for u in t.tool_uses}
+    told = {
+        t.tool_use_id: names[t.tool_use_id]
+        for r in model.requests
+        for t in r.turns
+        if t.role == "tool" and t.image is not None and t.tool_use_id in names
+    }  # each call whose result brought the model a picture
     checks = [
         Check("the task paused for a person, then completed", outcomes[0] == "awaiting_approval" and outcomes[-1] == "completed", " ".join(outcomes)),
-        Check("nothing was clicked before the approval", clicks_before == 0),
+        Check("nothing was done on the machine before its approval", done_before == [0, 1], str(done_before)),
         Check(
-            "the owner was shown exactly the screen the approval is for",
-            bool(used and seen) and hashlib.sha256(seen[-1]).hexdigest() == used[0].payload["screen"]["sha256"],
+            "the owner was shown exactly the screen each approval is for",
+            bool(used) and all(a.payload["screen"]["sha256"] in shown for a in used),
             f"looks={len(seen)}",
         ),
-        Check("one approval was used, once, decided by the owner", len(used) == 1 and used[0].decided_by == OWNER.user_id, " ".join(a.status.value for a in asked)),
+        Check("two approvals were used, once each, decided by the owner", len(used) == 2 and all(a.decided_by == OWNER.user_id for a in used), " ".join(a.status.value for a in asked)),
         Check(
-            "exactly the approved click reached the machine, once",
-            machine.clicks == [{"tool": "computer.click", **approved}],
-            json.dumps(machine.clicks),
+            "exactly the approved click, then the approved word reached the machine, once each",
+            machine.actions == approved and [a["tool"] for a in approved] == ["computer.click", "computer.type"] and approved[1]["text"] == WORD,
+            json.dumps(machine.actions),
         ),
-        Check("the click opened the next page, and the model read it on the screen", answer == HIDDEN and HIDDEN not in GOAL),
+        Check(
+            "the model got a new picture after each action without asking",
+            sorted(n for n in told.values() if n != "computer_screenshot") == ["computer_click", "computer_type"]
+            and sum(n == "computer_screenshot" for n in names.values()) == 1,
+            " ".join(names.values()),
+        ),
+        Check("the model answered with the word in the field", answer.lower() == WORD, answer[:80]),
         Check("one machine, destroyed, and none runs at the provider", len(machine.handles) == 1 and not inner.ping(machine.handles[0]) and left == []),
         Check("the model stayed under its call cap", 0 < len(model.requests) < model.cap, f"calls={len(model.requests)}"),
         Check("no key in results, audit, records or model input", all(s not in everything for s in hidden)),
@@ -475,19 +504,20 @@ def run_review(
 
 
 @pytest.mark.skipif(not READY, reason=NO_MODEL)
-def test_the_model_finds_the_link() -> None:
-    points = find_link(gemini(TRIES), MODEL)
-    for point in points:
+def test_the_model_clicks_then_types() -> None:
+    asked = first_actions(gemini(2 * TRIES), MODEL)
+    good = [on_field(x, y) and text == WORD for x, y, text in asked]
+    for ok, (x, y, text) in zip(good, asked, strict=True):
         print(
-            f"RESULT {'PASS' if on_link(point) else 'FAIL'} asked to click at {point}; the link is {LINK}"
+            f"RESULT {'PASS' if ok else 'FAIL'} click at ({x}, {y}), the field is {FIELD}; then type {text!r}"
         )
-    assert all(on_link(p) for p in points)
+    assert all(good)
 
 
 @pytest.mark.e2b_live
 @pytest.mark.skipif(not READY, reason=NO_MODEL)
 @pytest.mark.skipif(SKIP is not None, reason=SKIP or "")
-def test_the_owner_approves_a_real_click() -> None:
+def test_the_owner_approves_a_click_and_a_text() -> None:
     assert GATE is not None
     for port in (API_PORT, SIGN_IN_PORT, 3000):
         free(port)

@@ -53,11 +53,11 @@ foundations. Nexoro pays AI providers; customers supply no model keys.
 | 4 | Integrations & Agent Identities | 20 | 23 | Email loop verified end to end (unattended intake, a real draft, one human-approved real send) and integration permissions proven at the real execution boundary, including a live revocation check; a real model used a real desktop with the owner's approval (S4-T17, one live run, not on staging) |
 | 5 | Master Studio | 11 | 11 | Staff gate (S5-T01), client creation (S5-T02), the default Lead Agent of a new client (S5-T03), adding specialists under the Lead (S5-T04), publishing a new agent version with its token limit (S5-T05), assigning and removing skills (S5-T06), connections and mailboxes for a client (S5-T07), agent access to mailboxes and connections (S5-T08), per-client features and limits (S5-T09) agent and task monitoring (S5-T10) and emergency stop of all execution, one client or one agent (S5-T11) verified at local and throwaway-stack scope |
 | 6 | Client Application | 13 | 13 | Sign-in and tenant separation verified with two real accounts on a local app; other screens verified at local scope. Approving a real action (S6-T07) and live Gmail connect, reauthorise and disconnect (S6-T10) verified on 2026-12-06 with a throwaway account; some checks remain offline-only (see S6-T10) |
-| 7 | Agent Desktop Visibility & Human Takeover | 6 | 9 | Browser sandbox (S7-T02) and one isolated desktop per agent (S7-T01, live with two agents); owners and members can watch a working desktop (S7-T03, live on one machine, off on staging); people can pause an agent, and an owner can use its computer and give it back, with every action recorded (S7-T06, S7-T07, S7-T09, live on one machine, not on staging) |
+| 7 | Agent Desktop Visibility & Human Takeover | 7 | 9 | Browser sandbox (S7-T02) and one isolated desktop per agent (S7-T01, live with two agents); owners and members can watch a working desktop (S7-T03, live on one machine, off on staging); people can pause an agent, and an owner can use its computer and give it back, with every action recorded (S7-T06, S7-T07, S7-T09, live on one machine, not on staging); the model gets a new picture after each action (S7-T04, one live run, not on staging) |
 | 8 | Commercial Readiness & Product Integration | 5 | 10 | Hosted deployment (S8-T04), alerts (S8-T05), customer onboarding (S8-T07, built-in email sender only), recovery and load (S8-T08) and the customer workflows (S8-T09) verified on staging; the other five tasks are not complete |
 <!-- STAGE-TABLE-END -->
 
-**Verified task count: 98 out of 109** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09, S8-T05 and S8-T08 on 2026-12-26 and S7-T01 on 2026-12-30 and S7-T03, S7-T06, S7-T07, S7-T09 and S4-T17 on 2026-12-31: 15 + 10 + 18 + 20 + 11 + 13 + 6 + 5; S8-T10 was added on 2026-12-26) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
+**Verified task count: 99 out of 109** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09, S8-T05 and S8-T08 on 2026-12-26 and S7-T01 on 2026-12-30 and S7-T03, S7-T06, S7-T07, S7-T09 and S4-T17 on 2026-12-31 and S7-T04 on 2027-01-01: 15 + 10 + 18 + 20 + 11 + 13 + 7 + 5; S8-T10 was added on 2026-12-26) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
 
 ---
 
@@ -799,7 +799,7 @@ claimed as rerun.
 - **Evidence required:** live run.
 - **Current evidence:** `app/connectors/computer.py`, `tests/test_computer_environment.py`. **Offline only, 2026-12-05 (E38):** the screen image reaches a scripted model as vision input (both adapters' request shapes checked against a mock transport) and clicks are validated against that screen. Not shown: a real vision model, a real desktop or screen, real input events, a viewable screenshot for the customer. **2026-12-05 (E39), offline:** click and type require an owner's approval bound to the action and screen hash. **2026-12-05 (E40), offline:** the session is preserved across the approval pause within one worker process. **2026-12-30, offline** (`docs/evidence/s4-t17-screen-view-offline-2026-12-30.md`): the owner sees the waiting screen and approves; click and text are built into the desktop driver. **2026-12-30, E2B** (`docs/evidence/s4-t17-desktop-image-2026-12-30.md`): the new desktop image is built; its build proves on the real screen that picture and page line up and that a click lands. **2026-12-31, live** (`docs/evidence/s4-t17-model-check-2026-12-31.md`, `docs/evidence/s4-t17-live-20261231-run-625d32d07608/`): 9 of 9 checks. A real model (Google `gemini-3.5-flash-lite`) read a real E2B desktop, asked to click, the owner approved, exactly that click ran once, and the model read the new page. Not shown: typing asked for by a real model; the hosted worker and database.
 - **Verification:** live computer-use task.
-- **Notes:** depends on S7-T01. Verified on the owner's decision: one real machine, a made-up page, records in memory, a real model that clicked. For the keyboard the evidence is in two parts: a person typed on a real machine (S7-T06), and a model's request to type was tested offline. Not part of this verification: typing asked for by a real model, staging, the hosted worker or real database, Google as a provider in the product (its click scale and signatures are handled only in the test).
+- **Notes:** depends on S7-T01. Verified on the owner's decision: one real machine, a made-up page, records in memory, a real model that clicked. For the keyboard the evidence is in two parts: a person typed on a real machine (S7-T06), and a model's request to type was tested offline. Typing asked for by a real model followed on 2027-01-01 (S7-T04, live). Not part of this verification: staging, the hosted worker or real database, Google as a provider in the product (its click scale and signatures are handled only in the test).
 
 ### S4-T18 — Integration permission management
 - **Status:** VERIFIED
@@ -1134,14 +1134,14 @@ claimed as rerun.
 - **Notes:** design `docs/S7-T03_LIVE_SCREEN_DESIGN.md`, D1 to D4 approved by the owner. Clicking a mascot opens the full-screen panel drawn by the owner. Verified on the owner's decision: one run, one real machine, two workspaces, in-memory records. Not part of this verification: the hosted worker, API or real database together with a real machine; the web page with a real machine. Desktops and the screen view are off on staging; turning them on needs its own approval.
 
 ### S7-T04 — Observation (screen capture for the model)
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED (owner, 2027-01-01; scope below)
 - **Dependencies:** S7-T01
 - **Completion criteria:**
-  - [ ] The model receives screenshots after each action.
+  - [x] The model receives screenshots after each action.
 - **Evidence required:** live run.
-- **Current evidence:** **2026-12-31, live** (`docs/evidence/s4-t17-live-20261231-run-625d32d07608/`): a real model received the real screen before its click and again after it, and read the new page from it. It had to ask for each picture (`computer.screenshot`). **2027-01-01, offline** (`docs/evidence/s7-t04-observation-offline-2027-01-01.md`): the picture now follows each click and text by itself, and an agent may act several times in a step, each time with its own approval. Not shown: this with a real model on a real machine. The criterion stays unchecked.
+- **Current evidence:** **2026-12-31, live** (`docs/evidence/s4-t17-live-20261231-run-625d32d07608/`): a real model received the real screen before its click and again after it, and read the new page from it. It had to ask for each picture (`computer.screenshot`). **2027-01-01, offline** (`docs/evidence/s7-t04-observation-offline-2027-01-01.md`): the picture now follows each click and text by itself, and an agent may act several times in a step, each time with its own approval. **2027-01-01, live** (`docs/evidence/s7-t04-live-20270101-run-1cec2f5d9d35/`): on one real machine a real model clicked a field and typed a word in it, each with the owner's approval, and got the new picture after both without asking (10 of 10 checks).
 - **Verification:** live computer-use task.
-- **Notes:** design `docs/S7-T04_OBSERVATION_DESIGN.md`, D1 to D4 approved by the owner on 2027-01-01.
+- **Notes:** design `docs/S7-T04_OBSERVATION_DESIGN.md`, D1 to D4 approved by the owner on 2027-01-01. Verified on the owner's decision: one real machine, a made-up page, records in memory. Not part of this verification: staging, the hosted worker or real database, Google as a provider in the product.
 
 ### S7-T05 — Evidence capture
 - **Status:** NOT STARTED
@@ -1327,11 +1327,12 @@ When asked to update Nexoro's progress:
 
 ## Progress history (newest first)
 
-### 2027-01-01 — S7-T04 a new picture after each action (offline)
-- **Affected tasks:** S7-T04 (stays IMPLEMENTED — UNVERIFIED; the count stays 98 of 109).
+### 2027-01-01 — S7-T04 verified: a new picture after each action
+- **Affected tasks:** S7-T04 moves IMPLEMENTED — UNVERIFIED to VERIFIED on the owner's decision; count 98 to 99 of 109 (Stage 7: 7 of 9).
 - **Change:** after each click or text the model gets the new picture. An approval keeps the conversation, so an agent can click a field and then type in it, each with its own approval; at most 9 actions in a task. No migration, image, setting or dependency.
 - **Evidence:** `docs/evidence/s7-t04-observation-offline-2027-01-01.md`.
-- **Not done:** the live run (own approval), staging, the full backend suite.
+- **Live run, same day:** 10 of 10 checks (`docs/evidence/s7-t04-live-20270101-run-1cec2f5d9d35/`). Machine limit raised from 23 to 24 with the owner's approval; 24 used.
+- **Not done:** staging, the full backend suite.
 
 ### 2026-12-31 — S4-T17 verified: a real model clicks on a real desktop after the owner's approval
 - **Affected tasks:** S4-T17 moves IMPLEMENTED — UNVERIFIED to VERIFIED on the owner's decision; count 97 to 98 of 109 (Stage 4: 20 of 23). S7-T04 stays IMPLEMENTED — UNVERIFIED: the model had to ask for each picture itself.
