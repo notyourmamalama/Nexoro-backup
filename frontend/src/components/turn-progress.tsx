@@ -111,7 +111,7 @@ export function TurnProgress({
           </Link>
         </p>
       ) : null}
-      {result ? <TeamReport result={result} /> : null}
+      {result ? <TeamReport result={result} tenantId={tenantId} /> : null}
       <Link href={`/app/${tenantId}/tasks/${taskId}`} className="mt-2 inline-block underline">
         Task details
       </Link>
@@ -119,7 +119,8 @@ export function TurnProgress({
   );
 }
 
-function TeamReport({ result }: { result: TaskResult }) {
+function TeamReport({ result, tenantId }: { result: TaskResult; tenantId: string }) {
+  const documents = result.documents ?? [];
   if (result.state !== "completed") {
     return (
       <p role="alert" className="mt-3 text-red-700 dark:text-red-400">
@@ -154,6 +155,19 @@ function TeamReport({ result }: { result: TaskResult }) {
             <li key={r}>{r}</li>
           ))}
         </ul>
+      ) : null}
+      {documents.length > 0 ? (
+        <p className="text-xs break-words text-neutral-600 dark:text-neutral-400">
+          Documents used:{" "}
+          {documents.map((d, i) => (
+            <span key={d.id}>
+              {i > 0 ? ", " : ""}
+              <Link href={`/app/${tenantId}/knowledge/${d.id}`} className="underline">
+                {d.title}
+              </Link>
+            </span>
+          ))}
+        </p>
       ) : null}
       {result.children.length > 0 ? (
         <details className="mt-2">

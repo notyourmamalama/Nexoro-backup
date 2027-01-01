@@ -61,6 +61,10 @@ def _decode(data: bytes) -> str:
         raise IngestError("invalid_encoding") from None
 
 
+# Letters and digits, with the vowel signs that ``\w`` leaves out (Hindi, Thai, Arabic).
+WORD_CHARS = r"\w\u0300-\u036f\u064b-\u065f\u0900-\u0963\u0966-\u0dff\u0e31-\u0e4e"
+
+
 def _chunk(heading: str | None, paragraphs: list[str]) -> list[RawSection]:
     """Group paragraphs into sections of at most MAX_SECTION_CHARS; split a longer one."""
     out: list[RawSection] = []

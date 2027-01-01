@@ -19,6 +19,7 @@ const NAV: Item[] = [
   ["/tasks", "Tasks", "tasks"],
   ["/activity", "Activity", "activity"],
   ["/files", "Files", "files"],
+  ["/knowledge", "Knowledge", "knowledge"],
   ["/approvals", "Approvals", "approvals"],
   ["/settings", "Settings", "settings"],
 ];

@@ -78,6 +78,11 @@ class ChildResult(_Out):
     text: str | None
 
 
+class DocumentRef(_Out):
+    id: UUID
+    title: str
+
+
 class TaskResult(_Out):
     schema_version: int = SCHEMA_VERSION
     task_id: UUID
@@ -88,6 +93,7 @@ class TaskResult(_Out):
     coverage: str | None
     reasons: list[str]
     references: list[dict[str, Any]]
+    documents: list[DocumentRef]  # company documents its agents had in front of them
     children: list[ChildResult]
     error_code: str | None
 
@@ -117,6 +123,18 @@ def final_text(steps: Sequence[Step]) -> str | None:
         if step.output and isinstance(step.output.get("text"), str) and step.output["text"].strip():
             text = step.output["text"]
     return text
+
+
+def _documents(rounds: Sequence[Round]) -> list[DocumentRef]:
+    """Every company document the team was given for this answer, once each."""
+    found: dict[str, DocumentRef] = {}
+    for steps in (s for r in rounds for s in r.steps.values()):
+        for step in steps:
+            given = (step.output or {}).get("used_documents")
+            for entry in given if isinstance(given, list) else []:
+                ref = DocumentRef.model_validate(entry)
+                found.setdefault(str(ref.id), ref)
+    return list(found.values())
 
 
 def _chain(rounds: Sequence[Round]) -> tuple[list[Task], Task | None]:
@@ -218,6 +236,7 @@ def build_result(rounds: Sequence[Round], names: Mapping[UUID, str]) -> TaskResu
         "coverage": None,
         "reasons": [],
         "references": [],
+        "documents": [],
     }
     if phase in ("failed", "cancelled"):
         failed = (
@@ -228,6 +247,7 @@ def build_result(rounds: Sequence[Round], names: Mapping[UUID, str]) -> TaskResu
         return TaskResult(**{**base, "state": phase, "error_code": failed.error_code})
     if phase != "completed":
         return TaskResult(**{**base, "state": "pending"})
+    base["documents"] = _documents(rounds)
     if consolidation is None:  # a direct answer: the Lead's own words, no completeness claim
         text = final_text(steps.get(task.id, ()))
         return TaskResult(

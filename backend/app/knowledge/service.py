@@ -19,6 +19,7 @@ Document content is data. Nothing here interprets, executes or follows it.
 """
 
 import hashlib
+import re
 from collections.abc import Sequence
 from uuid import UUID
 
@@ -32,6 +33,7 @@ from app.core.security.contracts import (
 )
 from app.knowledge.extractors import ExtractionError, ExtractionResult, FactExtractor, ProposedFact
 from app.knowledge.models import (
+    TEXT_TYPE,
     Conflict,
     Evidence,
     ExtractionStatus,
@@ -41,6 +43,8 @@ from app.knowledge.models import (
     Section,
     Source,
     SourceStatus,
+    TextCreate,
+    TextReplace,
 )
 from app.knowledge.repository import KnowledgeRepository, NewProposal, NewSource
 from app.knowledge.text import IngestError, extract_sections
@@ -54,6 +58,10 @@ SECTION_PAGE = 500
 
 def proposal_out(proposal: Proposal) -> ProposalOut:
     return ProposalOut.model_validate(proposal.model_dump(exclude={"tenant_id"}))
+
+
+def _text_name(title: str) -> str:
+    return (re.sub(r"[^\w .-]", "_", title).strip()[:100] or "text") + ".txt"
 
 
 def _same(a: str, b: str) -> bool:
@@ -140,6 +148,7 @@ class KnowledgeService:
         media_type: str,
         data: bytes,
         title: str | None = None,
+        version: int | None = None,
     ) -> Source:
         """A new version of the document: new sections, older pending proposals superseded (facts
         already approved stay, with their provenance pointing at the version they came from)."""
@@ -158,11 +167,40 @@ class KnowledgeService:
             hashlib.sha256(data).hexdigest(),
         )
         replaced = self._repo.replace_content(
-            principal, source_id, source.version, new, data, sections
+            principal, source_id, version or source.version, new, data, sections
         )
         if replaced is None:
             raise ConflictError  # removed, failed, or changed by someone else meanwhile
         return replaced
+
+    def add_text(self, principal: TenantPrincipal, data: TextCreate) -> tuple[Source, bool]:
+        return self.ingest(
+            principal,
+            filename=_text_name(data.title),
+            media_type=TEXT_TYPE,
+            data=data.text.encode(),
+            title=data.title,
+        )
+
+    def replace_text(
+        self, principal: TenantPrincipal, source_id: UUID, data: TextReplace
+    ) -> Source:
+        """The edited text as a new version, and its facts looked for again."""
+        source = self.get(principal, source_id)
+        if source.media_type != TEXT_TYPE:
+            raise ConflictError  # a document sent as a file
+        self.replace(
+            principal,
+            source_id,
+            filename=_text_name(data.title),
+            media_type=TEXT_TYPE,
+            data=data.text.encode(),
+            title=data.title,
+            version=data.version,
+        )
+        if self._default is not None:
+            self.extract(principal, source_id)
+        return self._source(principal, source_id)
 
     def remove(self, principal: TenantPrincipal, source_id: UUID) -> Source:
         """Purge the content and sections; the record and the approved facts' provenance remain."""

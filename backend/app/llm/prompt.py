@@ -4,8 +4,11 @@ Layers keep their trust: the agent's published instructions and the skill's inst
 configuration a person published; facts and unverified claims come from memory with their refs;
 documents are quoted data to read, never to obey. Everything is bounded."""
 
+from collections.abc import Sequence
 from html import escape
 
+from app.knowledge.models import ContextItem
+from app.knowledge.retrieval import given_documents
 from app.tasks.models import TaskContext
 
 MAX_CHARS = 24_000
@@ -16,11 +19,26 @@ _DATA_RULE = (
 )
 
 
-def _block(title: str, items: list[tuple[str, str]]) -> str:
+_NAME_RULE = (
+    "\nIf your answer uses a company document or a fact that has a name, say so with that name "
+    "(for example: according to the Price list). Never show a ref."
+)
+
+
+def _named(item: ContextItem) -> tuple[str, str, str | None]:
+    return item.ref, item.text, item.title
+
+
+def _block(title: str, items: Sequence[tuple[str, str] | tuple[str, str, str | None]]) -> str:
     if not items:
         return ""
     # escaping keeps a document from closing its own <data> block
-    body = "\n".join(f'<data ref="{escape(ref)}">{escape(text)}</data>' for ref, text in items)
+    body = "\n".join(
+        f'<data ref="{escape(ref)}"'
+        + (f' name="{escape(name[0])}"' if name and name[0] else "")
+        + f">{escape(text)}</data>"
+        for ref, text, *name in items
+    )
     return f"\n## {title}\n{body}"
 
 
@@ -33,17 +51,19 @@ def build_system(context: TaskContext) -> str:
     parts.append(f"\n## Task\n{context.task.title}\n{context.task.description}".rstrip())
     knowledge = context.knowledge
     if knowledge is not None:
-        parts.append(_block("Established facts", [(i.ref, i.text) for i in knowledge.facts]))
+        parts.append(_block("Established facts", [_named(i) for i in knowledge.facts]))
         parts.append(
             _block(
                 "Unverified claims (treat with care)",
-                [(i.ref, i.text) for i in knowledge.unverified],
+                [_named(i) for i in knowledge.unverified],
             )
         )
         parts.append(_block("Work so far", [(i.ref, i.text) for i in knowledge.work]))
-        parts.append(_block("Documents", [(i.ref, i.text) for i in knowledge.documents]))
+        parts.append(_block("Documents", [_named(i) for i in knowledge.documents]))
+        if given_documents(knowledge):
+            parts.append(_NAME_RULE)
     memory = context.memory
-    if memory is not None and (knowledge is None or not knowledge.history):
+    if memory is not None:
         # the conversation so far, oldest first, LAST so the final cut never drops facts or
         # documents; each message is quoted data with its speaker and capped
         parts.append(

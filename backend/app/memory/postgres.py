@@ -331,6 +331,7 @@ class PostgresRepository:
         status: MemoryStatus | None,
         include_expired: bool,
         limit: int,
+        document: UUID | None = None,
     ) -> list[Memory]:
         tenant = principal.tenant.tenant_id
         where: list[str] = ["tenant_id = %s"]
@@ -346,6 +347,9 @@ class PostgresRepository:
             params.append(status.value)
         if not include_expired:
             where.append(f"(status = 'archived' OR {_LIVE})")  # expiry only hides ACTIVE records
+        if document is not None:
+            where.append("source_ref LIKE %s")
+            params.append(f"knowledge:{document}:v%")
         sql = (
             f"SELECT {MEMORY} FROM nexoro.memories WHERE {' AND '.join(where)} "
             "ORDER BY created_at DESC, id DESC LIMIT %s"

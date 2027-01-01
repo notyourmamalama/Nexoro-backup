@@ -79,6 +79,8 @@ from app.files.context import DocumentContext, DocumentServices
 from app.files.postgres import PostgresFileRepository
 from app.files.service import FileService
 from app.files.wiring import limits_from_environ, settings_from_environ, storage_from_environ
+from app.knowledge.postgres import PostgresKnowledgeRepository
+from app.knowledge.retrieval import ContextBuilder
 from app.llm.config import (
     ESCALATION_VARIABLE,
     ModelConfigError,
@@ -400,7 +402,9 @@ def build_runtime(
         alerts.failed(code)
         turns.record_failure(principal, task, code)
 
-    task_service = TaskService(tasks, agents, skills, memory, on_failed=on_failed)
+    # without the task records: a run's earlier steps and children already reach it in its prompts
+    context = ContextBuilder(memories, PostgresKnowledgeRepository(engine, signer))
+    task_service = TaskService(tasks, agents, skills, memory, context, on_failed=on_failed)
     lease_seconds = int(
         _number(
             environ, LEASE_VARIABLE, DEFAULT_LEASE_SECONDS, MIN_LEASE_SECONDS, MAX_LEASE_SECONDS

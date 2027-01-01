@@ -90,6 +90,8 @@ export type TaskResult = {
   coverage: string | null;
   reasons: string[];
   children: ChildResult[];
+  /** company documents the agents had in front of them; missing from an older server */
+  documents?: { id: string; title: string }[];
   error_code: string | null;
 };
 

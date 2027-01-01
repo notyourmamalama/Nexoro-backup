@@ -103,6 +103,7 @@ def list_memories(
     memory_status: Annotated[MemoryStatus | None, Query(alias="status")] = None,
     include_expired: bool = False,
     limit: Limit = 50,
+    document: UUID | None = None,
 ) -> list[MemoryOut]:
     rows = service.list_memories(
         principal,
@@ -111,6 +112,7 @@ def list_memories(
         status=memory_status,
         include_expired=include_expired,
         limit=limit,
+        document=document,
     )
     return [memory_out(m) for m in rows]
 

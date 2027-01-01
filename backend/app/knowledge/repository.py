@@ -95,6 +95,8 @@ class KnowledgeRepository(Protocol):
         self, principal: TenantPrincipal, source_id: UUID, *, limit: int, offset: int
     ) -> list[Section]: ...
 
+    def source_titles(self, principal: TenantPrincipal, ids: Sequence[UUID]) -> dict[UUID, str]: ...
+
     def search_sections(
         self, principal: TenantPrincipal, query: str, limit: int
     ) -> list[tuple[Section, Source]]:
@@ -143,7 +145,7 @@ class KnowledgeRepository(Protocol):
 
 
 def _words(query: str) -> list[str]:
-    return [w for w in query.casefold().split() if len(w) > 1]
+    return [w for w in query.casefold().split() if len(w) > 1 and w != "or"]
 
 
 class InMemoryRepository:
@@ -301,6 +303,10 @@ class InMemoryRepository:
     ) -> list[Section]:
         rows = self._sections.get((principal.tenant.tenant_id, source_id), [])
         return rows[offset : offset + limit]
+
+    def source_titles(self, principal: TenantPrincipal, ids: Sequence[UUID]) -> dict[UUID, str]:
+        tenant = principal.tenant.tenant_id
+        return {i: s.title for i in ids if (s := self._sources.get((tenant, i))) is not None}
 
     def search_sections(
         self, principal: TenantPrincipal, query: str, limit: int

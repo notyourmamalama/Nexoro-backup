@@ -23,7 +23,11 @@ source reference, trust label and timestamp, and anything left out is counted in
 """
 
 import json
+import math
 import re
+from collections import Counter
+from collections.abc import Sequence
+from typing import Any
 from uuid import UUID
 
 from app.agents.models import AgentVersionOut
@@ -43,6 +47,7 @@ from app.knowledge.models import (
     Trust,
 )
 from app.knowledge.repository import KnowledgeRepository
+from app.knowledge.text import WORD_CHARS
 from app.memory.models import Memory, MemoryCategory
 from app.memory.repository import MemoryRepository
 from app.tasks.models import Task, TaskStatus
@@ -61,14 +66,103 @@ def _trim(text: str, limit: int = ITEM_CHARS) -> str:
     return flat if len(flat) <= limit else flat[: limit - 1] + "…"
 
 
-_WORD = re.compile(r"[a-z0-9]{4,}")
+_WORD = re.compile(f"[{WORD_CHARS}]+")
+MAX_QUESTION = 8_000
+CANDIDATES = 30  # sections read before the best excerpts are chosen
+# Words that say nothing about a document. English only: in another language they only add noise.
+_STOP = frozenset(
+    "a about after all also am an and any are as ask at be been but by can could did do does for from "
+    "give had has have hello help hey hi how i if in into is it its just know let like make may me more "
+    "my need no not of on one or our out please should so some tell than thank thanks that the their "
+    "them then there these they this to us want was we were what when where which who why will with "
+    "would write you your".split()
+)
 
 
-def _terms(query: str, limit: int = 6) -> list[str]:
-    """Distinctive words (4+ chars, first ``limit``) searched one by one: the stores AND every word
-    of a query, which would find nothing for a task title. shortcut: no ranking across terms; hybrid
-    ranking belongs behind ``SectionSearch`` when needed."""
-    return list(dict.fromkeys(_WORD.findall(query.lower())))[:limit]
+def _same_word(word: str) -> str:
+    """``haircuts`` and ``haircut`` count as one word. shortcut: English plurals only, no stemming."""
+    return word[:-1] if len(word) > 3 and word.endswith("s") else word
+
+
+def _terms(query: str, limit: int = 32) -> list[str]:
+    """The distinctive words of a question, in order."""
+    words = (w for w in _WORD.findall(query[:MAX_QUESTION].lower()) if w not in _STOP)
+    return list(dict.fromkeys(_same_word(w) for w in words if len(w) > 1 or w.isdigit()))[:limit]
+
+
+def _any_of(terms: Sequence[str]) -> str:
+    """One full-text query that matches ANY of the words (the stores AND the words of a query)."""
+    return " OR ".join(w for t in terms for w in ((t,) if t.isdigit() else (t, f"{t}s")))
+
+
+def _pieces(text: str) -> list[str]:
+    """Lines, with a long line cut into its sentences; a table's cells stay apart."""
+    out: list[str] = []
+    for line in _CONTROL.sub("", text).split("\n"):
+        parts = [line] if len(line) <= 200 else re.split(r"(?<=[.!?])\s+", line)
+        for part in parts:
+            flat = " ".join(part.replace("\t", " | ").split())
+            out += [flat[i : i + 300] for i in range(0, len(flat), 300)]
+    return out
+
+
+def _words_in(text: str) -> set[str]:
+    return {_same_word(w) for w in _WORD.findall(text.lower())}
+
+
+def _excerpts(
+    hits: Sequence[tuple[Section, Source]], terms: Sequence[str], limit: int
+) -> list[tuple[Section, Source, str]]:
+    """The best sections, each as the lines that answer the question (and their neighbours), not as
+    its beginning. A word that few lines contain counts for more than one that many contain."""
+    wanted = set(terms)
+    split = [(section, source, _pieces(section.text)) for section, source in hits]
+    found = [[_words_in(p) & wanted for p in pieces] for _, _, pieces in split]
+    headed = [_words_in(section.heading or "") & wanted for section, _, _ in split]
+    seen = Counter(w for lines in [*found, headed] for words in lines for w in words)
+    lines_total = sum(len(lines) for lines in found) + 1
+
+    def score(words: set[str]) -> float:
+        return sum(math.log(1 + lines_total / seen[w]) for w in words)
+
+    ranked: list[tuple[float, int, Section, Source, str]] = []
+    for at, (section, source, pieces) in enumerate(split):
+        scores = [score(words) for words in found[at]]
+        best = max(range(len(pieces)), key=lambda i: scores[i], default=0)
+        order = sorted((i for i, s in enumerate(scores) if s > 0), key=lambda i: -scores[i])
+        order += sorted(range(len(pieces)), key=lambda i: abs(i - best))
+        head = _trim(section.heading, 100) + "\n" if section.heading else ""
+        room, kept = ITEM_CHARS - len(head), set[int]()
+        for i in dict.fromkeys(order):
+            if len(pieces[i]) + 1 <= room:
+                kept.add(i)
+                room -= len(pieces[i]) + 1
+        text = head + "\n".join(pieces[i] for i in sorted(kept))
+        total = max(scores, default=0.0) + score(headed[at])
+        ranked.append((total, at, section, source, text.strip()))
+    ranked.sort(key=lambda r: (-r[0], r[1]))
+    return [(section, source, text) for _, _, section, source, text in ranked[:limit]]
+
+
+_FROM_SOURCE = re.compile(r"^knowledge:([0-9a-f-]{36}):v")
+
+
+def _source_id(item_ref: str | None) -> UUID | None:
+    match = _FROM_SOURCE.match(item_ref or "")
+    try:
+        return UUID(match.group(1)) if match else None
+    except ValueError:
+        return None
+
+
+def given_documents(package: ContextPackage | None) -> list[dict[str, Any]]:
+    """The company documents an agent had in front of it: as an excerpt, or as a fact from one."""
+    out: dict[UUID, str] = {}
+    for item in (*package.facts, *package.unverified, *package.documents) if package else ():
+        source = _source_id(item.source_ref)
+        if source is not None and item.title:
+            out.setdefault(source, item.title)
+    return [{"id": str(source), "title": title} for source, title in out.items()]
 
 
 def _origin(task: Task, agent_id: UUID | None, version: int | None) -> str:
@@ -115,38 +209,36 @@ class ContextBuilder:
         if principal.tenant.role not in MANAGE_ROLES:
             raise PermissionDeniedError
         text = _trim(query, 500)
-        facts, claims = self._memory_items(principal, text, subject_ref, task_id)
+        terms = _terms(query)
+        facts, claims = self._memory_items(principal, terms, subject_ref, task_id)
         work = self._work(principal, task_id) if task_id is not None else []
         history = self._history(principal, subject_ref, conversation_id, task_id)
-        hits: dict[UUID, tuple[Section, Source]] = {}
-        for term in _terms(text):
-            for section, source in self._knowledge.search_sections(
-                principal, term, LIMITS["documents"]
-            ):
-                hits.setdefault(section.id, (section, source))
+        hits = (
+            self._knowledge.search_sections(principal, _any_of(terms), CANDIDATES) if terms else []
+        )
         documents = [
             ContextItem(
                 kind="document",
                 ref=f"knowledge:{source.id}:{section.seq}",
                 trust="untrusted_document",
-                text=_trim(section.text),
+                text=excerpt,
                 timestamp=source.updated_at,
                 source_ref=f"knowledge:{source.id}:v{section.version}#{section.id}",
                 title=source.title,
             )
-            for section, source in list(hits.values())[: LIMITS["documents"]]
+            for section, source, excerpt in _excerpts(hits, terms, LIMITS["documents"])
         ]
         conflicts = self._conflicts(principal, subject_ref)
         used = 0
         omitted = 0
         kept: dict[str, list[ContextItem]] = {}
-        # priority: verified facts, then claims, history, documents; each keeps its own cap first
+        # priority: verified facts, then claims, work, documents, history; each keeps its own cap first
         for name, items in (
             ("facts", facts),
             ("unverified", claims),
             ("work", work),
-            ("history", history),
             ("documents", documents),
+            ("history", history),
         ):
             kept[name] = []
             for item in items[: LIMITS[name]]:
@@ -188,7 +280,8 @@ class ContextBuilder:
     # ------------------------------------------------------------------ sources
 
     @staticmethod
-    def _memory_item(memory: Memory, trust: Trust) -> ContextItem:
+    def _memory_item(memory: Memory, trust: Trust, titles: dict[UUID, str]) -> ContextItem:
+        source = _source_id(memory.source_ref)
         return ContextItem(
             kind="memory",
             ref=f"memory:{memory.id}",
@@ -196,37 +289,39 @@ class ContextBuilder:
             text=_trim(memory.content),
             timestamp=memory.updated_at,
             source_ref=memory.source_ref,
+            title=titles.get(source) if source else None,
         )
 
     def _memory_items(
         self,
         principal: TenantPrincipal,
-        query: str,
+        terms: list[str],
         subject_ref: str | None,
         task_id: UUID | None = None,
     ) -> tuple[list[ContextItem], list[ContextItem]]:
         found: list[Memory] = []
-        scopes: list[tuple[MemoryCategory, str | None]] = [(MemoryCategory.BUSINESS, None)]
+        scopes: list[tuple[MemoryCategory, str | None]] = []
+        if terms:  # a greeting asks for nothing about the company
+            scopes.append((MemoryCategory.BUSINESS, None))
         if subject_ref is not None:
             scopes.append((MemoryCategory.CUSTOMER, subject_ref))
         if task_id is not None:
             scopes.append((MemoryCategory.TASK, f"task:{task_id}"))  # this task's own progress
+        query = _any_of(terms) if terms else None
         for category, subject in scopes:
-            terms: list[str | None] = [*_terms(query)] or [None]
-            for term in terms:
-                for m in self._memories.search_memories(
-                    principal, category, subject, term, LIMITS["facts"]
-                ):
-                    if all(m.id != f.id for f in found):
-                        found.append(m)
+            found += self._memories.search_memories(
+                principal, category, subject, query, LIMITS["facts"]
+            )
         found.sort(key=lambda m: m.verification.value != "verified")  # verified first, stable
+        sources = {s for m in found if (s := _source_id(m.source_ref)) is not None}
+        titles = self._knowledge.source_titles(principal, sorted(sources)) if sources else {}
         facts = [
-            self._memory_item(m, "verified_fact")
+            self._memory_item(m, "verified_fact", titles)
             for m in found
             if m.verification.value == "verified"
         ]
         claims = [
-            self._memory_item(m, "unverified_claim")
+            self._memory_item(m, "unverified_claim", titles)
             for m in found
             if m.verification.value != "verified"
         ]

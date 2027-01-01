@@ -2,7 +2,8 @@
 
 ``FactExtractor`` is the whole contract. Two implementations ship, and any number can be registered:
 
-- ``RuleExtractor``: deterministic, free, no model. It reads ``Label: value`` lines and unique
+- ``RuleExtractor``: deterministic, free, no model. It reads ``Label: value`` lines, table rows
+  pasted from a spreadsheet (cells apart by tabs, a number in a later cell) and unique
   e-mail and phone numbers, and says "unknown" (never guesses) when evidence is missing, or
   "ambiguous" when the same fact appears with different values.
 - ``ModelExtractor``: adapts ANY text-completion client (``LLMClient``) behind the same contract.
@@ -14,9 +15,11 @@
   produce proposals: they are always pending, never verified, and a human decides.
 """
 
+import hashlib
 import json
 import re
 import secrets
+import unicodedata
 from collections.abc import Sequence
 from typing import Annotated, Protocol
 from uuid import UUID
@@ -24,6 +27,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from app.knowledge.models import MAX_QUOTE, Code, Section, UnknownItem
+from app.knowledge.text import WORD_CHARS
 from app.memory.models import FactKey, MemoryCategory, SubjectRef
 
 MAX_PER_SECTION = 10
@@ -74,11 +78,18 @@ def _valid(fact: ProposedFact, sections: dict[UUID, Section]) -> bool:
 
 
 def _slug(label: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_")[:60]
-    return slug if slug and slug[0].isalpha() else ""
+    """A key of plain letters: accents are dropped, another script gets a stable code."""
+    plain = unicodedata.normalize("NFKD", label.lower()).encode("ascii", "ignore").decode()
+    slug = re.sub(r"[^a-z0-9]+", "_", plain).strip("_")[:60]
+    if slug and slug[0].isalpha():
+        return slug
+    return f"fact_{hashlib.sha256(label.strip().lower().encode()).hexdigest()[:12]}"
 
 
-_LINE = re.compile(r"^\s*(?:[-*•]\s*)?([A-Za-z][A-Za-z0-9 /&'-]{1,40}?)\s*:\s*(\S.{0,299})$")
+MAX_FACTS = 200  # of one document; the page that shows them lists as many
+_LINE = re.compile(
+    rf"^\s*(?:[-*•]\s*)?([^\W\d_][{WORD_CHARS} /&'().,+-]{{1,60}}?)\s*(:|\t)\s*(\S.{{0,299}})$"
+)
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}")
 _PHONE = re.compile(r"(?<![\w])\+?\d[\d ()./-]{7,18}\d(?![\w])")
 
@@ -91,10 +102,17 @@ class RuleExtractor:
         for section in sections[: MAX_SECTIONS_PER_RUN * 10]:
             for line in section.text.split("\n"):
                 match = _LINE.match(line)
-                if match and (key := _slug(match.group(1))):
+                if match and (match.group(2) == ":" or re.search(r"\d", match.group(3))):
+                    label, cells = match.group(1), match.group(3).split("\t")
+                    content = (
+                        line.strip()
+                        if match.group(2) == ":"
+                        else f"{label}: {', '.join(c.strip() for c in cells if c.strip())}"
+                    )
+                    key = _slug(label)
                     fact = ProposedFact(
                         category=MemoryCategory.BUSINESS, fact_key=key,
-                        content=line.strip()[:1000], quote=line.strip()[:MAX_QUOTE],
+                        content=content[:1000], quote=line.strip()[:MAX_QUOTE],
                         section_id=section.id, confidence=70,
                     )  # fmt: skip
                     found.setdefault(key, []).append(fact)
@@ -115,7 +133,7 @@ class RuleExtractor:
                     )
         proposals: list[ProposedFact] = []
         unknowns: list[UnknownItem] = []
-        for _, facts in sorted(found.items()):
+        for facts in found.values():
             if len({f.content.casefold() for f in facts}) > 1:
                 unknowns.append(UnknownItem(code="ambiguous_fact", section_id=facts[0].section_id))
             else:
@@ -124,7 +142,7 @@ class RuleExtractor:
             unknowns.append(UnknownItem(code="insufficient_evidence"))
         valid = {s.id: s for s in sections}
         return ExtractionResult(
-            proposals=[p for p in proposals if _valid(p, valid)], unknowns=unknowns
+            proposals=[p for p in proposals if _valid(p, valid)][:MAX_FACTS], unknowns=unknowns
         )
 
 

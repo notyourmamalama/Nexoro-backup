@@ -274,6 +274,28 @@ def test_the_rule_extractor_proposes_facts_with_verbatim_evidence_and_says_unkno
     ]
 
 
+def test_a_pasted_table_and_labels_in_any_language_become_facts() -> None:
+    text = "\n".join(
+        (
+            "Service\tPrice\tTime",
+            "Haircut\t40 EUR\t30 min",
+            "Cut, wash & dry (women)\t55 EUR",
+            "Türreparatur: 80 EUR",
+            "बाल कटवाने: 300 INR",
+        )
+    )
+    result = RuleExtractor().extract([section(text)])
+    assert [p.content for p in result.proposals] == [
+        "Haircut: 40 EUR, 30 min",
+        "Cut, wash & dry (women): 55 EUR",
+        "Türreparatur: 80 EUR",
+        "बाल कटवाने: 300 INR",
+    ]  # the heading row is no fact; document order is kept
+    assert all(p.quote in text for p in result.proposals)
+    keys = [p.fact_key for p in result.proposals]
+    assert keys[0] == "haircut" and keys[2] == "turreparatur" and len(set(keys)) == 4
+
+
 def test_conflicting_statements_in_one_document_are_ambiguous_not_guessed() -> None:
     result = RuleExtractor().extract(
         [section("Opening hours: 9 to 5\nOpening hours: 10 to 6\nPrice: 30")]

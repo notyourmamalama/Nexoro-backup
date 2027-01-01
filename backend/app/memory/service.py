@@ -260,6 +260,7 @@ class MemoryService:
         status: MemoryStatus | None,
         include_expired: bool,
         limit: int,
+        document: UUID | None = None,
     ) -> list[Memory]:
         if not self._can_manage(principal):
             if category is not MemoryCategory.BUSINESS:
@@ -271,6 +272,7 @@ class MemoryService:
             status=status,
             include_expired=include_expired,
             limit=limit,
+            document=document,
         )
 
     # ------------------------------------------------------------------ conversations

@@ -6,6 +6,7 @@ const PATHS = {
   tasks: "M5 4h14v16H5zM8.5 12l2.5 2.5 4.5-5",
   activity: "M3 12h4l3-7 4 14 3-7h4",
   files: "M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5",
+  knowledge: "M5 19.5v-14A2.5 2.5 0 0 1 7.5 3H19v14H7.5a2.5 2.5 0 0 0 0 4H19v-4M9 7.5h6",
   approvals: "M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 11.5l2.2 2.2L15.2 9.7",
   settings:
     "M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM9 15a2 2 0 1 1 0 4 2 2 0 0 1 0-4z",

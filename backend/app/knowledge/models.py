@@ -36,6 +36,10 @@ Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 Code = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
 
 
+TEXT_TYPE = "text/plain"
+MAX_TEXT = 100_000
+
+
 class SourceStatus(StrEnum):
     READY = "ready"  # text extracted, sections searchable
     FAILED = "failed"  # could not be read: ``error_code`` says why, nothing was stored
@@ -57,6 +61,19 @@ class ProposalStatus(StrEnum):
 
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class TextCreate(_Strict):
+    """Knowledge a person typed or pasted: text like a chat message, never a file."""
+
+    title: Title
+    text: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_TEXT)
+    ]
+
+
+class TextReplace(TextCreate):
+    version: Annotated[int, Field(ge=1)]  # the version that was edited: no one's change is lost
 
 
 class Source(_Strict):

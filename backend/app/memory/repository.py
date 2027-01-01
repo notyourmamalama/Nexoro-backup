@@ -94,6 +94,7 @@ class MemoryRepository(Protocol):
         status: MemoryStatus | None,
         include_expired: bool,
         limit: int,
+        document: UUID | None = None,
     ) -> list[Memory]: ...
 
     def search_memories(
@@ -228,7 +229,7 @@ def _matches(query: str | None, text: str) -> bool:
     if query is None:
         return True
     words = set(_WORD.findall(text.lower()))
-    return all(w in words for w in _WORD.findall(query.lower()))
+    return any(all(w in words for w in _WORD.findall(part)) for part in query.lower().split(" or "))
 
 
 class InMemoryRepository:
@@ -313,6 +314,7 @@ class InMemoryRepository:
         status: MemoryStatus | None,
         include_expired: bool,
         limit: int,
+        document: UUID | None = None,
     ) -> list[Memory]:
         tenant = principal.tenant.tenant_id
         rows = [
@@ -323,6 +325,7 @@ class InMemoryRepository:
             and (subject_ref is None or m.subject_ref == subject_ref)
             and (status is None or m.status is status)
             and (include_expired or m.status is MemoryStatus.ARCHIVED or self._live(m))
+            and (document is None or (m.source_ref or "").startswith(f"knowledge:{document}:v"))
         ]
         return sorted(rows, key=lambda m: (m.created_at, str(m.id)), reverse=True)[:limit]
 

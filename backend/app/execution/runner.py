@@ -104,6 +104,7 @@ from app.files.report import (
 )
 from app.files.review import review as review_findings
 from app.files.validate import UploadRefusedError
+from app.knowledge.retrieval import given_documents
 from app.llm.contracts import (
     MAX_OUTPUT_TOKENS,
     MAX_TURNS,
@@ -597,6 +598,10 @@ class TaskRunner:
         self._tasks.start_step(principal, task.id, step.id, attempt=attempt, worker=worker)
         try:
             output = self._execute(principal, task, step, worker, session, context)
+            if "model" in step.input and (given := given_documents(context.knowledge)):
+                known = {**output, "used_documents": given}  # shown under the answer
+                if len(json.dumps(known)) <= MAX_PAYLOAD_BYTES:
+                    output = known
             self._still_mine()  # a result is recorded only while this worker still holds the claim
             self._record_reply(principal, task, step, output)
         except _PausedError:

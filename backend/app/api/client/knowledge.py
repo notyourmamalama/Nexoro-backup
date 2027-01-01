@@ -29,6 +29,8 @@ from app.knowledge.models import (
     SectionOut,
     SourceOut,
     SourceStatus,
+    TextCreate,
+    TextReplace,
 )
 from app.knowledge.repository import KnowledgeRepository
 from app.knowledge.retrieval import ContextBuilder
@@ -156,6 +158,24 @@ async def replace_source(
             title=title,
         )
     )
+    return SourceOut.model_validate(source.model_dump(exclude={"tenant_id"}))
+
+
+# Text a person types or pastes is no file, so the upload switch does not cover it.
+@router.post("/knowledge/texts", response_model=SourceOut)
+def add_text(
+    response: Response, principal: Principal, service: Service, body: TextCreate
+) -> SourceOut:
+    source, created = service.add_text(principal, body)
+    response.status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+    return SourceOut.model_validate(source.model_dump(exclude={"tenant_id"}))
+
+
+@router.put("/knowledge/texts/{source_id}", response_model=SourceOut)
+def replace_text(
+    source_id: str, principal: Principal, service: Service, body: TextReplace
+) -> SourceOut:
+    source = service.replace_text(principal, _uuid(source_id), body)
     return SourceOut.model_validate(source.model_dump(exclude={"tenant_id"}))
 
 

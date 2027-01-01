@@ -272,6 +272,12 @@ class PostgresKnowledgeRepository:
         rows: list[Row] = self._run(principal, lambda c: _rows(c, _LIST_SECTIONS, args))
         return [_section(r, tenant) for r in rows]
 
+    def source_titles(self, principal: TenantPrincipal, ids: Sequence[UUID]) -> dict[UUID, str]:
+        sql = "SELECT id, title FROM nexoro.knowledge_sources WHERE tenant_id = %s AND id = ANY(%s)"
+        args = (principal.tenant.tenant_id, list(ids))
+        rows: list[Row] = self._run(principal, lambda c: _rows(c, sql, args))
+        return {r[0]: r[1] for r in rows}
+
     def search_sections(
         self, principal: TenantPrincipal, query: str, limit: int
     ) -> list[tuple[Section, Source]]:

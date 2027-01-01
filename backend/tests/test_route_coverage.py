@@ -105,6 +105,8 @@ TASK_PATHS = {
         "/evaluations/{evaluation_id}",
         "/knowledge/sources",
         "/knowledge/sources/{source_id}",
+        "/knowledge/texts",
+        "/knowledge/texts/{source_id}",
         "/knowledge/sources/{source_id}/content",
         "/knowledge/sources/{source_id}/sections",
         "/knowledge/sources/{source_id}/extract",

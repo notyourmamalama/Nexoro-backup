@@ -756,6 +756,25 @@ class TaskService:
         self._task(principal, task_id)
         return self._repo.list_events(principal, task_id, after_seq=after_seq, limit=limit)
 
+    def _question(self, principal: TenantPrincipal, task: Task) -> str:
+        """What to search the company's knowledge for: the person's own words where the task has
+        them (a chat task's title holds only the first 60 characters), else its title and text."""
+        goal = task.input.get("goal")  # the Lead's final answer: the original request
+        if isinstance(goal, str) and goal.strip():
+            return goal
+        own = f"{task.title} {task.description}"
+        delegation = task.input.get("delegation")
+        asked = delegation.get("goal") if isinstance(delegation, dict) else None
+        if isinstance(asked, str):
+            return f"{own} {asked}"
+        if not task.description:
+            for step in self._repo.list_steps(principal, task.id):
+                model = step.input.get("model")
+                prompt = model.get("prompt") if isinstance(model, dict) else None
+                if isinstance(prompt, str) and prompt.strip():
+                    return prompt
+        return own
+
     def resolve(self, principal: TenantPrincipal, task_id: UUID) -> TaskContext:
         """What a worker needs, read from the services that own it: the PINNED skill version and
         the memory context for the task's subject and conversation. Nothing is copied."""
@@ -792,7 +811,7 @@ class TaskService:
         knowledge = (
             self._context.build(
                 principal,
-                f"{task.title} {task.description}",
+                self._question(principal, task),
                 subject_ref=task.subject_ref,
                 conversation_id=task.conversation_id,
                 task_id=task.id,
