@@ -50,14 +50,14 @@ foundations. Nexoro pays AI providers; customers supply no model keys.
 | 1 | Platform Foundation | 15 | 15 | Verified at local and throwaway-PostgreSQL scope, and the chain through `rw1_0001` applied to and catalog-checked on the hosted staging database (2026-12-06): tenant context and RLS, auth, RBAC, agents, skills, memory, knowledge, files, conversations, route coverage and database role enforcement for writes (`rw1_0001`); sign-in checked with real Supabase accounts against a local database. Nothing is applied to the dev database or the TEST project beyond what earlier stages recorded; a `nexoro_app` login and the signed-context smoke test passed on staging, but no tenant data or viewer-write refusal has been exercised there |
 | 2 | Model Intelligence & Cost Management | 10 | 10 | Complete: gateway, NIM, tiers, escalation, budgets, usage accounting and reporting verified (one model serves all three tiers, D5) |
 | 3 | Execution & Orchestration | 18 | 18 | Complete: execution, reliability, approvals, the E2B backend, a real-model browser task on real E2B and the seven isolation checks (one live run, S3-T16) verified |
-| 4 | Integrations & Agent Identities | 19 | 23 | Email loop verified end to end (unattended intake, a real draft, one human-approved real send) and integration permissions proven at the real execution boundary, including a live revocation check |
+| 4 | Integrations & Agent Identities | 20 | 23 | Email loop verified end to end (unattended intake, a real draft, one human-approved real send) and integration permissions proven at the real execution boundary, including a live revocation check; a real model used a real desktop with the owner's approval (S4-T17, one live run, not on staging) |
 | 5 | Master Studio | 11 | 11 | Staff gate (S5-T01), client creation (S5-T02), the default Lead Agent of a new client (S5-T03), adding specialists under the Lead (S5-T04), publishing a new agent version with its token limit (S5-T05), assigning and removing skills (S5-T06), connections and mailboxes for a client (S5-T07), agent access to mailboxes and connections (S5-T08), per-client features and limits (S5-T09) agent and task monitoring (S5-T10) and emergency stop of all execution, one client or one agent (S5-T11) verified at local and throwaway-stack scope |
 | 6 | Client Application | 13 | 13 | Sign-in and tenant separation verified with two real accounts on a local app; other screens verified at local scope. Approving a real action (S6-T07) and live Gmail connect, reauthorise and disconnect (S6-T10) verified on 2026-12-06 with a throwaway account; some checks remain offline-only (see S6-T10) |
 | 7 | Agent Desktop Visibility & Human Takeover | 6 | 9 | Browser sandbox (S7-T02) and one isolated desktop per agent (S7-T01, live with two agents); owners and members can watch a working desktop (S7-T03, live on one machine, off on staging); people can pause an agent, and an owner can use its computer and give it back, with every action recorded (S7-T06, S7-T07, S7-T09, live on one machine, not on staging) |
 | 8 | Commercial Readiness & Product Integration | 5 | 10 | Hosted deployment (S8-T04), alerts (S8-T05), customer onboarding (S8-T07, built-in email sender only), recovery and load (S8-T08) and the customer workflows (S8-T09) verified on staging; the other five tasks are not complete |
 <!-- STAGE-TABLE-END -->
 
-**Verified task count: 97 out of 109** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09, S8-T05 and S8-T08 on 2026-12-26 and S7-T01 on 2026-12-30 and S7-T03, S7-T06, S7-T07 and S7-T09 on 2026-12-31: 15 + 10 + 18 + 19 + 11 + 13 + 6 + 5; S8-T10 was added on 2026-12-26) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
+**Verified task count: 98 out of 109** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09, S8-T05 and S8-T08 on 2026-12-26 and S7-T01 on 2026-12-30 and S7-T03, S7-T06, S7-T07, S7-T09 and S4-T17 on 2026-12-31: 15 + 10 + 18 + 20 + 11 + 13 + 6 + 5; S8-T10 was added on 2026-12-26) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
 
 ---
 
@@ -792,14 +792,14 @@ claimed as rerun.
 - **Notes:** Evidence by kind: REAL model + real E2B = S3-T17 (E14, E17; one agent, no delegation, in-memory repositories); SCRIPTED model + fake provider SDK = delegation, discrimination, PostgreSQL persistence, tenant isolation, production composition (E30). They are not combined in any single run. Sufficient for VERIFIED only if the owner accepts their union (Option A); otherwise one live production-stack run (Option B). S3-T16 is independent and stays open: accepting its uncertainties is a decision, not a passed isolation check. **VERIFIED on the union of two kinds of evidence, by the owner's acceptance; no single run combined them.** Missing proof: a model-driven browser task persisted by the real PostgreSQL stack and inspected as a customer. Blockers: D2 (no E2B provision left), S3-T16 still open, approval for E2B and paid model calls. Not proven: a real model doing the Lead delegation with a browser task (the delegation proofs use a model double), a real E2B sandbox under the delegated production hierarchy, the customer task-detail screen over a delegated browser task, concurrent browser tasks, the discrimination test uses a read-only test tool rather than a second real connector.
 
 ### S4-T17 — Computer-use connector
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED (owner, 2026-12-31; scope below)
 - **Dependencies:** S3-T15
 - **Completion criteria:**
-  - [ ] The model receives screen images and Nexoro validates and performs mouse and keyboard actions.
+  - [x] The model receives screen images and Nexoro validates and performs mouse and keyboard actions.
 - **Evidence required:** live run.
-- **Current evidence:** `app/connectors/computer.py`, `tests/test_computer_environment.py`. **Offline only, 2026-12-05 (E38):** the screen image reaches a scripted model as vision input (both adapters' request shapes checked against a mock transport) and clicks are validated against that screen. Not shown: a real vision model, a real desktop or screen, real input events, a viewable screenshot for the customer. **2026-12-05 (E39), offline:** click and type require an owner's approval bound to the action and screen hash. **2026-12-05 (E40), offline:** the session is preserved across the approval pause within one worker process. **2026-12-30, offline** (`docs/evidence/s4-t17-screen-view-offline-2026-12-30.md`): the owner sees the waiting screen and approves; click and text are built into the desktop driver. **2026-12-30, E2B** (`docs/evidence/s4-t17-desktop-image-2026-12-30.md`): the new desktop image is built; its build proves on the real screen that picture and page line up and that a click lands. The criterion stays unchecked.
+- **Current evidence:** `app/connectors/computer.py`, `tests/test_computer_environment.py`. **Offline only, 2026-12-05 (E38):** the screen image reaches a scripted model as vision input (both adapters' request shapes checked against a mock transport) and clicks are validated against that screen. Not shown: a real vision model, a real desktop or screen, real input events, a viewable screenshot for the customer. **2026-12-05 (E39), offline:** click and type require an owner's approval bound to the action and screen hash. **2026-12-05 (E40), offline:** the session is preserved across the approval pause within one worker process. **2026-12-30, offline** (`docs/evidence/s4-t17-screen-view-offline-2026-12-30.md`): the owner sees the waiting screen and approves; click and text are built into the desktop driver. **2026-12-30, E2B** (`docs/evidence/s4-t17-desktop-image-2026-12-30.md`): the new desktop image is built; its build proves on the real screen that picture and page line up and that a click lands. **2026-12-31, live** (`docs/evidence/s4-t17-model-check-2026-12-31.md`, `docs/evidence/s4-t17-live-20261231-run-625d32d07608/`): 9 of 9 checks. A real model (Google `gemini-3.5-flash-lite`) read a real E2B desktop, asked to click, the owner approved, exactly that click ran once, and the model read the new page. Not shown: typing asked for by a real model; the hosted worker and database.
 - **Verification:** live computer-use task.
-- **Notes:** depends on S7-T01.
+- **Notes:** depends on S7-T01. Verified on the owner's decision: one real machine, a made-up page, records in memory, a real model that clicked. For the keyboard the evidence is in two parts: a person typed on a real machine (S7-T06), and a model's request to type was tested offline. Not part of this verification: typing asked for by a real model, staging, the hosted worker or real database, Google as a provider in the product (its click scale and signatures are handled only in the test).
 
 ### S4-T18 — Integration permission management
 - **Status:** VERIFIED
@@ -1139,7 +1139,7 @@ claimed as rerun.
 - **Completion criteria:**
   - [ ] The model receives screenshots after each action.
 - **Evidence required:** live run.
-- **Current evidence:** `computer.py` references screenshots; no recorded run.
+- **Current evidence:** **2026-12-31, live** (`docs/evidence/s4-t17-live-20261231-run-625d32d07608/`): a real model received the real screen before its click and again after it, and read the new page from it. It had to ask for each picture (`computer.screenshot`); Nexoro does not send one by itself after an action. The criterion stays unchecked until the owner decides.
 - **Verification:** live computer-use task.
 - **Notes:** none.
 
@@ -1326,6 +1326,12 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2026-12-31 — S4-T17 verified: a real model clicks on a real desktop after the owner's approval
+- **Affected tasks:** S4-T17 moves IMPLEMENTED — UNVERIFIED to VERIFIED on the owner's decision; count 97 to 98 of 109 (Stage 4: 20 of 23). S7-T04 stays IMPLEMENTED — UNVERIFIED: the model had to ask for each picture itself.
+- **Evidence:** 3 of 3 on a saved picture (`docs/evidence/s4-t17-model-check-2026-12-31.md`), then 9 of 9 checks on one real machine (`docs/evidence/s4-t17-live-20261231-run-625d32d07608/`). Model: Google `gemini-3.5-flash-lite`, free tier, made-up page only. Machine limit raised to 23 by the owner, 23 used.
+- **Change:** tests and the limit only; no product code.
+- **Not done:** typing asked for by a real model; staging; Google as a provider in the product; the full backend suite.
 
 ### 2026-12-31 — S7-T06, S7-T07, S7-T09 verified: a person uses an agent's computer
 - **Affected tasks:** S7-T06, S7-T07 and S7-T09 move NOT STARTED to VERIFIED on the owner's decision; count 94 to 97 of 109 (Stage 7: 6 of 9).

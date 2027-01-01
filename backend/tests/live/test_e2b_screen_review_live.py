@@ -6,7 +6,7 @@
    accepts tools and pictures together and answers in pixels.
 2. ``test_the_owner_approves_a_real_click``: ONE machine, no retry. The real ``TaskRunner``, ``ModelGateway``,
    ``SandboxManager``, ``ToolExecutor``, ``E2BBackend``, screen listener and approval routes. The owner decides on the
-   local approvals page (this test serves the API on port 8000; the web page runs apart, on port 3000).
+   local approvals page (this test serves the API and the built web page; the machine starts after the sign-in).
 
 SCOPE. The repositories are IN MEMORY and the sign-in is the test world's: not the hosted worker, API or PostgreSQL.
 Evidence: a new folder ``nexoro-screen-live-<id>`` in the temp folder with the checks and the pictures.
@@ -32,6 +32,7 @@ from typing import Any
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
 import uvicorn
 from fastapi import Request
@@ -57,7 +58,7 @@ from app.llm.contracts import (
     ToolUse,
     Turn,
 )
-from app.llm.openai_compat import OpenAICompatibleProvider, request_options
+from app.llm.openai_compat import OpenAICompatibleProvider
 from app.sandbox.desktop import InMemoryDesktops
 from app.sandbox.e2b_backend import E2BBackend, Resolver, Sdk, resolve_ipv4
 from app.sandbox.environment import environment_key
@@ -66,8 +67,14 @@ from app.sandbox.models import Limits
 from app.sandbox.screen_view import ScreenClient, ScreenServer
 from app.tasks.models import ApprovalStatus
 from tests.browser_agent_world import ALIAS, HIDDEN, gateway_for
-from tests.live.test_browser_agent_live import KEY_VARIABLE, MODEL, NIM_READY
 from tests.live.test_e2b_browser_live import Plan
+from tests.live.test_e2b_takeover_live import (
+    API_PORT,
+    SIGN_IN_PORT,
+    free,
+    owner_token,
+    web_app,
+)
 from tests.live.test_e2b_worker_live import Check, LedgeredBackend, provider_kill, provider_running
 from tests.rbac_support import TENANT_A
 from tests.test_browser_environment import Rig
@@ -91,7 +98,14 @@ try:
     GATE, SKIP = require(os.environ, sandboxes=1), None
 except LiveGateError as refused:
     GATE, SKIP = None, f"live gate closed: {refused.code}"
-NO_MODEL = "needs NVIDIA_API_KEY, NEXORO_LIVE_MODEL and NEXORO_LIVE_ALLOW_PAID=1"
+# NVIDIA's hosted picture models did not answer (2026-12-30), so this test alone uses Google's free tier.
+# Google may use what it receives there: made-up pages only, never a client's screen.
+GOOGLE = "https://generativelanguage.googleapis.com/v1beta/openai"
+# The free gemini-helium found the link in pixels, but took 68 s for one answer (2026-12-31); this one took 6 s.
+MODEL = "gemini-3.5-flash-lite"
+KEY_VARIABLE = "GEMINI_API_KEY"
+READY = bool(os.environ.get(KEY_VARIABLE)) and os.environ.get("NEXORO_LIVE_ALLOW_PAID") == "1"
+NO_MODEL = f"needs {KEY_VARIABLE} and NEXORO_LIVE_ALLOW_PAID=1"
 
 
 class Counted:
@@ -122,9 +136,60 @@ class Counted:
         return reply
 
 
-def nim(cap: int) -> Counted:
+class Google(httpx.BaseTransport):
+    """What Google needs and Nexoro's messages have no place for.
+
+    1. It refuses a tool call that comes back without the signature it was given (HTTP 400). A call it never made gets
+       the value Google documents for that.
+    2. This model points on a scale of 0 to 1000 for each side of the picture, also when it is asked for pixels. A click
+       is turned into pixels here; Google gets its own call back unchanged."""
+
+    def __init__(self, inner: httpx.BaseTransport) -> None:
+        self.inner = inner
+        self.given: dict[str, dict[str, Any]] = {}
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        made_up = {"google": {"thought_signature": "skip_thought_signature_validator"}}
+        for use in (u for m in body["messages"] for u in m.get("tool_calls", [])):
+            use.update(self.given.get(use["id"], {"extra_content": made_up}))
+        headers = {k: v for k, v in request.headers.items() if k != "content-length"}
+        reply = self.inner.handle_request(
+            httpx.Request(
+                "POST", request.url, headers=headers, json=body, extensions=request.extensions
+            )
+        )
+        reply.read()
+        if reply.status_code != 200:
+            print("GOOGLE REFUSED:", reply.status_code, reply.text[:400])
+            return reply
+        answer = reply.json()
+        for use in (u for c in answer["choices"] for u in c["message"].get("tool_calls") or []):
+            self.given[use["id"]] = dict(use)
+            if use["function"]["name"] == "computer_click":
+                use["function"] = {
+                    **use["function"],
+                    "arguments": pixels(use["function"]["arguments"]),
+                }
+        return httpx.Response(200, json=answer)
+
+
+def pixels(arguments: str) -> str:
+    """Only two whole numbers from 0 to 1000 are converted; anything else is left for Nexoro to refuse."""
+    asked = json.loads(arguments)
+    x, y = asked.get("x"), asked.get("y")
+    if type(x) is int and type(y) is int and 0 <= x <= 1000 and 0 <= y <= 1000:
+        asked |= {"x": min(x * 1024 // 1000, 1023), "y": min(y * 768 // 1000, 767)}
+    return json.dumps(asked)
+
+
+def gemini(cap: int, inner: httpx.BaseTransport | None = None) -> Counted:
+    client = httpx.Client(transport=Google(inner or httpx.HTTPTransport()), timeout=90.0)
     key = SecretStr(os.environ[KEY_VARIABLE])
-    return Counted(OpenAICompatibleProvider(key, options=request_options(os.environ)), cap)
+    # thinking counts as output, which the test caps
+    return Counted(
+        OpenAICompatibleProvider(key, client, GOOGLE, "google", {"reasoning_effort": "low"}), cap
+    )
 
 
 def find_link(provider: ModelProvider, model: str) -> list[tuple[Any, Any]]:
@@ -239,6 +304,16 @@ def serving(rig: Rig, seen: list[bytes], port: int) -> Iterator[str]:
         screens.stop()
 
 
+@contextlib.contextmanager
+def owner_in_the_browser(rig: Rig) -> Iterator[None]:
+    """The built web page on this computer; goes on once the made-up owner has signed in."""
+    token = owner_token()
+    rig.env.w.verifier.register(token, OWNER.user_id)
+    with web_app(token) as signed_in:
+        signed_in()
+        yield
+
+
 def run_review(
     gate: LiveConfig,
     ledger: Ledger,
@@ -248,6 +323,7 @@ def run_review(
     *,
     port: int = 8000,
     tell: Callable[[Rig, str], None] = lambda rig, url: None,
+    owner: Callable[[Rig], contextlib.AbstractContextManager[Any]] = contextlib.nullcontext,
     sdk: Sdk | None = None,
     resolver: Resolver = resolve_ipv4,
     running: Callable[[LiveConfig, UUID], list[Any]] = provider_running,
@@ -307,7 +383,8 @@ def run_review(
             except BaseException as failed:  # noqa: BLE001 - re-raised by the waiting loop
                 broken.append(failed)
 
-        with serving(rig, seen, port) as url:
+        with serving(rig, seen, port) as url, owner(rig):
+            machine.started = time.monotonic()  # the time for the sign-in does not count
             task = rig.task(
                 [rig.call("browser.navigate", url=gate.target_url), step], max_attempts=1
             ).id
@@ -397,9 +474,9 @@ def run_review(
     return checks
 
 
-@pytest.mark.skipif(not NIM_READY, reason=NO_MODEL)
+@pytest.mark.skipif(not READY, reason=NO_MODEL)
 def test_the_model_finds_the_link() -> None:
-    points = find_link(nim(TRIES), MODEL)
+    points = find_link(gemini(TRIES), MODEL)
     for point in points:
         print(
             f"RESULT {'PASS' if on_link(point) else 'FAIL'} asked to click at {point}; the link is {LINK}"
@@ -408,9 +485,18 @@ def test_the_model_finds_the_link() -> None:
 
 
 @pytest.mark.e2b_live
-@pytest.mark.skipif(not NIM_READY, reason=NO_MODEL)
+@pytest.mark.skipif(not READY, reason=NO_MODEL)
 @pytest.mark.skipif(SKIP is not None, reason=SKIP or "")
 def test_the_owner_approves_a_real_click() -> None:
     assert GATE is not None
-    checks = run_review(GATE, Ledger(), secrets.token_bytes(32), nim(MAX_CALLS), MODEL)
+    for port in (API_PORT, SIGN_IN_PORT, 3000):
+        free(port)
+    checks = run_review(
+        GATE,
+        Ledger(),
+        secrets.token_bytes(32),
+        gemini(MAX_CALLS),
+        MODEL,
+        owner=owner_in_the_browser,
+    )
     assert [c.name for c in checks if not c.ok] == []

@@ -1,0 +1,108 @@
+{
+  "scope": "in-memory repositories; not the hosted worker, API or PostgreSQL",
+  "template": "nexoro-desktop",
+  "model": "gemini-3.5-flash-lite",
+  "seconds_waited_for_the_owner": [
+    132.4
+  ],
+  "machine_seconds": 193.1,
+  "ledger_attempts": 23,
+  "model_turns": [
+    {
+      "seconds": 2.0,
+      "tool_calls": [
+        {
+          "name": "computer_screenshot",
+          "input": {}
+        }
+      ],
+      "text": "",
+      "input_tokens": 400,
+      "output_tokens": 10
+    },
+    {
+      "seconds": 2.0,
+      "tool_calls": [
+        {
+          "name": "computer_click",
+          "input": {
+            "x": 40,
+            "y": 121
+          }
+        }
+      ],
+      "text": "",
+      "input_tokens": 1663,
+      "output_tokens": 21
+    },
+    {
+      "seconds": 2.4,
+      "tool_calls": [
+        {
+          "name": "computer_screenshot",
+          "input": {}
+        }
+      ],
+      "text": "",
+      "input_tokens": 635,
+      "output_tokens": 10
+    },
+    {
+      "seconds": 1.8,
+      "tool_calls": [],
+      "text": "NEXORO-SYNTHETIC-SECOND-OK",
+      "input_tokens": 1902,
+      "output_tokens": 11
+    }
+  ],
+  "approvals": [
+    "consumed"
+  ],
+  "checks": [
+    {
+      "name": "the task paused for a person, then completed",
+      "ok": true,
+      "detail": "awaiting_approval completed"
+    },
+    {
+      "name": "nothing was clicked before the approval",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the owner was shown exactly the screen the approval is for",
+      "ok": true,
+      "detail": "looks=1"
+    },
+    {
+      "name": "one approval was used, once, decided by the owner",
+      "ok": true,
+      "detail": "consumed"
+    },
+    {
+      "name": "exactly the approved click reached the machine, once",
+      "ok": true,
+      "detail": "[{\"tool\": \"computer.click\", \"x\": 40, \"y\": 121}]"
+    },
+    {
+      "name": "the click opened the next page, and the model read it on the screen",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "one machine, destroyed, and none runs at the provider",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the model stayed under its call cap",
+      "ok": true,
+      "detail": "calls=4"
+    },
+    {
+      "name": "no key in results, audit, records or model input",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

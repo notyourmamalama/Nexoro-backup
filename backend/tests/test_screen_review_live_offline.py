@@ -13,7 +13,7 @@ from uuid import UUID
 import httpx
 import pytest
 
-from app.llm.contracts import ModelRequest, ModelResponse
+from app.llm.contracts import ModelRequest, ModelResponse, ToolUse, Turn
 from app.sandbox.browser_driver import BrowserDriver, RequestGate
 from app.sandbox.e2b_backend import CONFIG_PATH, EnvironmentFault, RunResult
 from app.sandbox.egress import EgressPolicy
@@ -158,6 +158,67 @@ def test_a_used_up_ledger_starts_no_machine(tmp_path: Path) -> None:
     with pytest.raises(pytest.fail.Exception, match="live_attempts_insufficient"):
         run(tmp_path, sdk, Seeing(), limit=0)
     assert sdk.created == []
+
+
+def test_google_gets_its_own_call_back_and_its_click_becomes_pixels(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(live.KEY_VARIABLE, "not-a-key")
+    sent: list[dict[str, Any]] = []
+    given = {"google": {"thought_signature": "SIG-A"}}
+
+    def google(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == live.GOOGLE + "/chat/completions"
+        assert request.headers["authorization"] == "Bearer not-a-key"
+        assert int(request.headers["content-length"]) == len(request.content)
+        sent.append(json.loads(request.content))
+        uses = [
+            {
+                "id": f"f{n}",
+                "type": "function",
+                "function": {"name": "computer_click", "arguments": '{"x": 40, "y": 346}'},
+            }
+            for n in (1, 2)
+        ]  # two at once: only the first has a signature
+        uses[0]["extra_content"] = given
+        return httpx.Response(200, json={
+            "choices": [{"finish_reason": "tool_calls", "message": {"content": None, "tool_calls": uses}}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1},
+        })  # fmt: skip
+
+    model = live.gemini(live.TRIES + 1, httpx.MockTransport(google))
+    assert all(live.on_link(p) for p in live.find_link(model, live.MODEL))
+    [made_up] = [u for m in sent[0]["messages"] for u in m.get("tool_calls", [])]
+    assert (
+        made_up["extra_content"]["google"]["thought_signature"]
+        == "skip_thought_signature_validator"
+    )
+    assert sent[0]["model"] == "gemini-3.5-flash-lite" and sent[0]["reasoning_effort"] == "low"
+
+    first = model.requests[0]
+    uses = tuple(
+        ToolUse(id=f"f{n}", name="computer_click", input={"x": 40, "y": 266}) for n in (1, 2)
+    )
+    model.complete(
+        first.model_copy(update={"turns": (*first.turns, Turn(role="assistant", tool_uses=uses))})
+    )
+    back = sent[-1]["messages"][-1]["tool_calls"]
+    assert [u.get("extra_content") for u in back] == [given, None]
+    assert {u["function"]["arguments"] for u in back} == {
+        '{"x": 40, "y": 346}'
+    }  # as Google wrote it
+
+
+def test_only_numbers_of_the_scale_become_pixels() -> None:
+    assert json.loads(live.pixels('{"x": 1000, "y": 1000}')) == {"x": 1023, "y": 767}
+    for other in (
+        {"x": 40.5, "y": 1},
+        {"x": 1001, "y": 1},
+        {"x": "4", "y": 1},
+        {"y": 1},
+        {"x": True, "y": 1},
+    ):
+        assert json.loads(live.pixels(json.dumps(other))) == other
 
 
 def test_the_model_check_accepts_pixels_and_refuses_another_scale() -> None:
