@@ -1139,9 +1139,9 @@ claimed as rerun.
 - **Completion criteria:**
   - [ ] The model receives screenshots after each action.
 - **Evidence required:** live run.
-- **Current evidence:** **2026-12-31, live** (`docs/evidence/s4-t17-live-20261231-run-625d32d07608/`): a real model received the real screen before its click and again after it, and read the new page from it. It had to ask for each picture (`computer.screenshot`); Nexoro does not send one by itself after an action. The criterion stays unchecked until the owner decides.
+- **Current evidence:** **2026-12-31, live** (`docs/evidence/s4-t17-live-20261231-run-625d32d07608/`): a real model received the real screen before its click and again after it, and read the new page from it. It had to ask for each picture (`computer.screenshot`). **2027-01-01, offline** (`docs/evidence/s7-t04-observation-offline-2027-01-01.md`): the picture now follows each click and text by itself, and an agent may act several times in a step, each time with its own approval. Not shown: this with a real model on a real machine. The criterion stays unchecked.
 - **Verification:** live computer-use task.
-- **Notes:** none.
+- **Notes:** design `docs/S7-T04_OBSERVATION_DESIGN.md`, D1 to D4 approved by the owner on 2027-01-01.
 
 ### S7-T05 — Evidence capture
 - **Status:** NOT STARTED
@@ -1326,6 +1326,12 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2027-01-01 — S7-T04 a new picture after each action (offline)
+- **Affected tasks:** S7-T04 (stays IMPLEMENTED — UNVERIFIED; the count stays 98 of 109).
+- **Change:** after each click or text the model gets the new picture. An approval keeps the conversation, so an agent can click a field and then type in it, each with its own approval; at most 9 actions in a task. No migration, image, setting or dependency.
+- **Evidence:** `docs/evidence/s7-t04-observation-offline-2027-01-01.md`.
+- **Not done:** the live run (own approval), staging, the full backend suite.
 
 ### 2026-12-31 — S4-T17 verified: a real model clicks on a real desktop after the owner's approval
 - **Affected tasks:** S4-T17 moves IMPLEMENTED — UNVERIFIED to VERIFIED on the owner's decision; count 97 to 98 of 109 (Stage 4: 20 of 23). S7-T04 stays IMPLEMENTED — UNVERIFIED: the model had to ask for each picture itself.

@@ -213,6 +213,28 @@ def test_one_person_at_a_time(desk: Desk) -> None:
     assert desk.post("resume").status_code == 200
 
 
+def test_a_pause_just_before_an_approved_action_keeps_conversation_and_approval(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inner = desk.desk
+    assert inner.run(SEE, click(10, 20)) == "awaiting_approval"
+    inner.decide()
+    start = desk.tasks.start_step
+
+    def paused_meanwhile(*args: Any, **kw: Any) -> Any:
+        desk.pause()
+        return start(*args, **kw)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(desk.tasks, "start_step", paused_meanwhile)
+        assert inner.run() == "paused" and inner.acted() == []
+    assert desk.post("resume", user="member_a").status_code == 200
+    assert inner.run(SEE, click(10, 20), "done") == "completed"
+    assert inner.acted() == ["computer.click"] and len(inner.approvals()) == 1  # not asked twice
+    told = [t.text for t in inner.model.requests[-1].turns if t.is_error]
+    assert told == ["screenshot_required"]  # someone may have used the computer: it looked again
+
+
 def test_a_task_that_waits_for_an_approval_is_left_alone(desk: Desk) -> None:
     assert desk.desk.run(SEE, click(10, 20)) == "awaiting_approval"
     for what, body in (("pause", None), ("control", None), ("control/action", CLICK)):

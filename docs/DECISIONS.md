@@ -1821,3 +1821,9 @@ Atul (human project owner).
 - **Owner decisions (Atul), from `docs/S7-T06_TAKEOVER_DESIGN.md`:** (D1) a click on the picture, and a new picture comes back. (D2) Owners and members pause and continue; only owners use the computer, one at a time. (D3) The same limits as the agent; no separate approval for an owner's own action. (D4) After 15 minutes without a hand-back the task stops and the machine is deleted; the agent never goes on by itself. (D5) Who paused, took, acted and gave back is recorded; never the typed text, never a picture.
 - **Rule:** no record, no action. After a pause the agent must look again before it may ask for a click.
 - **Not authorised by this:** the new desktop image at E2B, a higher machine limit, a live run, the migration `tk1_0001` on staging. Each needs its own approval.
+
+### 2027-01-01 — An agent sees its screen after each action and may act more than once (S7-T04)
+- **Owner decisions (Atul), from `docs/S7-T04_OBSERVATION_DESIGN.md`:** (D1) after each click or text the model gets the new picture without asking. (D2) Several actions in one step, each with its own approval, while the same conversation goes on; replaces "one action per step" of S4-T17. (D3) If no picture can be taken, the action still counts as done. (D4) One live run with a real model that clicks and types.
+- **Rule:** an agent that no longer knows what it did in a step may not act in it again. The screen is compared right before every action.
+- **Narrower than D2:** 9 actions in a whole task, because each approval uses one of a task's 10 starts (a database limit).
+- **Not authorised by this:** a higher machine limit, the live run, staging. Each needs its own approval.

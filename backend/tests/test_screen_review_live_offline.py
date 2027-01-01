@@ -117,7 +117,7 @@ def test_the_whole_run_passes_with_one_machine_and_one_approved_click(tmp_path: 
     sdk, model = DesktopSdk(), Seeing()
     assert run(tmp_path, sdk, model) == []
     assert len(sdk.created) == 1 and set(sdk.killed) == set(sdk.drivers)
-    assert model.calls == 4  # look, click; after the approval: look, answer
+    assert model.calls == 3  # look, click; after the approval it has the new picture: answer
     assert Ledger(tmp_path / "ledger.json").attempts() == 1
     assert not (tmp_path / "ledger.lock").exists()
     [folder] = tmp_path.glob("nexoro-screen-live-*")

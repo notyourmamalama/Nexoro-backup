@@ -71,7 +71,7 @@ from app.sandbox.egress import EgressPolicyError
 from app.sandbox.isolation import strongest
 from app.skills.repository import SkillRepository
 from app.tasks.models import TERMINAL, ApprovalStatus, Task, TaskStatus
-from app.tasks.repository import NewApproval, TaskRepository
+from app.tasks.repository import MAX_ATTEMPTS_CAP, NewApproval, TaskRepository
 from app.usage.service import UsageService, record_quietly
 
 logger = logging.getLogger("nexoro.connectors")
@@ -533,12 +533,15 @@ class ToolExecutor:
                 self._revoke_stale(principal, request, tool, facts)
                 if changed:
                     return record(ExecutionStatus.FAILED, "screen_changed", skill=pinned)
-                if self._already_acted(principal, request):
-                    return record(ExecutionStatus.DENIED, "one_action_per_step", skill=pinned)
+                if self._forgotten_actions(principal, request, context):
+                    return record(ExecutionStatus.DENIED, "already_acted", skill=pinned)
         if tool.risk is ToolRisk.SENSITIVE or _unreviewable(tool.id):  # PIB-5, before credentials
-            gate = self._approval_gate(principal, request, tool, facts)
+            last = context is not None and context.attempt >= MAX_ATTEMPTS_CAP
+            gate = self._approval_gate(principal, request, tool, facts, last_start=last)
             if gate is not None:
                 return record(ExecutionStatus.DENIED, gate[0], skill=pinned, approval_id=gate[1])
+            if facts is not None and context is not None:
+                context.acted += 1  # counted once its approval is spent, whatever comes of it
         journaled = tool.id in JOURNALED_TOOLS
         claim: Any = None
         if journaled:
@@ -645,16 +648,18 @@ class ToolExecutor:
             self._tasks.revoke_approval(principal, approval.id)
         return bool(lost)
 
-    def _already_acted(self, principal: TenantPrincipal, request: InvokeRequest) -> bool:
-        """A resumed or retried step starts over, so it would repeat a screen action it already
-        performed. One approved screen action per step: any further one is refused."""
-        # shortcut: one action per step, until an environment survives the approval pause
+    def _forgotten_actions(
+        self, principal: TenantPrincipal, request: InvokeRequest, context: SandboxContext | None
+    ) -> bool:
+        """A retried step starts over and would repeat a screen action it already performed. It may
+        act only while its conversation knows every action approved and done in this step."""
         if self._tasks is None or request.task_id is None:
             return False
         used = self._tasks.list_approvals(
             principal, status=ApprovalStatus.CONSUMED, task_id=request.task_id, limit=100
         )
-        return any(a.step_id == request.step_id and "screen" in a.payload for a in used)
+        done = sum(a.step_id == request.step_id and "screen" in a.payload for a in used)
+        return done > (context.acted if context is not None else 0)
 
     def _approval_gate(
         self,
@@ -662,6 +667,8 @@ class ToolExecutor:
         request: InvokeRequest,
         tool: ToolDefinition,
         facts: dict[str, Any] | None = None,
+        *,
+        last_start: bool = False,
     ) -> tuple[str, UUID | None] | None:
         """None only when a human-approved approval of EXACTLY this call was just consumed (single
         use, atomically). Otherwise the fixed reason, and the approval that was asked for."""
@@ -682,6 +689,8 @@ class ToolExecutor:
                 spent = self._spent_send(principal, request.task_id, tool.id, digest)
                 if spent is not None:
                     return spent, None
+            if facts is not None and last_start:
+                return "action_limit", None  # the task cannot start again to do it: ask nobody
             asked = self._tasks.request_approval(
                 principal,
                 request.task_id,

@@ -153,7 +153,7 @@ def test_the_approved_action_runs_even_if_the_model_would_now_choose_another_poi
         {"tool": CLICK, "x": 10, "y": 20}
     ]
     [request] = desk.model.requests[asked_before:]  # one more question, not a new start
-    look, seen, act, result = request.turns[1:]
+    look, seen, act, result = request.turns[1:]  # its own conversation goes on
     assert [u.name for u in look.tool_uses] == ["computer_screenshot"] and not seen.is_error
     assert [(u.name, u.input) for u in act.tool_uses] == [("computer_click", {"x": 10, "y": 20})]
     assert not result.is_error and request.turns[2].image is None  # that screen is history now
@@ -162,13 +162,15 @@ def test_the_approved_action_runs_even_if_the_model_would_now_choose_another_poi
     assert approval.status is ApprovalStatus.CONSUMED
 
 
-def test_a_resumed_model_is_shown_the_new_screen_when_it_changed() -> None:
+def test_a_screen_that_changed_while_waiting_stops_the_approved_action() -> None:
     desk = Desk()
     desk.run(SEE, click(1, 1))
-    desk.decide()
+    old = desk.decide()
     desk.backend.screen_override = OTHER_SCREEN
-    assert desk.run("I see another page") == "completed" and desk.acted() == []
-    seen = desk.model.requests[-1].turns[-1]
+    assert desk.run(SEE, "I see another page") == "completed" and desk.acted() == []
+    refused, seen = [t for t in desk.model.requests[-1].turns if t.role == "tool"][-2:]
+    assert refused.is_error and refused.text == "screen_changed"
+    assert [a.id for a in desk.approvals(ApprovalStatus.REVOKED)] == [old.id]
     assert seen.image is not None and seen.image.width == OTHER_SCREEN["width"]
 
 
@@ -276,34 +278,16 @@ def test_a_changed_screen_withdraws_the_approval_and_asks_again() -> None:
     assert EventType.APPROVAL_REVOKED in desk.events()
 
 
-def test_a_screen_that_changes_between_the_last_look_and_the_action_stops_it() -> None:
-    desk = Desk()
-    desk.run(SEE, click(1, 1))
-    old = desk.decide()
-    execute = desk.backend.execute
-
-    def changing(handle: str, credential: str, action: dict[str, Any]) -> dict[str, Any]:
-        seen = execute(handle, credential, action)
-        desk.backend.screen_override = OTHER_SCREEN  # right after the look, before the action
-        return seen
-
-    desk.backend.execute = changing  # type: ignore[method-assign]
-    assert desk.run() == "completed"  # the model is told, and stops
-    assert desk.model.requests[-1].turns[-1].text == "screen_changed"
-    assert desk.acted() == [] and [a.id for a in desk.approvals(ApprovalStatus.REVOKED)] == [old.id]
-
-
 @pytest.mark.parametrize("other", [click(2, 1), TYPING])
 def test_an_approval_for_one_action_does_not_authorise_another(other: Any) -> None:
     desk = Desk()
     desk.run(SEE, click(1, 1))
     desk.decide()
-    assert desk.run(SEE, other) == "completed"
+    assert desk.run(SEE, other) == "awaiting_approval"
     assert [a for a in desk.backend.executed if a["tool"] != SHOT] == [
         {"tool": CLICK, "x": 1, "y": 1}
     ]  # what was approved, and nothing the model asked for afterwards
-    assert desk.model.requests[-1].turns[-1].text == "one_action_per_step"
-    assert len(desk.approvals()) == 1
+    assert len(desk.approvals(ApprovalStatus.PENDING)) == len(desk.approvals()) - 1 == 1
 
 
 def test_repeats_cannot_run_an_action_twice() -> None:
@@ -312,12 +296,9 @@ def test_repeats_cannot_run_an_action_twice() -> None:
     approved = desk.decide()
     with pytest.raises(ConflictError):
         desk.decide(of=approved.id)  # a second submission of the decision
-    assert desk.run(SEE, click(1, 1), click(1, 1), click(2, 2)) == "completed"
-    assert desk.acted() == [CLICK]
-    assert [t.text for t in desk.model.requests[-1].turns if t.is_error] == [
-        "one_action_per_step"
-    ] * 3
-    assert len(desk.approvals()) == 1 and desk.run() == "idle"
+    assert desk.run(SEE, click(1, 1)) == "awaiting_approval"  # the spent approval is no use
+    assert desk.acted() == [CLICK] and desk.run() == "idle"
+    assert len(desk.approvals(ApprovalStatus.PENDING)) == len(desk.approvals()) - 1 == 1
 
 
 def test_another_tenant_cannot_see_or_decide_the_approval() -> None:
@@ -352,8 +333,8 @@ def test_a_retried_step_does_not_repeat_the_action() -> None:
     def outage() -> None:
         raise ModelError("provider_unavailable", retryable=True)
 
-    assert desk.run(SEE, click(1, 1), outage) == "retrying" and desk.acted() == [CLICK]
+    assert desk.run(outage) == "retrying" and desk.acted() == [CLICK]
     desk.rig.env.clock.advance(seconds=3600)
     assert desk.run(SEE, click(1, 1)) == "completed"
     assert desk.acted() == [CLICK]
-    assert desk.model.requests[-1].turns[-1].text == "one_action_per_step"
+    assert desk.model.requests[-1].turns[-1].text == "already_acted"

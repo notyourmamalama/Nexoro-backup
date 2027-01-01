@@ -37,7 +37,7 @@ def test_the_same_environment_waits_and_runs_the_approved_action() -> None:
     assert desk.backend.live() == 1
     desk.decide()
     desk.rig.runner.sweep(MEMBER)  # approved and queued: still kept
-    assert desk.run(SEE, click(1, 1)) == "completed"
+    assert desk.run() == "completed"
     assert desk.backend.provisioned == 1 and desk.acted() == [CLICK]
     assert env.frames > frames and desk.backend.live() == 0  # the same one, then destroyed
     assert rows(desk) == [

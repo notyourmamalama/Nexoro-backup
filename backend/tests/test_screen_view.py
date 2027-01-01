@@ -108,7 +108,7 @@ def test_the_owner_sees_the_screen_approves_and_the_action_runs_once(
         "POST", TENANT_A, f"/approvals/{shown.asked.id}/approve", "owner_a", body
     )
     assert done.status_code == 200 and done.json()["status"] == "approved"
-    assert desk.run(SEE, move) == "completed" and desk.acted() == [tool]
+    assert desk.run() == "completed" and desk.acted() == [tool]
     assert desk.backend.provisioned == 1 and desk.backend.live() == 0
     assert shown.get().status_code == 409  # decided: there is nothing left to look at
 

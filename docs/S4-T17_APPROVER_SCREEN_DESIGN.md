@@ -30,7 +30,7 @@ with a vision model, where a person approves one click; (4) later, on staging, t
 **After the approval (added 2026-12-30, while preparing step 3):** the worker itself performs the approved click or text. It
 looks at the screen again and, if it is exactly the approved one, does what was approved; the model continues from the
 result. Before, the model was asked again and had to name the same pixel, which we do not expect from a real model. All
-checks stay: single use, same screen, same session, one action per step.
+checks stay: single use, same screen, same session, one action per step (since 2027-01-01 several, each with its own approval: `docs/S7-T04_OBSERVATION_DESIGN.md`).
 
 **To check before step 4:** whether the free API service may call a private service.
 

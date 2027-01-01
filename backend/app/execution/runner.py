@@ -35,6 +35,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app import telemetry
 from app.connectors.browser import BROWSER_REFUSALS
+from app.connectors.computer import ACTIONS, SCREENSHOT
 from app.connectors.executor import JOURNALED_TOOLS, ToolExecutor
 from app.connectors.models import ExecutionStatus, ToolId
 from app.continuity.models import ProposalSpec
@@ -125,7 +126,6 @@ from app.skills.errors import ConflictError
 from app.tasks.models import (
     MAX_DEPTH,
     MAX_PAYLOAD_BYTES,
-    ApprovalStatus,
     DelegateCreate,
     Step,
     StepCreate,
@@ -145,7 +145,13 @@ from app.usage.service import UsageService, record_quietly
 # the heartbeat of the task currently running on this thread (None outside run_once)
 _BEAT: ContextVar[LeaseHeartbeat | None] = ContextVar("nexoro_lease_beat", default=None)
 # Refusals a model may correct (it is told the fixed code); every other refusal ends the step.
-SCREEN_REFUSALS = ("screenshot_required", "outside_screen", "screen_changed", "one_action_per_step")
+SCREEN_REFUSALS = (
+    "screenshot_required",
+    "outside_screen",
+    "screen_changed",
+    "already_acted",
+    "action_limit",
+)
 CORRECTABLE = frozenset({"invalid_input", *SCREEN_REFUSALS, *BROWSER_REFUSALS})
 RESERVATION_TTL = (
     900  # longer than any gateway chain of provider calls: a hold must outlive its call
@@ -155,6 +161,10 @@ PAUSED_NOTE = (
     "have changed: look at it again before you act. Then go on with the task."
 )
 NOT_DONE = "not done: a person paused you before this action"
+NOT_YET = (
+    "not done: an action before it had to wait for approval. Ask again if it still fits the screen"
+)
+NO_PICTURE = "no picture: take a screenshot before the next action"
 MAX_TOOL_RESULT_CHARS = 20_000  # what one tool result may add to the model's context
 # Provider conditions that may pass by themselves. Everything else (a denial, a bad input, a
 # credential problem, a forbidden call) would fail the same way again, so it ends the task.
@@ -227,8 +237,9 @@ class _PausedError(Exception):
 
 @dataclass(frozen=True)
 class _Kept:
-    """A model step in the middle, kept with the machine while a person has paused it (S7-T07), so
-    that it goes on instead of starting again. In this process's memory only."""
+    """A model step in the middle, kept with the machine while a person has paused it (S7-T07) or an
+    action on its screen waits for approval (S7-T04), so that it goes on instead of starting again.
+    In this process's memory only."""
 
     step: UUID
     turn_no: int
@@ -241,6 +252,9 @@ class _Kept:
     planned_now: bool
     corrections: int
     last: ModelResponse | None
+    acted: int  # approved screen actions this conversation has done
+    waiting: ToolUse | None = None  # the action that waits for approval
+    unasked: tuple[Turn, ...] = ()  # what the rest of that answer is told
 
 
 def _millis(task: Task) -> int | None:
@@ -807,7 +821,7 @@ class TaskRunner:
                 code, retryable=record.status is ExecutionStatus.FAILED and code in RETRYABLE
             )
         data = result.output
-        if record.tool_id == "computer.screenshot":
+        if record.tool_id == SCREENSHOT:
             # the image goes to the model only; the task keeps what identifies it
             data = dict(data)
             image = data.pop("image")
@@ -865,8 +879,8 @@ class TaskRunner:
         feed the results back, stop at an answer or ``max_turns``. The model decides what to ask
         for; it decides nothing about identity, scope, approvals or limits. A step that pauses
         for an approval restarts from its first turn when the task resumes (an approved call is
-        matched by its exact content and consumed once); an approved action on a screen is
-        performed first, by ``_resume_on_screen``."""
+        matched by its exact content and consumed once); one that waits with an action on a screen
+        goes on with that action (``_Kept.waiting``)."""
         if self._model is None:
             raise _StopError("model_unavailable")
         offered = self._offered_tools(principal, task)
@@ -976,26 +990,66 @@ class TaskRunner:
                 role="tool", tool_use_id=use_id, text=text, image=images[0] if images else None
             )
 
-        def keep() -> _Kept:
+        def keep(
+            done: Sequence[Turn] = (),
+            waiting: ToolUse | None = None,
+            unasked: tuple[Turn, ...] = (),
+        ) -> _Kept:
             # no picture is kept: the screen may be another one afterwards
-            bare = tuple(t.model_copy(update={"image": None}) for t in request.turns)
+            bare = tuple(t.model_copy(update={"image": None}) for t in (*request.turns, *done))
             return _Kept(
                 step.id, turn_no, bare, calls, denied, seen, plan, started, planned_now,
-                corrections, last,
+                corrections, last, session.context.acted, waiting, unasked,
             )  # fmt: skip
+
+        def run_tool(use: ToolUse) -> Turn:
+            """One call the model asked for, and what it is told. After an action on the screen that
+            includes the new picture: the action is done, whether or not one can be taken."""
+            _, tool_id, connection_id, skill_id = offered[use.name]
+            images: list[Image] = []
+            try:
+                done = self._call_tool(
+                    principal, task, step, worker, session,
+                    tool_id, connection_id, skill_id, use.input, images,
+                )  # fmt: skip
+            except _StopError as stop:
+                if stop.code not in CORRECTABLE:
+                    raise  # a refusal, outage or limit ends the step, as for a script
+                text = "invalid input" if stop.code == "invalid_input" else stop.code
+                return Turn(role="tool", tool_use_id=use.id, is_error=True, text=text)
+            told = performed(use.id, tool_id, done, images)
+            if tool_id not in ACTIONS:
+                return told
+            session.context.screen = None  # what the model saw before is history now
+            look = next((entry for entry in offered.values() if entry[1] == SCREENSHOT), None)
+            if look is not None:
+                try:
+                    shot = self._call_tool(
+                        principal, task, step, worker, session, *look[1:], {}, images
+                    )
+                    seen_now = performed(use.id, SCREENSHOT, shot, images)
+                    return seen_now.model_copy(update={"text": f"{told.text}\n{seen_now.text}"})
+                except _StopError:
+                    pass  # a limit or an outage also stops whatever comes next
+            return told.model_copy(update={"text": f"{told.text}\n{NO_PICTURE}"})
 
         first, kept, session.context.kept = 0, session.context.kept, None
         if isinstance(kept, _Kept) and kept.step == step.id:
             first, calls, denied, seen = kept.turn_no, kept.calls, kept.denied, kept.seen
             plan, started, planned_now = kept.plan, kept.started, kept.planned_now
             corrections, last = kept.corrections, kept.last
-            told = Turn(role="user", text=PAUSED_NOTE)
-            request = request.model_copy(update={"turns": (*kept.turns, told)})
-        else:
-            resumed = self._resume_on_screen(
-                principal, task, step, worker, session, offered, performed
-            )
-            request = request.model_copy(update={"turns": (*request.turns, *resumed)})
+            session.context.acted = kept.acted
+            told: tuple[Turn, ...] = (Turn(role="user", text=PAUSED_NOTE),)
+            if kept.waiting is not None:  # an approval spends no turn: people limit those
+                if kept.waiting.name not in offered:
+                    raise _StopError("tool_unavailable")
+                try:
+                    self._pause_if_asked(principal, task, worker, session)
+                    told = (run_tool(kept.waiting), *kept.unasked)
+                except _PausedError:  # by a person, or the approval lapsed and is asked for again
+                    session.context.kept = kept
+                    raise
+            request = request.model_copy(update={"turns": (*kept.turns, *told)})
         for turn_no in range(first, min(turns, MAX_TURNS)):
             self._halt_if_stopped(principal, task, worker)
             self._pause_if_asked(principal, task, worker, session, keep)
@@ -1081,7 +1135,7 @@ class TaskRunner:
                 )
             refused = 0  # plan or delegation calls refused in THIS turn
             fresh = repeated = 0  # children newly created / calls that returned an existing child
-            for use in response.tool_uses:
+            for at, use in enumerate(response.tool_uses):
                 if use is asked:
                     continue
                 if session.context.pausing is not None:  # between two actions of one answer
@@ -1183,25 +1237,15 @@ class TaskRunner:
                     seen[again] = seen.get(again, 0) + 1
                     if seen[again] > spec.max_repeats:
                         raise _StopError("repeated_action")  # a model going round in circles
-                images: list[Image] = []
                 try:
-                    done = self._call_tool(
-                        principal, task, step, worker, session,
-                        entry[1], entry[2], entry[3], use.input, images,
-                    )  # fmt: skip
-                except _StopError as stop:
-                    if stop.code not in CORRECTABLE:
-                        raise  # a refusal, outage or limit ends the step, as for a script
-                    results.append(
-                        Turn(
-                            role="tool",
-                            tool_use_id=use.id,
-                            is_error=True,
-                            text="invalid input" if stop.code == "invalid_input" else stop.code,
-                        )
-                    )
-                    continue
-                results.append(performed(use.id, entry[1], done, images))
+                    results.append(run_tool(use))
+                except _PausedError:
+                    if entry[1] in ACTIONS:
+                        session.context.kept = keep(results, use, tuple(
+                            Turn(role="tool", tool_use_id=u.id, is_error=True, text=NOT_YET)
+                            for u in response.tool_uses[at + 1:] if u is not asked
+                        ))  # fmt: skip
+                    raise
             if started:
                 last = response
                 # A delegation does not end the Lead's turn: every result above (queued workers and
@@ -1222,65 +1266,6 @@ class TaskRunner:
                 earlier = tuple(t.model_copy(update={"image": None}) for t in earlier)
             request = request.model_copy(update={"turns": (*earlier, *results)})
         raise _StopError("model_turn_limit")
-
-    def _resume_on_screen(
-        self,
-        principal: TenantPrincipal,
-        task: Task,
-        step: Step,
-        worker: str,
-        session: SandboxSession,
-        offered: dict[str, tuple[ToolSpec, str, UUID, UUID]],
-        performed: Callable[[str, str, dict[str, Any], list[Image]], Turn],
-    ) -> tuple[Turn, ...]:
-        """After a person approved an action on a screen: look again and, if the screen is still
-        the one they saw, do exactly what they approved. The model goes on from there. Asked
-        again instead, it would name another pixel and need another approval. The executor
-        checks and consumes the approval as for any call."""
-        wires = {entry[1]: wire for wire, entry in offered.items()}
-        look = wires.get("computer.screenshot")
-        if look is None:
-            return ()
-        approved = next(
-            (
-                a
-                for a in self._tasks.list_approvals(
-                    principal, status=ApprovalStatus.APPROVED, task_id=task.id, limit=100
-                )
-                if a.step_id == step.id and "screen" in a.payload and a.tool_id in wires
-            ),
-            None,
-        )
-        if approved is None:
-            return ()
-
-        def run(use: ToolUse, images: list[Image]) -> Turn:
-            _, tool_id, connection_id, skill_id = offered[use.name]
-            done = self._call_tool(
-                principal, task, step, worker, session,
-                tool_id, connection_id, skill_id, use.input, images,
-            )  # fmt: skip
-            return performed(use.id, tool_id, done, images)
-
-        images: list[Image] = []
-        first = ToolUse(id="resumed01", name=look, input={})
-        seen = run(first, images)
-        turns = (Turn(role="assistant", tool_uses=(first,)), seen)
-        now = hashlib.sha256(base64.b64decode(images[0].data)).hexdigest()
-        if now != approved.payload["screen"]["sha256"]:
-            return turns  # the model decides again, on what is there now
-        self._pause_if_asked(principal, task, worker, session)  # the approval stays, unused
-        action = {k: v for k, v in approved.payload.items() if k not in ("session", "screen")}
-        second = ToolUse(id="resumed02", name=wires[approved.tool_id], input=action)
-        asked = Turn(role="assistant", tool_uses=(second,))
-        try:
-            result = run(second, [])
-        except _StopError as stop:
-            if stop.code not in CORRECTABLE:
-                raise
-            refusal = Turn(role="tool", tool_use_id=second.id, is_error=True, text=stop.code)
-            return (*turns, asked, refusal)
-        return (turns[0], seen.model_copy(update={"image": None}), asked, result)
 
     @staticmethod
     def _answer(
