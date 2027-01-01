@@ -15,7 +15,8 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Nexoro",
-  description: "AI Workforce Management Platform",
+  description: "Your AI team for everyday office work.",
+  robots: { index: false, follow: false }, // owner's decision: remove when the first client is live
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
