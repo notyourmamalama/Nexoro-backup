@@ -115,6 +115,23 @@ export type ControlAction =
   | { do: "type"; text: string }
   | { do: "key"; key: "Enter" | "Tab" | "Backspace" }
   | { do: "scroll"; direction: "up" | "down" };
+export type TaskPicture = {
+  id: string;
+  /** why it was kept: behind a question, after a change, or the newest look */
+  moment: "asked" | "after" | "seen";
+  width: number;
+  height: number;
+  taken_at: string;
+};
+export type TaskPictures = { pictures: TaskPicture[]; missing: number; keep_days: number };
+const pictures = (t: string, id: string) => `${base(t)}/tasks/${id}/pictures`;
+/** The pictures kept of an agent's work on its computer. */
+export const listTaskPictures = (t: string, id: string) => apiFetch<TaskPictures>(pictures(t, id));
+export const getTaskPicture = (t: string, id: string, picture: string) =>
+  apiBlob(`${pictures(t, id)}/${picture}`);
+/** For good; only an owner may. The answer has no body, so it is not read as JSON. */
+export const deleteTaskPictures = (t: string, id: string) =>
+  apiBlob(pictures(t, id), { method: "DELETE" });
 const control = (t: string, id: string) => `${base(t)}/tasks/${id}`;
 export const getControl = (t: string, id: string) => apiFetch<Control>(`${control(t, id)}/control`);
 /** Asks the agent to stop after what it is doing now; the task is `paused` once it has. */

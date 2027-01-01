@@ -16,11 +16,12 @@ import {
   refreshHead,
   newestFirst,
   orderedSteps,
+  picturesNote,
   relatedProposals,
   STATUS_LABEL,
   stepLabel,
 } from "./task-view";
-import type { Approval, Step, Task, TaskEvent } from "./tasks";
+import type { Approval, Step, Task, TaskEvent, TaskPicture } from "./tasks";
 
 const task = (over: Partial<Task> = {}): Task => ({
   id: "t1",
@@ -318,6 +319,62 @@ describe("the task detail's steps and activity", () => {
         (r) => r.what,
       ),
     ).toEqual(["Task created", "Completed"]);
+  });
+});
+
+describe("what an agent did on its computer", () => {
+  const at = (second: number) => `2027-01-01T10:00:0${second}.000000Z`;
+  const did = (seq: number, data: Record<string, string>): TaskEvent => ({
+    seq,
+    task_id: "t",
+    type: "agent.action",
+    agent_id: "a",
+    data,
+    created_at: at(seq * 2),
+  });
+  const shot = (id: string, moment: TaskPicture["moment"], second: number): TaskPicture => ({
+    id,
+    moment,
+    width: 1,
+    height: 1,
+    taken_at: at(second),
+  });
+
+  it("is said in plain words, with the length of a text only", () => {
+    const events = [
+      did(1, { do: "open", page: "example.com/search" }),
+      did(2, { do: "click", x: "143", y: "326" }),
+      did(3, { do: "type", characters: "7" }),
+      did(4, { do: "no_picture" }),
+    ];
+    expect(activityRows(events).map((r) => r.what)).toEqual([
+      "The agent opened example.com/search",
+      "The agent clicked at 143, 326",
+      "The agent typed 7 characters",
+      "A picture could not be saved",
+    ]);
+  });
+
+  it("has each picture where it was taken", () => {
+    const events = [did(1, { do: "click", x: "1", y: "2" }), did(3, { do: "back" })];
+    const rows = activityRows(events, [
+      shot("p1", "asked", 1),
+      shot("p2", "after", 3),
+      shot("p3", "seen", 8),
+    ]);
+    expect(rows.map((r) => r.key)).toEqual(["p1", "1", "p2", "3", "p3"]);
+    expect(rows.map((r) => r.picture ?? false)).toEqual([true, false, true, false, true]);
+  });
+
+  it("says how long pictures stay and when some or all are gone", () => {
+    const kept = (pictures: TaskPicture[], missing = 0) => ({ pictures, missing, keep_days: 14 });
+    const clicked = [did(1, { do: "click", x: "1", y: "2" })];
+    const one = [shot("p1", "after", 3)];
+    expect(picturesNote(kept(one), clicked)).toMatch(/deleted 14 days after.*included\.$/);
+    expect(picturesNote(kept(one, 1), clicked)).toContain("1 more was taken");
+    expect(picturesNote(kept(one, 30), clicked)).toContain("30 more were taken");
+    expect(picturesNote(kept([]), clicked)).toBe("No pictures of this task are stored any more.");
+    expect(picturesNote(kept([]), [did(1, { do: "open", page: "a.test/" })])).toBeNull();
   });
 });
 

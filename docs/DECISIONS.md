@@ -1832,3 +1832,8 @@ Atul (human project owner).
 - **Owner decisions (Atul), from `docs/S7-T08_EXECUTION_CONTROLS_DESIGN.md`:** (D1) owners and members may stop a task for good; the page asks once. (D2) The machine is gone within about 10 seconds, whatever the worker is doing. (D3) One machine lives 25 minutes at most, waiting included; then the task ends and is not repeated. (D4) A staff stop binds a person who has taken over, at once. (D5) Live proof with three short machines and no AI.
 - **Rule:** a database outage deletes no machine; only proof of a stop, or the time limit, does.
 - **Not authorised by this:** a higher machine limit, the live run, staging. Each needs its own approval.
+
+### 2027-01-01 — Stored pictures and action records of an agent's computer (S7-T05)
+- **Owner decisions (Atul), from `docs/S7-T05_EVIDENCE_OPTIONS.md`:** (D1) key moments only: behind each approval question, after each click or text, and the newest; at most 20 per task; none while a person is in control; private text in a picture is not hidden. (D2) Deleted after 14 days; the written record stays. (D3) Owners and members of the workspace may look; an owner may delete early, which is recorded. (D4) Plain lines, never the typed text, no address after `?`. (D5) In the database, 1 MB per picture, 200 MB per client, never in backups. (D6) A server switch, off by default; a failed save never stops the agent. (D7) Live proof with one short machine and no AI.
+- **Rule:** the database itself hides a picture after 14 days, also when the clean-up has not run.
+- **Not authorised by this:** the migration `ev2_0001` on staging, switching it on anywhere, a higher machine limit, the live run. Each needs its own approval.

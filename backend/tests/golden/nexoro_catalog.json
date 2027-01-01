@@ -1471,6 +1471,41 @@
    ]
   ],
   [
+   "nexoro.task_pictures",
+   "nexoro_admin_definer",
+   "SELECT",
+   false,
+   [
+    "taken_at"
+   ]
+  ],
+  [
+   "nexoro.task_pictures",
+   "nexoro_app",
+   "INSERT",
+   false,
+   [
+    "height",
+    "id",
+    "image",
+    "moment",
+    "number",
+    "size_bytes",
+    "task_id",
+    "tenant_id",
+    "width"
+   ]
+  ],
+  [
+   "nexoro.task_pictures",
+   "nexoro_app",
+   "UPDATE",
+   false,
+   [
+    "moment"
+   ]
+  ],
+  [
    "nexoro.task_steps",
    "nexoro_admin_definer",
    "SELECT",
@@ -3718,7 +3753,7 @@
   [
    "nexoro.task_events",
    "task_events_type_check",
-   "CHECK ((type = ANY (ARRAY['task.created'::text, 'task.assigned'::text, 'task.queued'::text, 'task.started'::text, 'task.completed'::text, 'task.failed'::text, 'task.retrying'::text, 'task.cancelled'::text, 'task.delegated'::text, 'step.started'::text, 'step.completed'::text, 'step.failed'::text, 'task.awaiting_approval'::text, 'approval.requested'::text, 'approval.approved'::text, 'approval.rejected'::text, 'approval.consumed'::text, 'approval.expired'::text, 'approval.revoked'::text, 'task.paused'::text, 'task.resumed'::text, 'control.taken'::text, 'control.action'::text, 'control.returned'::text])))"
+   "CHECK ((type = ANY (ARRAY['task.created'::text, 'task.assigned'::text, 'task.queued'::text, 'task.started'::text, 'task.completed'::text, 'task.failed'::text, 'task.retrying'::text, 'task.cancelled'::text, 'task.delegated'::text, 'step.started'::text, 'step.completed'::text, 'step.failed'::text, 'task.awaiting_approval'::text, 'approval.requested'::text, 'approval.approved'::text, 'approval.rejected'::text, 'approval.consumed'::text, 'approval.expired'::text, 'approval.revoked'::text, 'task.paused'::text, 'task.resumed'::text, 'control.taken'::text, 'control.action'::text, 'control.returned'::text, 'agent.action'::text, 'pictures.deleted'::text])))"
   ],
   [
    "nexoro.task_handovers",
@@ -3754,6 +3789,46 @@
    "nexoro.task_handovers",
    "task_handovers_version_fk",
    "FOREIGN KEY (agent_id, agent_version, tenant_id) REFERENCES nexoro.agent_versions(agent_id, version, tenant_id)"
+  ],
+  [
+   "nexoro.task_pictures",
+   "pictures_height_check",
+   "CHECK (((height >= 1) AND (height <= 10000)))"
+  ],
+  [
+   "nexoro.task_pictures",
+   "pictures_moment_check",
+   "CHECK ((moment = ANY (ARRAY['seen'::text, 'asked'::text, 'after'::text])))"
+  ],
+  [
+   "nexoro.task_pictures",
+   "pictures_number_check",
+   "CHECK ((number >= 1))"
+  ],
+  [
+   "nexoro.task_pictures",
+   "pictures_number_key",
+   "UNIQUE (tenant_id, task_id, number)"
+  ],
+  [
+   "nexoro.task_pictures",
+   "pictures_size_check",
+   "CHECK (((size_bytes = octet_length(image)) AND ((size_bytes >= 1) AND (size_bytes <= 1000000))))"
+  ],
+  [
+   "nexoro.task_pictures",
+   "pictures_task_fk",
+   "FOREIGN KEY (task_id, tenant_id) REFERENCES nexoro.tasks(id, tenant_id)"
+  ],
+  [
+   "nexoro.task_pictures",
+   "pictures_width_check",
+   "CHECK (((width >= 1) AND (width <= 10000)))"
+  ],
+  [
+   "nexoro.task_pictures",
+   "task_pictures_pkey",
+   "PRIMARY KEY (id)"
   ],
   [
    "nexoro.task_steps",
@@ -4514,6 +4589,13 @@
   ],
   [
    "nexoro_admin.monitor_tenant(p_tenant uuid, p_window integer)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.purge_task_pictures()",
    "nexoro_admin_definer",
    true,
    "{\"search_path=pg_catalog, pg_temp\"}",
@@ -5281,6 +5363,26 @@
    "nexoro.task_handovers",
    "task_handovers_task_idx",
    "CREATE INDEX task_handovers_task_idx ON nexoro.task_handovers USING btree (tenant_id, task_id, seq DESC)"
+  ],
+  [
+   "nexoro.task_pictures",
+   "pictures_client_idx",
+   "CREATE INDEX pictures_client_idx ON nexoro.task_pictures USING btree (tenant_id, taken_at DESC, id) INCLUDE (size_bytes)"
+  ],
+  [
+   "nexoro.task_pictures",
+   "pictures_number_key",
+   "CREATE UNIQUE INDEX pictures_number_key ON nexoro.task_pictures USING btree (tenant_id, task_id, number)"
+  ],
+  [
+   "nexoro.task_pictures",
+   "pictures_taken_idx",
+   "CREATE INDEX pictures_taken_idx ON nexoro.task_pictures USING btree (taken_at)"
+  ],
+  [
+   "nexoro.task_pictures",
+   "task_pictures_pkey",
+   "CREATE UNIQUE INDEX task_pictures_pkey ON nexoro.task_pictures USING btree (id)"
   ],
   [
    "nexoro.task_steps",
@@ -7026,6 +7128,60 @@
    null
   ],
   [
+   "nexoro.task_pictures",
+   "ev2_pictures_delete",
+   "PERMISSIVE",
+   "{nexoro_app}",
+   "DELETE",
+   "((tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id)) AND (( SELECT nexoro_sec.current_tenant_role() AS current_tenant_role) = ANY (ARRAY['owner'::text, 'member'::text])) AND (taken_at > (now() - '14 days'::interval)))",
+   null
+  ],
+  [
+   "nexoro.task_pictures",
+   "ev2_pictures_insert",
+   "PERMISSIVE",
+   "{nexoro_app}",
+   "INSERT",
+   null,
+   "((tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id)) AND (( SELECT nexoro_sec.current_tenant_role() AS current_tenant_role) = ANY (ARRAY['owner'::text, 'member'::text])) AND (taken_at > (now() - '14 days'::interval)))"
+  ],
+  [
+   "nexoro.task_pictures",
+   "ev2_pictures_purge_delete",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "DELETE",
+   "(taken_at <= (now() - '14 days'::interval))",
+   null
+  ],
+  [
+   "nexoro.task_pictures",
+   "ev2_pictures_purge_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "(taken_at <= (now() - '14 days'::interval))",
+   null
+  ],
+  [
+   "nexoro.task_pictures",
+   "ev2_pictures_select",
+   "PERMISSIVE",
+   "{nexoro_app}",
+   "SELECT",
+   "((tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id)) AND (( SELECT nexoro_sec.current_tenant_role() AS current_tenant_role) = ANY (ARRAY['owner'::text, 'member'::text])) AND (taken_at > (now() - '14 days'::interval)))",
+   null
+  ],
+  [
+   "nexoro.task_pictures",
+   "ev2_pictures_update",
+   "PERMISSIVE",
+   "{nexoro_app}",
+   "UPDATE",
+   "((tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id)) AND (( SELECT nexoro_sec.current_tenant_role() AS current_tenant_role) = ANY (ARRAY['owner'::text, 'member'::text])) AND (taken_at > (now() - '14 days'::interval)))",
+   "((tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id)) AND (( SELECT nexoro_sec.current_tenant_role() AS current_tenant_role) = ANY (ARRAY['owner'::text, 'member'::text])) AND (taken_at > (now() - '14 days'::interval)))"
+  ],
+  [
    "nexoro.task_steps",
    "ad2_task_steps_select",
    "PERMISSIVE",
@@ -7807,6 +7963,13 @@
    false
   ],
   [
+   "nexoro.task_pictures",
+   "r",
+   "nexoro_owner",
+   true,
+   true
+  ],
+  [
    "nexoro.task_steps",
    "r",
    "nexoro_owner",
@@ -8264,6 +8427,24 @@
   ],
   [
    "nexoro.task_handovers",
+   "nexoro_app",
+   "SELECT",
+   false
+  ],
+  [
+   "nexoro.task_pictures",
+   "nexoro_admin_definer",
+   "DELETE",
+   false
+  ],
+  [
+   "nexoro.task_pictures",
+   "nexoro_app",
+   "DELETE",
+   false
+  ],
+  [
+   "nexoro.task_pictures",
    "nexoro_app",
    "SELECT",
    false

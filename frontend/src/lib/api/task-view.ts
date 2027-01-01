@@ -2,7 +2,7 @@
  * Pure (no network, no DOM) so it is easy to test. */
 
 import type { Agent, TaskStatus } from "@/lib/api/nexoro";
-import type { Approval, Step, Task, TaskEvent } from "@/lib/api/tasks";
+import type { Approval, Step, Task, TaskEvent, TaskPicture, TaskPictures } from "@/lib/api/tasks";
 import type { ReplyProposal } from "@/lib/api/reply-view";
 
 export const STATUS_LABEL: Record<TaskStatus, string> = {
@@ -124,6 +124,8 @@ const EVENT_LABEL: Record<string, string> = {
   "control.taken": "A person took control of the computer",
   "control.action": "A person used the computer",
   "control.returned": "The person gave the computer back",
+  "agent.action": "The agent worked in the browser",
+  "pictures.deleted": "An owner deleted this task's pictures",
 };
 export const eventLabel = (type: string): string => EVENT_LABEL[type] ?? "Update";
 
@@ -204,8 +206,18 @@ export const stepLabel = (s: Step["status"]): string => STEP_LABEL[s] ?? "Update
 export const orderedSteps = (steps: Step[]): Step[] =>
   [...steps].sort((a, b) => a.step_order - b.step_order);
 
-/** What a person did on the agent's computer, as recorded: the length of a text, never the text. */
-function personDid({ type, data }: TaskEvent): string {
+/** What the agent or a person did on its computer, as recorded: the length of a text, never the text. */
+function whatHappened({ type, data }: TaskEvent): string {
+  if (type === "agent.action") {
+    const on = data.page ? ` on ${data.page}` : "";
+    if (data.do === "click") return `The agent clicked at ${data.x}, ${data.y}`;
+    if (data.do === "type") return `The agent typed ${data.characters} characters`;
+    if (data.do === "fill") return `The agent typed ${data.characters} characters${on}`;
+    if (data.do === "press") return `The agent clicked something${on}`;
+    if (data.do === "open") return `The agent opened ${data.page ?? "a page"}`;
+    if (data.do === "back") return `The agent went back to ${data.page ?? "the page before"}`;
+    if (data.do === "no_picture") return "A picture could not be saved";
+  }
   if (type === "control.action") {
     if (data.do === "click") return `A person clicked at ${data.x}, ${data.y}`;
     if (data.do === "type") return `A person typed ${data.characters} characters`;
@@ -215,10 +227,46 @@ function personDid({ type, data }: TaskEvent): string {
   return eventLabel(type);
 }
 
-/** A task's own activity trail for the customer: lifecycle and approval events in order, internal steps left out. */
-export function activityRows(events: TaskEvent[]): { when: string; what: string }[] {
-  return events
+const PICTURE_LABEL: Record<TaskPicture["moment"], string> = {
+  asked: "The screen a person was asked about",
+  after: "The screen afterwards",
+  seen: "The last screen the agent saw",
+};
+type ActivityRow = { key: string; when: string; what: string; picture?: true };
+
+/** A task's own activity trail for the customer: events in order, internal steps left out, each picture where it
+ * was taken. */
+export function activityRows(events: TaskEvent[], pictures: TaskPicture[] = []): ActivityRow[] {
+  const rows: ActivityRow[] = events
     .filter((e) => !e.type.startsWith("step."))
     .sort((a, b) => a.seq - b.seq)
-    .map((e) => ({ when: e.created_at, what: personDid(e) }));
+    .map((e) => ({ key: String(e.seq), when: e.created_at, what: whatHappened(e) }));
+  for (const p of pictures) {
+    const next = rows.findIndex((r) => Date.parse(r.when) > Date.parse(p.taken_at));
+    rows.splice(next < 0 ? rows.length : next, 0, {
+      key: p.id,
+      when: p.taken_at,
+      what: PICTURE_LABEL[p.moment],
+      picture: true,
+    });
+  }
+  return rows;
+}
+
+/** What to know about a task's pictures: how long they stay, and that some or all are gone. */
+export function picturesNote(kept: TaskPictures, events: TaskEvent[]): string | null {
+  const { pictures, missing, keep_days } = kept;
+  if (pictures.length === 0) {
+    const changed = events.some(
+      (e) => e.type === "agent.action" && (e.data.do === "click" || e.data.do === "type"),
+    );
+    return changed ? "No pictures of this task are stored any more." : null;
+  }
+  const gone =
+    missing === 0
+      ? ""
+      : missing === 1
+        ? " 1 more was taken and is no longer stored."
+        : ` ${missing} more were taken and are no longer stored.`;
+  return `Pictures are deleted ${keep_days} days after they were taken. They show the screen as it was, private text included.${gone}`;
 }

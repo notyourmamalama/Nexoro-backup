@@ -631,6 +631,12 @@ class TaskService:
         if not self._repo.take_control(principal, task_id):
             raise ConflictError
 
+    def owned(self, principal: TenantPrincipal, task_id: UUID) -> Task:
+        """The task, for an owner only: who may delete its pictures early (S7-T05)."""
+        if principal.tenant.role not in APPROVER_ROLES:
+            raise PermissionDeniedError
+        return self._task(principal, task_id)
+
     def record_control(self, principal: TenantPrincipal, task_id: UUID, **action: object) -> Task:
         """Written BEFORE the action is sent: no record, no action."""
         if principal.tenant.role not in APPROVER_ROLES:

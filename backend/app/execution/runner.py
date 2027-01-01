@@ -24,6 +24,7 @@ Rules this module relies on, all enforced below it:
 import base64
 import hashlib
 import json
+import logging
 import re
 from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
@@ -126,6 +127,7 @@ from app.sandbox.egress import EgressPolicyError
 from app.sandbox.isolation import IsolationUnavailableError
 from app.sandbox.service import SandboxManager, SandboxOpenError, SandboxSession
 from app.skills.errors import ConflictError
+from app.tasks.evidence import Evidence, describe
 from app.tasks.models import (
     MAX_DEPTH,
     MAX_PAYLOAD_BYTES,
@@ -144,6 +146,8 @@ from app.tasks.service import TaskService
 from app.usage.budgets import BudgetDenied, BudgetScope, ReservationRequest, ReservationStatus
 from app.usage.models import Category, UsageFilter
 from app.usage.service import UsageService, record_quietly
+
+logger = logging.getLogger("nexoro.evidence")
 
 # the heartbeat of the task currently running on this thread (None outside run_once)
 _BEAT: ContextVar[LeaseHeartbeat | None] = ContextVar("nexoro_lease_beat", default=None)
@@ -286,6 +290,7 @@ class TaskRunner:
         lease_seconds: int = DEFAULT_LEASE_SECONDS,
         heartbeat_seconds: float = DEFAULT_HEARTBEAT_SECONDS,
         documents: DocumentServices | None = None,
+        evidence: Evidence | None = None,
     ) -> None:
         """A runner cannot exist without a sandbox: there is no optional path. With ``production``
         the boundary is also checked for production grade (see ``SandboxManager.assert_ready``);
@@ -311,6 +316,7 @@ class TaskRunner:
         self._conversations = conversations
         self._delegation = delegation
         self._documents = documents
+        self._evidence = evidence
         self._sandbox = sandbox
         self._usage = usage
         self._state = state
@@ -826,6 +832,8 @@ class TaskRunner:
                 raise _StopError("invalid_reference") from None
             if result.execution.error_code != "approval_required" or result.approval_id is None:
                 break
+            if tool_id in ACTIONS:
+                self._witness(lambda e: e.asked(principal, task, worker))
             outcome = self._tasks.await_approval(
                 principal,
                 task.id,
@@ -846,6 +854,9 @@ class TaskRunner:
                 code, retryable=record.status is ExecutionStatus.FAILED and code in RETRYABLE
             )
         data = result.output
+        did = describe(record.tool_id, tool_input, data)
+        if did:
+            self._witness(lambda e: e.act(principal, task, worker, **did))
         if record.tool_id == SCREENSHOT:
             # the image goes to the model only; the task keeps what identifies it
             data = dict(data)
@@ -853,6 +864,9 @@ class TaskRunner:
             raw = base64.b64decode(image)
             data["image_sha256"] = hashlib.sha256(raw).hexdigest()
             data["image_bytes"] = len(raw)
+            size = (data["width"], data["height"])
+            if not self._witness(lambda e: e.see(principal, task, worker, raw, size)):
+                self._witness(lambda e: e.act(principal, task, worker, do="no_picture"))
             if images is not None:
                 images.append(Image(data=image, width=data["width"], height=data["height"]))
         output = {
@@ -863,6 +877,18 @@ class TaskRunner:
         if len(json.dumps(output)) > MAX_PAYLOAD_BYTES:
             raise _StopError("output_too_large")
         return output
+
+    def _witness(self, keep: Callable[[Evidence], bool]) -> bool:
+        """Keep evidence of the work (S7-T05), where that is switched on. It never stops the work:
+        False only says that it could not be kept."""
+        if self._evidence is None:
+            return True
+        try:
+            keep(self._evidence)
+            return True
+        except Exception:  # noqa: BLE001 - a full or broken store must not end a client's task
+            logger.warning("evidence of a task could not be kept (details withheld)")
+            return False
 
     # ------------------------------------------------------------------ model steps
 

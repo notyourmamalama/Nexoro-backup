@@ -82,9 +82,12 @@ def dump(source: Connection, pg_bin: Path, out: Path) -> int:
         if counted is None or not counted[0] or not counted[1]:
             raise DrillError("refused: no client or no sign-in account is visible to this login")
         same = ("--snapshot", str(counted[2]))
+        # pictures live 14 days and a copy for a month: the copy must not keep them longer (S7-T05)
+        rows = ("--exclude-table-data", "nexoro.task_pictures")
         run_tool(
-            pg_bin, "pg_dump", source, *same, "-Fc", "-n", "nexoro*", "-f", str(out / FILES[0])
-        )
+            pg_bin, "pg_dump", source, *same, "-Fc", "-n", "nexoro*", *rows,
+            "-f", str(out / FILES[0]),
+        )  # fmt: skip
         tables = [part for table in AUTH_TABLES for part in ("-t", table)]
         run_tool(
             pg_bin, "pg_dump", source, *same, "--data-only", *tables, "-f", str(out / FILES[1])

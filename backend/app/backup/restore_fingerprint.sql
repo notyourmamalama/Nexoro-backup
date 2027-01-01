@@ -15,11 +15,13 @@ tbl as (
 ),
 cnt as (
   select t.*,
-         case when has_table_privilege(t.oid, 'SELECT') then
+         case when t.relname = 'task_pictures' then 'not copied'
+              when has_table_privilege(t.oid, 'SELECT') then
            (xpath('/row/c/text()', query_to_xml(
              format('select count(*) as c from %I.%I', t.nspname, t.relname), false, true, '')))[1]::text
          else 'no-select' end as n,
-         case when has_table_privilege(t.oid, 'SELECT') then
+         case when t.relname = 'task_pictures' then 'not copied'
+              when has_table_privilege(t.oid, 'SELECT') then
            (xpath('/row/h/text()', query_to_xml(
              format('select coalesce(md5(string_agg(x::text, %L order by x::text)), %L) as h from %I.%I x',
                     '|', 'empty', t.nspname, t.relname), false, true, '')))[1]::text

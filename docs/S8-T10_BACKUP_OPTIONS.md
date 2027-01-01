@@ -105,6 +105,7 @@ It is AWS's new sign-up, managed at https://settings.aws.com, so the steps below
 
 ## Things you should know
 - **A copy holds personal data and password hashes.** Before real clients, the contract and privacy text must name the storage company, its country and the 30 days.
+- **Pictures of an agent's work are not in the copies (S7-T05).** They live 14 days, a copy 30. After a restore that table is empty; the written record of actions is there.
 - **Deleted data stays in the copies** for up to 30 days, and a restore brings it back, so deletions must be applied again.
 - **Connected accounts** open after a restore only with the original `NEXORO_CREDENTIAL_KEY`. Keep an old key until the last copy made with it is gone.
 - Healthchecks.io's terms for commercial use are still to be confirmed.

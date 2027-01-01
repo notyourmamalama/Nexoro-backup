@@ -6,13 +6,13 @@ import { Suspense, useEffect, useState } from "react";
 
 import { FileCard } from "@/components/attachments";
 import { StopTask } from "@/components/stop-task";
+import { TaskActivity } from "@/components/task-activity";
 import { useGuard } from "@/components/use-guard";
 import type { FileInfo } from "@/lib/api/files";
 import { getProgress, listAgents, listFiles, type Agent, type TaskResult } from "@/lib/api/nexoro";
 import { listReplies } from "@/lib/api/replies";
 import { listState, type ReplyProposal } from "@/lib/api/reply-view";
 import {
-  activityRows,
   failureText,
   isActive,
   lastChange,
@@ -247,19 +247,7 @@ function TaskDetail() {
             </section>
           ) : null}
 
-          <section aria-label="Activity" className="flex flex-col gap-2">
-            <h2 className="font-medium">Activity</h2>
-            <ol className="flex flex-col gap-1 text-sm">
-              {activityRows(events).map((r, i) => (
-                <li key={`${r.when}-${i}`} className="flex gap-3">
-                  <time className="w-44 shrink-0 text-neutral-500" dateTime={r.when}>
-                    {new Date(r.when).toLocaleString()}
-                  </time>
-                  <span>{r.what}</span>
-                </li>
-              ))}
-            </ol>
-          </section>
+          <TaskActivity tenantId={tenantId} taskId={taskId} events={events} />
 
           {emails.length > 0 ? (
             <section aria-label="Emails" className="flex flex-col gap-2">

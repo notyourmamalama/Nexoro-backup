@@ -51,6 +51,7 @@ from app.sandbox.screen_view import ScreenClient
 from app.skills.errors import register_domain_error_handlers
 from app.skills.postgres import PostgresSkillRepository
 from app.skills.repository import SkillRepository
+from app.tasks.evidence import Evidence
 from app.tasks.postgres import PostgresTaskRepository
 from app.tasks.repository import TaskRepository
 from app.usage.postgres import PostgresUsageRepository
@@ -89,6 +90,7 @@ def create_app(
     admin_tenants: AdminTenantRepository | None = None,
     owner_inviter: SupabaseInviter | None = None,
     screen_client: ScreenClient | None = None,
+    evidence: Evidence | None = None,
 ) -> FastAPI:
     """Build the API application. Tests pass explicit ``Settings``.
 
@@ -175,6 +177,7 @@ def create_app(
     app.state.handover_repository = handovers
     app.state.usage_repository = usage
     app.state.sandbox_repository = sandbox
+    app.state.evidence = evidence  # none: pictures of an agent's work are not kept
     app.state.screen_client = screen_client  # none: no computer action can be approved
     app.state.file_repository = files
     app.state.file_storage = file_storage

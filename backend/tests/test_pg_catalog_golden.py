@@ -120,6 +120,13 @@ def test_invariants_that_a_regenerated_golden_file_cannot_change(pg_cluster: Clu
             assert all(
                 "verified_tenant_claims()" in x for x in (qual, check) if x not in (None, "false")
             )
+        elif name.startswith("ev2_pictures_purge_"):  # the clean-up touches expired rows only
+            assert (roles, cmd in ("SELECT", "DELETE"), check) == (
+                "{nexoro_admin_definer}",
+                True,
+                None,
+            )
+            assert qual == "(taken_at <= (now() - '14 days'::interval))"
         elif name.startswith(
             (
                 "ad1_",

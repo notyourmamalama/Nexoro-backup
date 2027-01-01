@@ -3,10 +3,12 @@ service decides who may see or change what. There are no worker routes: claiming
 is a service call, because no worker principal exists yet (see ``app.tasks.service``)."""
 
 import hashlib
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from pydantic import BaseModel
 
 from app.agents.repository import AgentRepository
 from app.api.client.agents import get_agent_repository
@@ -23,7 +25,7 @@ from app.connectors.executor import ToolExecutor
 from app.continuity.models import Handover, HandoverOut, HandoverState
 from app.continuity.repository import HandoverRepository
 from app.continuity.service import HandoverService
-from app.core.security.contracts import Permission, TenantPrincipal
+from app.core.security.contracts import Permission, TenantNotFoundError, TenantPrincipal
 from app.core.security.infrastructure import InfrastructureReason, InfrastructureUnavailableError
 from app.knowledge.repository import KnowledgeRepository
 from app.knowledge.retrieval import ContextBuilder
@@ -32,6 +34,7 @@ from app.memory.service import MemoryService
 from app.sandbox.screen_view import ScreenClient, ScreenUnavailable
 from app.skills.errors import ConflictError
 from app.skills.repository import SkillRepository
+from app.tasks.evidence import KEEP_DAYS, Evidence
 from app.tasks.models import (
     ApprovalDecision,
     ApprovalOut,
@@ -174,6 +177,58 @@ def task_screen(
 
 
 Screens = Annotated[ScreenClient | None, Depends(get_screen_client)]
+
+
+def get_evidence(request: Request) -> Evidence:
+    """The kept pictures; a deployment that keeps none has nothing to show."""
+    installed: Evidence | None = getattr(request.app.state, "evidence", None)
+    if installed is None:
+        raise HTTPException(404, "pictures_off")
+    return installed
+
+
+Kept = Annotated[Evidence, Depends(get_evidence)]
+
+
+class PictureOut(BaseModel):
+    id: UUID
+    moment: str
+    width: int
+    height: int
+    taken_at: datetime
+
+
+class PicturesOut(BaseModel):
+    pictures: list[PictureOut]
+    missing: int  # taken as well, and no longer kept
+    keep_days: int
+
+
+@router.get("/tasks/{task_id}/pictures", response_model=PicturesOut)
+def task_pictures(task_id: str, principal: Principal, service: Service, kept: Kept) -> PicturesOut:
+    """The pictures kept of an agent's work, for its workspace's owners and members (S7-T05)."""
+    found = kept.pictures(principal, service.get(principal, _uuid(task_id)).id)
+    return PicturesOut(
+        pictures=[PictureOut.model_validate(p, from_attributes=True) for p in found],
+        missing=found[-1].number - len(found) if found else 0,
+        keep_days=KEEP_DAYS,
+    )
+
+
+@router.get("/tasks/{task_id}/pictures/{picture_id}", response_class=Response)
+def task_picture(
+    task_id: str, picture_id: str, principal: Principal, service: Service, kept: Kept
+) -> Response:
+    picture = kept.image(principal, service.get(principal, _uuid(task_id)).id, _uuid(picture_id))
+    if picture is None:
+        raise TenantNotFoundError
+    return _png(picture)
+
+
+@router.delete("/tasks/{task_id}/pictures", status_code=204)
+def delete_pictures(task_id: str, principal: Principal, service: Service, kept: Kept) -> None:
+    """An owner deletes a task's pictures before their time. The history says who did."""
+    kept.delete(principal, service.owned(principal, _uuid(task_id)).id)
 
 
 def _control_out(service: TaskService, principal: TenantPrincipal, task: Task) -> ControlOut:

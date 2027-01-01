@@ -107,6 +107,8 @@ from app.sandbox.postgres import PostgresSandboxRepository
 from app.sandbox.screen_view import ScreenServer, server_from_environ
 from app.sandbox.service import SandboxManager
 from app.skills.postgres import PostgresSkillRepository
+from app.tasks.evidence import evidence_enabled, hourly
+from app.tasks.evidence_postgres import PostgresEvidence
 from app.tasks.models import Task
 from app.tasks.postgres import PostgresTaskRepository
 from app.tasks.service import TaskService
@@ -157,7 +159,7 @@ class Runtime:
     inbound: InboundWorker | None = None  # present only when webhook identities are configured
     alerts: Alerts | None = None
     screens: ScreenServer | None = None  # present only when the approver's screen view is set up
-    watch: Callable[[], object] | None = None  # ends stopped and overdue machines, between runs too
+    watch: Callable[[], object] | None = None  # ends overdue machines, deletes old pictures
 
     def close(self) -> None:
         if self.screens is not None:
@@ -409,6 +411,8 @@ def build_runtime(
         validate_timing(lease_seconds, heartbeat_seconds)
     except ValueError as error:  # names the variables, never values
         raise DatabaseConfigError(f"{HEARTBEAT_VARIABLE}/{LEASE_VARIABLE}: {error}") from None
+    evidence, keeping = PostgresEvidence(engine, signer), evidence_enabled(environ)
+    clean_up = hourly(evidence.purge, quiet=not keeping)
     runner = build_production_runner(
         task_service,
         executor,
@@ -425,7 +429,13 @@ def build_runtime(
         lease_seconds=lease_seconds,
         heartbeat_seconds=heartbeat_seconds,
         documents=documents,
+        evidence=evidence if keeping else None,
     )
+
+    def watch() -> int:
+        clean_up()  # first: it never raises
+        return runner.end_due()
+
     name = worker or worker_name(environ)
     dispatcher = Dispatcher(
         targets,
@@ -459,7 +469,7 @@ def build_runtime(
         inbound,
         alerts,
         screens,
-        runner.end_due,
+        watch,
     )
 
 

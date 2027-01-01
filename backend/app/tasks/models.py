@@ -118,6 +118,8 @@ class EventType(StrEnum):
     CONTROL_TAKEN = "control.taken"  # the actor holds the computer until it is returned
     CONTROL_ACTION = "control.action"  # what they did there, never the text they typed
     CONTROL_RETURNED = "control.returned"
+    AGENT_ACTION = "agent.action"  # what the agent did on its computer, never the text it typed
+    PICTURES_DELETED = "pictures.deleted"  # by an owner, before their time
 
 
 class ApprovalStatus(StrEnum):

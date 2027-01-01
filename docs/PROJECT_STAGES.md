@@ -1144,14 +1144,14 @@ claimed as rerun.
 - **Notes:** design `docs/S7-T04_OBSERVATION_DESIGN.md`, D1 to D4 approved by the owner on 2027-01-01. Verified on the owner's decision: one real machine, a made-up page, records in memory. Not part of this verification: staging, the hosted worker or real database, Google as a provider in the product.
 
 ### S7-T05 — Evidence capture
-- **Status:** NOT STARTED
+- **Status:** IMPLEMENTED — UNVERIFIED
 - **Dependencies:** S7-T04
 - **Completion criteria:**
   - [ ] Screenshots and action logs are stored per task for later review.
 - **Evidence required:** run plus stored artefacts.
-- **Current evidence:** none.
+- **Current evidence:** built and tested offline (scripted agent and desktop, real PostgreSQL 17 locally, tried in the browser): `docs/evidence/s7-t05-evidence-offline-2027-01-01.md`. No real machine yet.
 - **Verification:** open a past task's evidence.
-- **Notes:** none.
+- **Notes:** options `docs/S7-T05_EVIDENCE_OPTIONS.md`, D1 to D7 approved by the owner on 2027-01-01. Off by default. Next, each with its own approval: the live run with one short machine and no AI (D7), and the migration `ev2_0001` on staging.
 
 ### S7-T06 — Human takeover
 - **Status:** VERIFIED (owner, 2026-12-31; scope below)
@@ -1326,6 +1326,12 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2027-01-01 — S7-T05 built offline: pictures and action records of an agent's computer
+- **Affected tasks:** S7-T05 moves NOT STARTED to IMPLEMENTED — UNVERIFIED; the count stays 100 of 109.
+- **Change:** the task page shows what the agent did and, beside it, pictures of key moments. Owners and members only, 14 days, early deletion by an owner, never in backups, off by default. One migration (`ev2_0001`, not applied) and one setting (`NEXORO_TASK_EVIDENCE`).
+- **Evidence:** `docs/evidence/s7-t05-evidence-offline-2027-01-01.md`.
+- **Not done:** the live run (own approval), staging, the full backend suite.
 
 ### 2027-01-01 — S7-T08 verified: three real desktops ended by Stop, the time limit and the emergency stop
 - **Affected tasks:** S7-T08 moves IMPLEMENTED — UNVERIFIED to VERIFIED on the owner's decision; count 99 to 100 of 109 (Stage 7: 8 of 9).

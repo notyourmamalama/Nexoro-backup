@@ -122,6 +122,7 @@ from app.sandbox import desktop_sql as sandbox_desktop_sql
 from app.sandbox import sql as sandbox_sql
 from app.skills import sql as skills_sql
 from app.tasks import approval_sql as approval_sql
+from app.tasks import evidence_sql as task_evidence_sql
 from app.tasks import pause_sql as pause_sql
 from app.tasks import scope_sql as scope_sql
 from app.tasks import sql as tasks_sql
@@ -306,6 +307,11 @@ REVISIONS: tuple[Revision, ...] = (
         admin_plan_sql.downgrade_statements,
     ),
     Revision(pause_sql.REVISION, pause_sql.upgrade_statements, pause_sql.downgrade_statements),
+    Revision(
+        task_evidence_sql.REVISION,
+        task_evidence_sql.upgrade_statements,
+        task_evidence_sql.downgrade_statements,
+    ),
 )
 BASE = "base"  # no revision applied
 HEAD = REVISIONS[-1].id

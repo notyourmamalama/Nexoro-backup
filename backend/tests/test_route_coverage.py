@@ -81,6 +81,8 @@ TASK_PATHS = {
         "/tasks/{task_id}/delegate",
         "/tasks/{task_id}/steps",
         "/tasks/{task_id}/screen",
+        "/tasks/{task_id}/pictures",
+        "/tasks/{task_id}/pictures/{picture_id}",
         "/tasks/{task_id}/control",
         "/tasks/{task_id}/control/action",
         "/tasks/{task_id}/pause",

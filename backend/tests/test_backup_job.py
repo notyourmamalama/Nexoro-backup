@@ -95,6 +95,12 @@ def source() -> Iterator[Cluster]:
                 conn.execute(
                     "INSERT INTO auth.identities VALUES (%s, %s, 'email')", [uuid4(), user]
                 )
+            conn.execute("SET session_replication_role = replica")  # a picture without its task
+            conn.execute(
+                "INSERT INTO nexoro.task_pictures (id, tenant_id, task_id, number, moment, width, "
+                "height, size_bytes, image) VALUES (%s, %s, %s, 1, 'seen', 1, 1, 3, 'png')",
+                [uuid4(), tenant, uuid4()],
+            )
         yield cluster
     finally:
         cluster.stop()
@@ -219,6 +225,8 @@ def test_a_stored_copy_opens_with_the_private_key_and_restores(
         supabase_like(target)
         assert drill.restore(connection(target), BIN, tmp_path / "copy")
         assert scalar(target, "SELECT count(*) FROM auth.users") == 2
+        assert scalar(source, "SELECT count(*) FROM nexoro.task_pictures") == 1
+        assert scalar(target, "SELECT count(*) FROM nexoro.task_pictures") == 0  # not in copies
     finally:
         target.stop()
     shown = capsys.readouterr().out

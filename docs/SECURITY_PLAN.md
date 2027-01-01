@@ -440,7 +440,7 @@ None of PIB-1–7 is implemented, tested or verified. They are designed boundari
 | BRW-C4 | Downloads disabled or quarantined, with size limits. **M2 choice: disabled** (no download, upload or file-chooser tool; the driver refuses and reports any download) | Driver contract implemented offline; real-browser behaviour not verified. The browser policy was, by the browser's source, not in force until 2026-12-30 (wrong folder); fixed in `nexoro-desktop`, `nexoro-browser` must be built again |
 | BRW-C5 | Time, CPU and memory limits per run. **M2:** the sandbox wall limit and tool-call budget (existing), the provider sandbox timeout as a hard backstop (planned, S5), per-action limits in the real driver (planned) | Partly existing; live limits not verified |
 | BRW-C6 | Worker environment holds no admin or database-owner secrets; connected-account credentials are injected per context only when the run is authorized. **M2:** no credential is injected at all (no login, no passwords); the environment holds only its own per-environment verification key | Offline contract (driver holds no secret but its derived key); inspection test BRW-T6 not run live |
-| BRW-C7 | Screenshots and artefacts stored tenant-scoped (4.9). **M2:** none are produced or stored (no artefact store exists; FILE-C1–C7 are unbuilt) | Not applicable in M2 |
+| BRW-C7 | Screenshots and artefacts stored tenant-scoped (4.9). **M2:** none are produced or stored (no artefact store exists; FILE-C1–C7 are unbuilt). **2027-01-01 (S7-T05):** pictures of an agent's computer can be kept in `nexoro.task_pictures`: off by default, forced RLS, owners and members only, 14 days, not in backups | Built offline (`docs/evidence/s7-t05-evidence-offline-2027-01-01.md`) |
 
 **Tests**
 | ID | Test | Phase |
