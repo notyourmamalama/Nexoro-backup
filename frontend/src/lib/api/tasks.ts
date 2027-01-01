@@ -120,6 +120,9 @@ export const getControl = (t: string, id: string) => apiFetch<Control>(`${contro
 /** Asks the agent to stop after what it is doing now; the task is `paused` once it has. */
 export const pauseTask = (t: string, id: string) =>
   apiFetch<unknown>(`${control(t, id)}/pause`, { method: "POST" });
+/** Ends the task, and what it gave to other agents, for good. */
+export const cancelTask = (t: string, id: string) =>
+  apiFetch<Task>(`${control(t, id)}/cancel`, { method: "POST" });
 /** Lets the agent continue; also how a person gives its computer back. */
 export const resumeTask = (t: string, id: string) =>
   apiFetch<Control>(`${control(t, id)}/resume`, { method: "POST" });

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useOffice, usePoll } from "@/components/office-provider";
+import { StopTask } from "@/components/stop-task";
 import { ApiError, SignedOutError } from "@/lib/api/client";
 import { dotAt, refusal, timeLeft } from "@/lib/api/control-view";
 import {
@@ -14,6 +15,7 @@ import {
   takeControl,
   type ControlAction,
 } from "@/lib/api/tasks";
+import { isActive } from "@/lib/api/task-view";
 
 const EVERY_MS = 3000;
 
@@ -199,6 +201,7 @@ export function LiveScreen({
             </Button>
           </>
         ) : null}
+        {state && isActive(state.status) ? <StopTask tenantId={tenantId} taskId={taskId} /> : null}
       </div>
       {refused ? (
         <p role="alert" className="mt-1 text-center text-xs text-red-700 dark:text-red-400">

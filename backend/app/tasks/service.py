@@ -617,11 +617,17 @@ class TaskService:
             return None
         return self._repo.controller(principal, task_id)
 
+    def _not_stopped(self, principal: TenantPrincipal, task: Task) -> None:
+        """A staff stop binds people too (S7-T08): nobody uses or hands back a stopped agent's
+        computer."""
+        if self.stop_reason(principal, task.agent_id) is not None:
+            raise ConflictError
+
     def take_control(self, principal: TenantPrincipal, task_id: UUID) -> None:
         """Only an owner, as for approving an agent's click: nobody gets around that approval."""
         if principal.tenant.role not in APPROVER_ROLES:
             raise PermissionDeniedError
-        self._task(principal, task_id)
+        self._not_stopped(principal, self._task(principal, task_id))
         if not self._repo.take_control(principal, task_id):
             raise ConflictError
 
@@ -630,13 +636,14 @@ class TaskService:
         if principal.tenant.role not in APPROVER_ROLES:
             raise PermissionDeniedError
         task = self._task(principal, task_id)
+        self._not_stopped(principal, task)
         if not self._repo.record_control(principal, task_id, **action):
             raise ConflictError
         return task
 
     def resume(self, principal: TenantPrincipal, task_id: UUID) -> Task:
         """The agent goes on. Whoever holds the computer gives it back with this; nobody else."""
-        self.get(principal, task_id)
+        self._not_stopped(principal, self.get(principal, task_id))
         queued = self._repo.resume_paused(principal, task_id)
         if queued is None:
             raise ConflictError

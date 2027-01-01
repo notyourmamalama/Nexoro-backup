@@ -331,7 +331,7 @@ def test_staff_stop_the_agent_meanwhile(desk: Desk) -> None:
     desk.desk.rig.runner.sweep(MEMBER)
     assert desk.desk.backend.live() == 0
     desk.post("control")
-    assert desk.post("control/action", CLICK).status_code == 410
+    assert desk.post("control/action", CLICK).status_code == 409
 
 
 def test_a_restarted_worker_fails_the_task_instead_of_starting_over(desk: Desk) -> None:

@@ -45,7 +45,10 @@ from app.core.security.contracts import (
     TenantNotFoundError,
     TenantPrincipal,
 )
-from app.core.security.infrastructure import InfrastructureUnavailableError
+from app.core.security.infrastructure import (
+    InfrastructureReason,
+    InfrastructureUnavailableError,
+)
 from app.execution import untrusted
 from app.execution.conversation import ConversationRecorder
 from app.execution.delegation import (
@@ -343,6 +346,23 @@ class TaskRunner:
         self._sandbox.release_parked(principal, waiting)
         return self._sandbox.recover_orphans(principal, live)
 
+    def end_due(self) -> int:
+        """Delete the machines whose task was stopped or whose time is over (S7-T08). The worker
+        calls this every few seconds from its own thread, also while it works for another client."""
+
+        def stopped(principal: TenantPrincipal, task_id: UUID) -> bool:
+            try:
+                task = self._tasks.get(principal, task_id)
+                if task.status in TERMINAL:
+                    return True
+                return self._tasks.stop_reason(principal, task.agent_id) is not None
+            except InfrastructureUnavailableError as error:  # an outage proves nothing
+                return error.reason is InfrastructureReason.PRINCIPAL_REJECTED  # client suspended
+            except Exception:  # noqa: BLE001 - unsure: the session's time limit still applies
+                return False
+
+        return self._sandbox.end_due(stopped)
+
     def drop_tenant(self, tenant_id: UUID) -> int:
         return self._sandbox.drop_tenant(tenant_id)
 
@@ -577,8 +597,13 @@ class TaskRunner:
             sp.set("outcome", "paused")  # PIB-5: nothing ran
             telemetry.count("nexoro.steps.finished", outcome="paused")
             raise
-        except _StopError as stop:
+        except _StopError as error:
+            stop = error
             self._still_mine()
+            if session.context.cut:  # its machine was deleted: say why, not what broke
+                self._halt_if_stopped(principal, task, worker)
+                if not session.context.seconds_left():
+                    stop = _StopError("session_time_limit")
             sp.set("outcome", "failed")
             sp.error(stop.code)
             telemetry.count("nexoro.steps.finished", outcome="failed", error_code=stop.code)
@@ -591,7 +616,7 @@ class TaskRunner:
                 error_code=stop.code,
                 error_message=stop.detail or "step failed",
             )
-            raise
+            raise stop from None
         finished = self._tasks.complete_step(
             principal, task.id, step.id, attempt=attempt, worker=worker, output=output
         )
@@ -625,7 +650,7 @@ class TaskRunner:
         self._still_mine()
         self._tasks.pause_claimed(
             principal, task.id, attempt=task.attempts, worker=worker, by=context.pausing,
-            seconds=int(self._sandbox.park_seconds),
+            seconds=max(1, round(min(self._sandbox.park_seconds, context.seconds_left()))),
         )  # fmt: skip
         context.kept = keep() if keep is not None else None
         raise _PausedError("paused")

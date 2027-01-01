@@ -1827,3 +1827,8 @@ Atul (human project owner).
 - **Rule:** an agent that no longer knows what it did in a step may not act in it again. The screen is compared right before every action.
 - **Narrower than D2:** 9 actions in a whole task, because each approval uses one of a task's 10 starts (a database limit).
 - **Not authorised by this:** a higher machine limit, the live run, staging. Each needs its own approval.
+
+### 2027-01-01 — Stop, a 25-minute limit and an emergency stop that binds people (S7-T08)
+- **Owner decisions (Atul), from `docs/S7-T08_EXECUTION_CONTROLS_DESIGN.md`:** (D1) owners and members may stop a task for good; the page asks once. (D2) The machine is gone within about 10 seconds, whatever the worker is doing. (D3) One machine lives 25 minutes at most, waiting included; then the task ends and is not repeated. (D4) A staff stop binds a person who has taken over, at once. (D5) Live proof with three short machines and no AI.
+- **Rule:** a database outage deletes no machine; only proof of a stop, or the time limit, does.
+- **Not authorised by this:** a higher machine limit, the live run, staging. Each needs its own approval.

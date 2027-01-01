@@ -13,6 +13,7 @@ No cryptography is needed for this: everything lives in one process, so object i
 registry that only the manager writes is the whole proof."""
 
 import json
+import math
 import threading
 from collections.abc import Callable
 from typing import Any
@@ -54,7 +55,7 @@ class SandboxContext:
         "execution_id", "tenant_id", "task_id", "agent_id", "agent_version", "worker", "attempt",
         "tools", "limits", "deadline", "calls", "denied", "output_bytes", "steps", "active", "_clock",
         "environment", "egress", "egress_source", "screen", "session_id",
-        "glimpse", "watching", "pausing", "kept", "acted",
+        "glimpse", "watching", "pausing", "kept", "acted", "ends", "cut",
     )  # fmt: skip
 
     def __init__(
@@ -74,7 +75,10 @@ class SandboxContext:
         environment: Any = None,
         egress: EgressPolicy | None = None,
         egress_source: UUID | None = None,
+        ends: float = math.inf,
     ) -> None:
+        self.ends = ends  # of the whole session, every wait included; no approval extends it
+        self.cut = False  # its machine was deleted early: a stop, or the session's time is over
         self.egress = egress  # fixed when the sandbox opened; never taken from a call
         self.egress_source = egress_source  # the one connection the policy came from
         self.environment = environment  # an ``Environment`` when the backend can be acted upon
@@ -107,8 +111,14 @@ class SandboxContext:
     def expired(self) -> bool:
         return self._clock() >= self.deadline
 
+    def seconds_left(self) -> float:
+        """Of the whole session (S7-T08)."""
+        return max(0.0, self.ends - self._clock())
+
     def require_live(self) -> None:
-        if not self.active:
+        if self.active and not self.seconds_left():
+            raise LimitError("session_time_limit")
+        if not self.active or self.cut:
             raise SandboxViolation("sandbox_inactive")
         if self.expired():
             raise LimitError("sandbox_timeout")

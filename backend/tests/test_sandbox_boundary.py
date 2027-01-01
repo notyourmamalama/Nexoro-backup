@@ -276,7 +276,7 @@ def test_an_expired_context_is_refused(rig: Rig) -> None:
     manager, executor = build_manager(rig.env, clock=lambda: ticks[0])
     task = claimed(rig)
     session = manager.open(OWNER, task, "w1", 60)
-    ticks[0] += 3600
+    ticks[0] += 600  # past this attempt's deadline, inside the session's 25 minutes
     with pytest.raises(LimitError) as late:
         executor.invoke(OWNER, request_for(rig, task), session.context)
     assert late.value.code == "sandbox_timeout" and rig.env.repo._executions == []

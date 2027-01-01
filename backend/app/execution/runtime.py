@@ -157,6 +157,7 @@ class Runtime:
     inbound: InboundWorker | None = None  # present only when webhook identities are configured
     alerts: Alerts | None = None
     screens: ScreenServer | None = None  # present only when the approver's screen view is set up
+    watch: Callable[[], object] | None = None  # ends stopped and overdue machines, between runs too
 
     def close(self) -> None:
         if self.screens is not None:
@@ -458,6 +459,7 @@ def build_runtime(
         inbound,
         alerts,
         screens,
+        runner.end_due,
     )
 
 

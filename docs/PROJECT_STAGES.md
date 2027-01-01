@@ -1174,14 +1174,14 @@ claimed as rerun.
 - **Notes:** only tasks with a desktop can be paused; design as S7-T06. Verified on the owner's decision: one real machine per run, local web app, records in memory, scripted agent; the builder did the steps of the passing run with the owner's agreement. Not part of this verification: staging, the hosted worker or real database together with a real machine, a real model.
 
 ### S7-T08 — Execution controls
-- **Status:** NOT STARTED
+- **Status:** IMPLEMENTED — UNVERIFIED
 - **Dependencies:** S7-T07
 - **Completion criteria:**
   - [ ] Stop, time limit and emergency stop apply to a session and are enforced server-side.
 - **Evidence required:** live run.
-- **Current evidence:** none beyond per-task cancel.
+- **Current evidence:** built and tested offline (scripted agent and desktop, real PostgreSQL 17 locally, Stop button tried in the browser): `docs/evidence/s7-t08-controls-offline-2027-01-01.md`. No real machine yet.
 - **Verification:** stop a running session.
-- **Notes:** none.
+- **Notes:** design `docs/S7-T08_EXECUTION_CONTROLS_DESIGN.md`, D1 to D5 approved by the owner on 2027-01-01. Next, with its own approval: the live run with three short machines and no AI (D5).
 
 ### S7-T09 — Human-versus-agent action attribution
 - **Status:** VERIFIED (owner, 2026-12-31; scope below)
@@ -1326,6 +1326,12 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2027-01-01 — S7-T08 built offline: stop, time limit, emergency stop
+- **Affected tasks:** S7-T08 moves NOT STARTED to IMPLEMENTED — UNVERIFIED; the count stays 99 of 109.
+- **Change:** a Stop button for owners and members; the worker deletes a stopped or overdue machine within about 10 seconds, also while it is busy; 25 minutes for one machine in all; a staff stop also binds a person who has taken over. No migration, image, setting or dependency.
+- **Evidence:** `docs/evidence/s7-t08-controls-offline-2027-01-01.md`.
+- **Not done:** the live run (own approval), staging, the full backend suite.
 
 ### 2027-01-01 — S7-T04 verified: a new picture after each action
 - **Affected tasks:** S7-T04 moves IMPLEMENTED — UNVERIFIED to VERIFIED on the owner's decision; count 98 to 99 of 109 (Stage 7: 7 of 9).

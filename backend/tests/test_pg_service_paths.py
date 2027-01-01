@@ -338,6 +338,7 @@ def test_the_scheduled_mailbox_step_is_off_by_default_and_on_only_when_the_inter
 ) -> None:
     off = _runtime(stack, monkeypatch)
     try:
+        assert off.watch is not None and off.watch() == 0  # S7-T08: stops machines between runs
         assert (
             off.inbound is not None and off.inbound._mailbox is None
         )  # configured identities, step still OFF

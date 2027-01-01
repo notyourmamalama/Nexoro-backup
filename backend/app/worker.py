@@ -21,6 +21,7 @@ from app.execution.runtime import Runtime, runtime_from_environ
 from app.monitoring.alerts import Alerts
 
 logger = logging.getLogger("nexoro.worker")
+WATCH_SECONDS = 5.0  # between two looks for machines that must go
 
 
 class Worker:
@@ -31,7 +32,9 @@ class Worker:
         stop: threading.Event | None = None,
         inbound: InboundWorker | None = None,
         alerts: Alerts | None = None,
+        watch: Callable[[], object] | None = None,
     ) -> None:
+        self._watch = watch
         self._dispatcher = dispatcher
         self._inbound = inbound
         self._poll = poll_seconds
@@ -78,8 +81,19 @@ class Worker:
             )  # fmt: skip
         return any(s.results or s.planned for s in sweeps)
 
+    def _watching(self, watch: Callable[[], object]) -> None:
+        while not self.stop_event.wait(WATCH_SECONDS):
+            try:
+                watch()
+            except Exception:  # the next look tries again, no detail kept
+                logger.warning("machine watch failed (details withheld)")
+
     def run(self) -> int:
         logger.info("worker started")
+        if self._watch is not None:  # its own thread: a run can last minutes
+            threading.Thread(
+                target=self._watching, args=(self._watch,), name="machine-watch", daemon=True
+            ).start()
         while not self.stop_event.is_set():
             busy = self.run_once()
             if not busy:
@@ -127,7 +141,11 @@ def main(argv: Sequence[str] | None = None, runtime: Runtime | None = None) -> i
             print(" ".join(f"{k}={'ok' if v else 'FAIL'}" for k, v in results.items()))  # noqa: T201
             return 0 if all(results.values()) else 1
         worker = Worker(
-            built.dispatcher, built.poll_seconds, inbound=built.inbound, alerts=built.alerts
+            built.dispatcher,
+            built.poll_seconds,
+            inbound=built.inbound,
+            alerts=built.alerts,
+            watch=built.watch,
         )
         if args.once:
             worker.run_once()

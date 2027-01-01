@@ -29,6 +29,7 @@ today nothing calls it outside tests.
 import hashlib
 import json
 import logging
+import math
 import re
 import time
 from collections.abc import Callable, Iterable, Mapping
@@ -145,6 +146,7 @@ def _valid(schema: dict[str, Any], instance: object) -> bool:
 
 
 SCREEN_APPROVAL_SECONDS = 900  # an approval bound to a screen: a waiting desktop costs money
+MIN_DECISION_SECONDS = 60  # with less of the session left, nobody is asked any more
 DEFAULT_APPROVAL_TTL_SECONDS = 86_400  # unresolved in SECURITY_PLAN ("approval expiry durations")
 
 
@@ -537,7 +539,9 @@ class ToolExecutor:
                     return record(ExecutionStatus.DENIED, "already_acted", skill=pinned)
         if tool.risk is ToolRisk.SENSITIVE or _unreviewable(tool.id):  # PIB-5, before credentials
             last = context is not None and context.attempt >= MAX_ATTEMPTS_CAP
-            gate = self._approval_gate(principal, request, tool, facts, last_start=last)
+            gate = self._approval_gate(
+                principal, request, tool, facts, last_start=last, context=context
+            )
             if gate is not None:
                 return record(ExecutionStatus.DENIED, gate[0], skill=pinned, approval_id=gate[1])
             if facts is not None and context is not None:
@@ -669,6 +673,7 @@ class ToolExecutor:
         facts: dict[str, Any] | None = None,
         *,
         last_start: bool = False,
+        context: SandboxContext | None = None,
     ) -> tuple[str, UUID | None] | None:
         """None only when a human-approved approval of EXACTLY this call was just consumed (single
         use, atomically). Otherwise the fixed reason, and the approval that was asked for."""
@@ -691,6 +696,9 @@ class ToolExecutor:
                     return spent, None
             if facts is not None and last_start:
                 return "action_limit", None  # the task cannot start again to do it: ask nobody
+            left = context.seconds_left() if context is not None else math.inf
+            if facts is not None and left < MIN_DECISION_SECONDS:
+                return "session_time_limit", None  # nobody could decide in the time left
             asked = self._tasks.request_approval(
                 principal,
                 request.task_id,
@@ -704,7 +712,7 @@ class ToolExecutor:
                     payload_digest=digest,
                     ttl_seconds=self._approval_ttl
                     if facts is None
-                    else min(self._approval_ttl, SCREEN_APPROVAL_SECONDS),
+                    else round(min(self._approval_ttl, SCREEN_APPROVAL_SECONDS, left)),
                 ),
             )
             if asked is None:

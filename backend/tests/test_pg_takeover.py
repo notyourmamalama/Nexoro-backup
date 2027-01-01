@@ -8,10 +8,13 @@ from uuid import UUID
 
 import pytest
 
+from app.execution.runner import TaskRunner
+from app.skills.errors import ConflictError
 from app.tasks.models import EventType, Task, TaskStatus
 from app.tasks.pause_sql import downgrade_statements, upgrade_statements
 from app.tasks.postgres import PostgresTaskRepository
 from tests.pg_support import Cluster, principal_of
+from tests.test_pg_agent_stop import Staff
 from tests.test_pg_integration import (  # noqa: F401
     DbError,
     Stack,
@@ -128,6 +131,36 @@ def test_another_client_sees_and_changes_nothing(stack: Stack) -> None:
     assert job.repo.controller(stranger, job.id) is None
     assert job.repo.expire_approvals(stranger) == []
     assert job.task().status is TaskStatus.PAUSED
+
+
+def test_a_staff_stop_binds_the_person_in_control(stack: Stack) -> None:
+    """S7-T08: no action, no hand-back, and the worker's watcher is told to delete the machine."""
+    job, tasks = Paused(stack), stack.tasks
+    other = Paused(stack)
+    tasks.take_control(job.p, job.id)
+    tasks.take_control(other.p, other.id)
+    assert Staff(stack.cluster).stop(job.who.tenant, job.agent, True, "checking") == "ok"
+    before = job.history()
+    for attempt in (tasks.take_control, tasks.record_control, tasks.resume):
+        with pytest.raises(ConflictError):
+            attempt(job.p, job.id)
+    assert job.history() == before and job.task().status is TaskStatus.PAUSED
+    told: list[bool] = []
+
+    def look(stopped: Any) -> int:
+        told.extend((stopped(job.p, job.id), stopped(other.p, other.id)))
+        return 0
+
+    runner = TaskRunner(tasks, stack.executor, stack.sandbox)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(stack.sandbox, "end_due", look)
+        runner.end_due()
+        with stack.cluster.admin() as conn:  # the other client is suspended: its context is refused
+            conn.execute(
+                "UPDATE nexoro.tenants SET status = 'suspended' WHERE id = %s", [other.who.tenant]
+            )
+        runner.end_due()
+    assert told == [True, False, True, True]
 
 
 def test_the_history_cannot_be_changed(stack: Stack) -> None:

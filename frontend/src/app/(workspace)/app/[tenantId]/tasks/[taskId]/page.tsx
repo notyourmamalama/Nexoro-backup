@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
 import { FileCard } from "@/components/attachments";
+import { StopTask } from "@/components/stop-task";
 import { useGuard } from "@/components/use-guard";
 import type { FileInfo } from "@/lib/api/files";
 import { getProgress, listAgents, listFiles, type Agent, type TaskResult } from "@/lib/api/nexoro";
@@ -125,6 +126,9 @@ function TaskDetail() {
             <p className="text-sm text-neutral-600 dark:text-neutral-400">
               {STATUS_LABEL[task.status]}
             </p>
+            {isActive(task.status) ? (
+              <StopTask tenantId={tenantId} taskId={taskId} onStopped={setTask} />
+            ) : null}
           </header>
           <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1 text-sm">
             <dt className="text-neutral-500">Goal</dt>

@@ -86,6 +86,11 @@ const FAILURE_TEXT: Record<string, string> = {
   send_not_permitted: "Sending is switched off for this mailbox, so nothing was sent.",
   pause_expired: "It was paused and nobody let it continue in time, so it was stopped.",
   computer_session_lost: "The agent's computer was lost while it was paused, so it was stopped.",
+  session_time_limit:
+    "The agent may use a computer for 25 minutes per task, waiting included. That time was over, so it was stopped.",
+  agent_stopped: "Nexoro staff stopped this agent, so the task ended.",
+  tenant_suspended: "Nexoro staff paused this workspace, so the task ended.",
+  execution_stopped: "Nexoro staff stopped all work for now, so the task ended.",
   outcome_unknown:
     "We could not confirm whether it went through. Please check before trying again.",
 };

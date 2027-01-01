@@ -134,6 +134,9 @@ describe("failures", () => {
   it("explains a failure in a plain sentence and never leaks an internal code", () => {
     expect(failureText("approval_rejected")).toMatch(/rejected/i);
     expect(failureText("pause_expired")).toMatch(/paused/i);
+    expect(failureText("session_time_limit")).toMatch(/25 minutes/);
+    for (const code of ["agent_stopped", "tenant_suspended", "execution_stopped"])
+      expect(failureText(code)).toMatch(/Nexoro staff/);
     expect(failureText("outcome_unknown")).toMatch(/could not confirm/i);
     const unknown = failureText("weird_internal_code_42");
     expect(unknown).not.toContain("weird_internal_code_42");

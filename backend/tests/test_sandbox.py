@@ -228,7 +228,7 @@ def test_the_gateway_refuses_work_after_the_deadline(h: Harness) -> None:
     claimed = h.rig.tasks.claim(OWNER, "w1")
     assert claimed is not None
     session = h.manager.open(OWNER, claimed, "w1", 60)
-    h.tick.t += 3600
+    h.tick.t += 600  # past this attempt's deadline, inside the session's 25 minutes
     with pytest.raises(LimitError) as late:
         session.begin_step()
     assert late.value.code == "sandbox_timeout"

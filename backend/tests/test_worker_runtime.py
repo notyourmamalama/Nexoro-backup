@@ -3,6 +3,7 @@
 and its graceful stop, readiness, and the process entrypoint. The database-backed end to end is in
 ``test_pg_integration.py`` (real PostgreSQL)."""
 
+import dataclasses
 import json
 import threading
 from typing import Any
@@ -342,6 +343,21 @@ def test_once_runs_a_single_pass_and_always_releases_the_engine() -> None:
     built = runtime({}, dispatcher)
     assert main(["--once"], built) == 0
     assert dispatcher.calls == 1 and built.engine.disposed  # type: ignore[attr-defined]
+
+
+def test_the_worker_looks_for_machines_that_must_go(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.worker.WATCH_SECONDS", 0.01)
+    monkeypatch.setattr("app.worker._install_signals", lambda _: None)
+    looked = threading.Event()
+
+    class Busy(FakeDispatcher):
+        def run_pass(self, should_stop: Any = None) -> Any:
+            assert looked.wait(5)
+            raise SystemExit  # ends the loop from inside, as a signal would
+
+    built = dataclasses.replace(runtime({}, Busy([])), watch=looked.set)
+    with pytest.raises(SystemExit):
+        main([], built)
 
 
 def test_a_refused_configuration_exits_2_naming_no_secret(
