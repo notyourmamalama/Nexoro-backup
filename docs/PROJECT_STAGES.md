@@ -1327,6 +1327,12 @@ When asked to update Nexoro's progress:
 
 ## Progress history (newest first)
 
+### 2027-01-01 — Full backend suite on `aa9d076`: no failure
+- **Affected tasks:** none; the count stays 101 of 109.
+- **Result:** 6,854 passed, 0 failed, 39 skipped, with PostgreSQL 17 locally. 316 files in two queues, in chunks of 25 and 10 files (about 61 minutes), not in one process; the 40 tests of `test_principal_live.py` ran afterwards on a throwaway server.
+- **Skipped:** tests that need a real provider, key or database (E2B, AI models, Gmail, AgentMail, `--run-db`), and one in `test_conversation_lease_expiry.py` that has no helper for its case.
+- **Closes:** "the full backend suite" under "Not done" in the entries since the takeover work (S7-T03 to S7-T09, S4-T17).
+
 ### 2027-01-01 — S7-T05 verified: a finished task shows what its agent did
 - **Affected tasks:** S7-T05 moves IMPLEMENTED — UNVERIFIED to VERIFIED on the owner's decision; count 100 to 101 of 109 (Stage 7: 9 of 9).
 - **Result:** one real desktop, one approved click; three pictures and the two actions could be seen after the machine was deleted. 10 of 10 checks, on the third try. Try 1 failed at the agent's first step, cause not known; try 2 was stopped before a wrong click (a fault of the test).
