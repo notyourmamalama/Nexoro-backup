@@ -1,7 +1,7 @@
 # S7-T05: stored pictures and action records (options, 2027-01-01)
 
 **Status: D1 to D7 (the recommended options) approved by the owner on 2027-01-01. Built offline; result in
-`docs/evidence/s7-t05-evidence-offline-2027-01-01.md`.**
+`docs/evidence/s7-t05-evidence-offline-2027-01-01.md`. Live run: `docs/evidence/s7-t05-live-20270101-run-8f0e2ac116e8/`.**
 
 One difference from D2 as built: the 14 days count from when a picture was **taken**, not from the end of the task. That is the
 simpler rule the database itself can enforce. It is never later than approved, and only minutes earlier, since a computer

@@ -53,11 +53,11 @@ foundations. Nexoro pays AI providers; customers supply no model keys.
 | 4 | Integrations & Agent Identities | 20 | 23 | Email loop verified end to end (unattended intake, a real draft, one human-approved real send) and integration permissions proven at the real execution boundary, including a live revocation check; a real model used a real desktop with the owner's approval (S4-T17, one live run, not on staging) |
 | 5 | Master Studio | 11 | 11 | Staff gate (S5-T01), client creation (S5-T02), the default Lead Agent of a new client (S5-T03), adding specialists under the Lead (S5-T04), publishing a new agent version with its token limit (S5-T05), assigning and removing skills (S5-T06), connections and mailboxes for a client (S5-T07), agent access to mailboxes and connections (S5-T08), per-client features and limits (S5-T09) agent and task monitoring (S5-T10) and emergency stop of all execution, one client or one agent (S5-T11) verified at local and throwaway-stack scope |
 | 6 | Client Application | 13 | 13 | Sign-in and tenant separation verified with two real accounts on a local app; other screens verified at local scope. Approving a real action (S6-T07) and live Gmail connect, reauthorise and disconnect (S6-T10) verified on 2026-12-06 with a throwaway account; some checks remain offline-only (see S6-T10) |
-| 7 | Agent Desktop Visibility & Human Takeover | 8 | 9 | Browser sandbox (S7-T02) and one isolated desktop per agent (S7-T01, live with two agents); owners and members can watch a working desktop (S7-T03, live on one machine, off on staging); people can pause an agent, and an owner can use its computer and give it back, with every action recorded (S7-T06, S7-T07, S7-T09, live on one machine, not on staging); the model gets a new picture after each action (S7-T04, one live run, not on staging); Stop, a 25-minute limit and the emergency stop delete a working desktop within about 10 seconds (S7-T08, live on three machines, not on staging) |
+| 7 | Agent Desktop Visibility & Human Takeover | 9 | 9 | Browser sandbox (S7-T02) and one isolated desktop per agent (S7-T01, live with two agents); owners and members can watch a working desktop (S7-T03, live on one machine, off on staging); people can pause an agent, and an owner can use its computer and give it back, with every action recorded (S7-T06, S7-T07, S7-T09, live on one machine, not on staging); the model gets a new picture after each action (S7-T04, one live run, not on staging); Stop, a 25-minute limit and the emergency stop delete a working desktop within about 10 seconds (S7-T08, live on three machines, not on staging); a finished task shows what the agent did, with pictures of key moments kept 14 days (S7-T05, live on one machine, off by default, not on staging) |
 | 8 | Commercial Readiness & Product Integration | 5 | 10 | Hosted deployment (S8-T04), alerts (S8-T05), customer onboarding (S8-T07, built-in email sender only), recovery and load (S8-T08) and the customer workflows (S8-T09) verified on staging; the other five tasks are not complete |
 <!-- STAGE-TABLE-END -->
 
-**Verified task count: 100 out of 109** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09, S8-T05 and S8-T08 on 2026-12-26 and S7-T01 on 2026-12-30 and S7-T03, S7-T06, S7-T07, S7-T09 and S4-T17 on 2026-12-31 and S7-T04 and S7-T08 on 2027-01-01: 15 + 10 + 18 + 20 + 11 + 13 + 8 + 5; S8-T10 was added on 2026-12-26) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
+**Verified task count: 101 out of 109** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09, S8-T05 and S8-T08 on 2026-12-26 and S7-T01 on 2026-12-30 and S7-T03, S7-T06, S7-T07, S7-T09 and S4-T17 on 2026-12-31 and S7-T04, S7-T08 and S7-T05 on 2027-01-01: 15 + 10 + 18 + 20 + 11 + 13 + 9 + 5; S8-T10 was added on 2026-12-26) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
 
 ---
 
@@ -1144,14 +1144,14 @@ claimed as rerun.
 - **Notes:** design `docs/S7-T04_OBSERVATION_DESIGN.md`, D1 to D4 approved by the owner on 2027-01-01. Verified on the owner's decision: one real machine, a made-up page, records in memory. Not part of this verification: staging, the hosted worker or real database, Google as a provider in the product.
 
 ### S7-T05 — Evidence capture
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED (owner, 2027-01-01; scope below)
 - **Dependencies:** S7-T04
 - **Completion criteria:**
-  - [ ] Screenshots and action logs are stored per task for later review.
+  - [x] Screenshots and action logs are stored per task for later review.
 - **Evidence required:** run plus stored artefacts.
-- **Current evidence:** built and tested offline (scripted agent and desktop, real PostgreSQL 17 locally, tried in the browser): `docs/evidence/s7-t05-evidence-offline-2027-01-01.md`. No real machine yet.
+- **Current evidence:** built and tested offline (scripted agent and desktop, real PostgreSQL 17 locally, tried in the browser): `docs/evidence/s7-t05-evidence-offline-2027-01-01.md`. Live with one E2B desktop (2027-01-01): `docs/evidence/s7-t05-live-20270101-run-8f0e2ac116e8/`, 10 of 10 checks passed on the third try; the three pictures were loaded after the machine was deleted.
 - **Verification:** open a past task's evidence.
-- **Notes:** options `docs/S7-T05_EVIDENCE_OPTIONS.md`, D1 to D7 approved by the owner on 2027-01-01. Off by default. Next, each with its own approval: the live run with one short machine and no AI (D7), and the migration `ev2_0001` on staging.
+- **Notes:** options `docs/S7-T05_EVIDENCE_OPTIONS.md`, D1 to D7 approved by the owner on 2027-01-01. Off by default. Verified on the owner's decision: one real machine, a scripted agent, records in memory. Not part of this verification: the cause of the first try's failure (the agent's first step failed, no error code was kept; the same step worked in both later tries), staging, the hosted worker and real data. Later, with its own approval: the migration `ev2_0001` on staging.
 
 ### S7-T06 — Human takeover
 - **Status:** VERIFIED (owner, 2026-12-31; scope below)
@@ -1326,6 +1326,12 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2027-01-01 — S7-T05 verified: a finished task shows what its agent did
+- **Affected tasks:** S7-T05 moves IMPLEMENTED — UNVERIFIED to VERIFIED on the owner's decision; count 100 to 101 of 109 (Stage 7: 9 of 9).
+- **Result:** one real desktop, one approved click; three pictures and the two actions could be seen after the machine was deleted. 10 of 10 checks, on the third try. Try 1 failed at the agent's first step, cause not known; try 2 was stopped before a wrong click (a fault of the test).
+- **Evidence:** `docs/evidence/s7-t05-live-20270101-run-8f0e2ac116e8/`. E2B limit raised from 27 to 30 by the owner, one at a time; 30 used.
+- **Not done:** the migration and the switch on staging, the full backend suite.
 
 ### 2027-01-01 — S7-T05 built offline: pictures and action records of an agent's computer
 - **Affected tasks:** S7-T05 moves NOT STARTED to IMPLEMENTED — UNVERIFIED; the count stays 100 of 109.

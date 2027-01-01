@@ -1,0 +1,88 @@
+{
+  "scope": "in-memory repositories; not the hosted worker, API or PostgreSQL",
+  "template": "nexoro-desktop",
+  "machine_seconds": 511.7,
+  "machine_steps": [
+    {
+      "step": "start",
+      "seconds": 17.5,
+      "went": "ok"
+    },
+    {
+      "step": "browser.navigate",
+      "seconds": 2.6,
+      "went": "ok"
+    },
+    {
+      "step": "computer.screenshot",
+      "seconds": 1.5,
+      "went": "ok"
+    },
+    {
+      "step": "computer.screenshot",
+      "seconds": 1.0,
+      "went": "ok"
+    },
+    {
+      "step": "computer.screenshot",
+      "seconds": 1.1,
+      "went": "ok"
+    }
+  ],
+  "ledger_attempts": 29,
+  "picture_bytes": [
+    53803
+  ],
+  "checks": [
+    {
+      "name": "the task waited for the owner, clicked once after the approval and completed",
+      "ok": false,
+      "detail": "awaiting_approval []"
+    },
+    {
+      "name": "the history says what the agent did, without more",
+      "ok": false,
+      "detail": "[{\"do\": \"open\", \"page\": \"nexoro-synthetic-test.vercel.app/\"}]"
+    },
+    {
+      "name": "three key moments are kept: the question, after the click, the last look",
+      "ok": false,
+      "detail": "asked"
+    },
+    {
+      "name": "every kept picture is one the machine really sent",
+      "ok": true,
+      "detail": "sent=3"
+    },
+    {
+      "name": "the first is exactly the screen the owner was asked about",
+      "ok": false,
+      "detail": ""
+    },
+    {
+      "name": "the picture after the click shows a different screen",
+      "ok": false,
+      "detail": ""
+    },
+    {
+      "name": "the machine was gone before the task was opened",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the owner's page loaded every picture",
+      "ok": false,
+      "detail": "0 of 1"
+    },
+    {
+      "name": "a viewer and another client were refused",
+      "ok": true,
+      "detail": "{\"viewer_a list\": 403, \"viewer_a picture\": 403, \"outsider list\": 404, \"outsider picture\": 404}"
+    },
+    {
+      "name": "no key in results, audit, records or history",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

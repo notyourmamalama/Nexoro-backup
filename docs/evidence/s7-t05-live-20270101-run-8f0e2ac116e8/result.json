@@ -1,0 +1,110 @@
+{
+  "scope": "in-memory repositories; not the hosted worker, API or PostgreSQL",
+  "template": "nexoro-desktop",
+  "machine_seconds": 70.3,
+  "machine_steps": [
+    {
+      "step": "start",
+      "seconds": 16.3,
+      "went": "ok"
+    },
+    {
+      "step": "browser.navigate",
+      "seconds": 1.2,
+      "went": "ok"
+    },
+    {
+      "step": "computer.screenshot",
+      "seconds": 1.8,
+      "went": "ok"
+    },
+    {
+      "step": "computer.screenshot",
+      "seconds": 1.0,
+      "went": "ok"
+    },
+    {
+      "step": "computer.screenshot",
+      "seconds": 1.2,
+      "went": "ok"
+    },
+    {
+      "step": "computer.screenshot",
+      "seconds": 1.6,
+      "went": "ok"
+    },
+    {
+      "step": "computer.click",
+      "seconds": 0.9,
+      "went": "ok"
+    },
+    {
+      "step": "computer.screenshot",
+      "seconds": 1.1,
+      "went": "ok"
+    },
+    {
+      "step": "computer.screenshot",
+      "seconds": 1.2,
+      "went": "ok"
+    }
+  ],
+  "ledger_attempts": 30,
+  "picture_bytes": [
+    53803,
+    14848,
+    14848
+  ],
+  "checks": [
+    {
+      "name": "the task waited for the owner, clicked once after the approval and completed",
+      "ok": true,
+      "detail": "awaiting_approval completed [{\"tool\": \"computer.click\", \"x\": 40, \"y\": 123}]"
+    },
+    {
+      "name": "the history says what the agent did, without more",
+      "ok": true,
+      "detail": "[{\"do\": \"open\", \"page\": \"nexoro-synthetic-test.vercel.app/\"}, {\"do\": \"click\", \"x\": \"40\", \"y\": \"123\"}]"
+    },
+    {
+      "name": "three key moments are kept: the question, after the click, the last look",
+      "ok": true,
+      "detail": "asked after seen"
+    },
+    {
+      "name": "every kept picture is one the machine really sent",
+      "ok": true,
+      "detail": "sent=6"
+    },
+    {
+      "name": "the first is exactly the screen the owner was asked about",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the picture after the click shows a different screen",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the machine was gone before the task was opened",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the owner's page loaded every picture",
+      "ok": true,
+      "detail": "3 of 3"
+    },
+    {
+      "name": "a viewer and another client were refused",
+      "ok": true,
+      "detail": "{\"viewer_a list\": 403, \"viewer_a picture\": 403, \"outsider list\": 404, \"outsider picture\": 404}"
+    },
+    {
+      "name": "no key in results, audit, records or history",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}
