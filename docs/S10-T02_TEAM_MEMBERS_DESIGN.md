@@ -94,7 +94,10 @@ sends again to an account that never signed in and refuses one that did, without
   At 375 px nothing is cut off. Without the sign-in service the list shows short ids.
 
 ## Known limits
-- **Not tried:** a real Supabase project (reading and finding an account, a real invitation), staging, a real phone.
+- **Tried on staging on 2027-01-02** with one real invitation by a client's owner: the email arrived, the person chose a password and was in the
+  workspace as a member; changed to viewer and then removed, each effective in the person's browser (the owner's report). The list and the
+  history on the owner's side agree. The two service accounts are not listed.
+- **Not tried there:** sending an invitation again, making a person an owner, an address that already has an account, a real phone.
 - "Active" means the address is confirmed. A mail program that opens links by itself can confirm it before the person does.
 - A member or viewer added by hand in the database (not by an owner) is treated as a service account: not shown on the page. Check staging
   for such people before the first client.

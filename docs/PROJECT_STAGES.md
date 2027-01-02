@@ -56,10 +56,10 @@ foundations. Nexoro pays AI providers; customers supply no model keys.
 | 7 | Agent Desktop Visibility & Human Takeover | 9 | 9 | Browser sandbox (S7-T02) and one isolated desktop per agent (S7-T01, live with two agents); owners and members can watch a working desktop (S7-T03, live on one machine, off on staging); people can pause an agent, and an owner can use its computer and give it back, with every action recorded (S7-T06, S7-T07, S7-T09, live on one machine, not on staging); the model gets a new picture after each action (S7-T04, one live run, not on staging); Stop, a 25-minute limit and the emergency stop delete a working desktop within about 10 seconds (S7-T08, live on three machines, not on staging); a finished task shows what the agent did, with pictures of key moments kept 14 days (S7-T05, live on one machine, off by default, not on staging) |
 | 8 | Commercial Readiness & Product Integration | 6 | 10 | Plans and contracts (S8-T01), hosted deployment (S8-T04), alerts (S8-T05), customer onboarding (S8-T07, built-in email sender only), recovery and load (S8-T08) and the customer workflows (S8-T09) verified on staging; S8-T02 is not needed and the other three are not complete |
 | 9 | Complete Interface | 5 | 7 | Page check, chats, company knowledge, notes and the client list verified, partly at local scope; the front page waits for the lawyer's texts, the first steps for a new person |
-| 10 | Core Functions | 2 | 10 | Workspace name and my account verified; members and notifications are built but not proven; the rest is not started |
+| 10 | Core Functions | 3 | 10 | Workspace name, members and my account verified; notifications are partly built (the email is missing); the rest is not started |
 <!-- STAGE-TABLE-END -->
 
-**Verified task count: 109 out of 126; one more (S8-T02) is not needed, so 16 are left: 6 of stages 1 to 8 and 10 of stages 9 and 10, added on 2027-01-01** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09, S8-T05 and S8-T08 on 2026-12-26 and S7-T01 on 2026-12-30 and S7-T03, S7-T06, S7-T07, S7-T09 and S4-T17 on 2026-12-31 and S7-T04, S7-T08 and S7-T05 on 2027-01-01 and S8-T01, S9-T02, S9-T04 to S9-T07, S10-T01 and S10-T03 on 2027-01-02: 15 + 10 + 18 + 20 + 11 + 13 + 9 + 6 + 5 + 2; S8-T10 was added on 2026-12-26) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
+**Verified task count: 110 out of 126; one more (S8-T02) is not needed, so 15 are left: 6 of stages 1 to 8 and 9 of stages 9 and 10, added on 2027-01-01** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09, S8-T05 and S8-T08 on 2026-12-26 and S7-T01 on 2026-12-30 and S7-T03, S7-T06, S7-T07, S7-T09 and S4-T17 on 2026-12-31 and S7-T04, S7-T08 and S7-T05 on 2027-01-01 and S8-T01, S9-T02, S9-T04 to S9-T07, S10-T01, S10-T02 and S10-T03 on 2027-01-02: 15 + 10 + 18 + 20 + 11 + 13 + 9 + 6 + 5 + 3; S8-T10 was added on 2026-12-26) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
 
 ---
 
@@ -1417,17 +1417,17 @@ Added on 2027-01-01 by the owner. S10-T10 closes the base; the Inbox Worker and 
 - **Notes:** `docs/STAGES_9_10_PLAN.md`.
 
 ### S10-T02 — Team members
-- **Status:** IMPLEMENTED — UNVERIFIED
+- **Status:** VERIFIED
 - **Dependencies:** S8-T07
 - **Completion criteria:**
-  - [ ] An owner adds, changes and removes a made-up colleague without staff.
+  - [x] An owner adds, changes and removes a made-up colleague without staff.
 - **Subtasks:**
   - [x] Design: who may invite whom, the last owner cannot be removed.
   - [x] Members page: people, roles, open invites.
   - [x] Invite, change role, remove; removal ends access at once; all audited.
   - [x] Checks that a member or viewer cannot do any of this.
 - **Before the first client:** yes
-- **Current evidence:** built 2027-01-02, tried locally with a stand-in for Supabase; the page opens on staging: `docs/S10-T02_TEAM_MEMBERS_DESIGN.md`. Missing: one real invitation, role change and removal on staging.
+- **Current evidence:** on staging on 2027-01-02 a client's owner invited a person with a real email, made them a viewer and removed them: `docs/S10-T02_TEAM_MEMBERS_DESIGN.md`. Not tried there: sending again, making someone an owner, an address that already has an account.
 - **Notes:** `docs/STAGES_9_10_PLAN.md`.
 
 ### S10-T03 — My account
@@ -1561,6 +1561,10 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2027-01-02 — Team members work on staging (S10-T02)
+- **Affected tasks:** S10-T02 moves IMPLEMENTED — UNVERIFIED to VERIFIED on the owner's decision; count 109 to 110 of 126.
+- **Evidence:** one real invitation, a role change and a removal: `docs/S10-T02_TEAM_MEMBERS_DESIGN.md`.
 
 ### 2027-01-02 — My account works on staging (S10-T03)
 - **Affected tasks:** S10-T03 moves IMPLEMENTED — UNVERIFIED to VERIFIED on the owner's decision; count 108 to 109 of 126.
