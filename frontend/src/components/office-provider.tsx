@@ -15,6 +15,7 @@ import type { Part } from "@/components/dashboard-view";
 import { useGuard } from "@/components/use-guard";
 import { needsDecision, TASK_ROWS } from "@/lib/api/dashboard";
 import { getMe, getWorkspaceName, listAgents, type Agent, type Me } from "@/lib/api/nexoro";
+import { getNames, type Names } from "@/lib/api/people";
 import { listPendingApprovals, listTasks, type Approval, type Task } from "@/lib/api/tasks";
 
 /** Reads now, then again `every` ms after each answer: never two at once, and not while the tab is hidden.
@@ -68,6 +69,9 @@ type Office = {
   /** the workspace's name; null when it has none or it could not be read */
   name: string | null;
   setName: (name: string) => void;
+  /** the people's own names, by user id; empty while unknown */
+  names: Names;
+  nameMe: (name: string) => void;
   /** the time, to the minute; 0 until something was read */
   now: number;
 };
@@ -94,6 +98,7 @@ export function OfficeProvider({
   const [now, setNow] = useState(0);
   const [me, setMe] = useState<Me | null>(null);
   const [name, setName] = useState<string | null>(null);
+  const [names, setNames] = useState<Names>({});
 
   const readAgents = useCallback(() => listAgents(tenantId), [tenantId]);
   const readTasks = useCallback(async () => {
@@ -118,6 +123,9 @@ export function OfficeProvider({
     getWorkspaceName(tenantId)
       .then(setName)
       .catch(() => {}); // the short id is shown instead
+    getNames(tenantId)
+      .then(setNames)
+      .catch(() => {}); // people are shown without a name
   }, [tenantId]);
 
   const value = useMemo<Office>(
@@ -130,9 +138,11 @@ export function OfficeProvider({
       me,
       name,
       setName,
+      names,
+      nameMe: (own) => me && setNames((known) => ({ ...known, [me.user_id]: own })),
       now,
     }),
-    [tenantId, agents, tasks, approvals, me, name, now],
+    [tenantId, agents, tasks, approvals, me, name, names, now],
   );
   return <Context value={value}>{children}</Context>;
 }

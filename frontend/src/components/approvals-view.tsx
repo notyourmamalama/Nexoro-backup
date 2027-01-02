@@ -22,6 +22,8 @@ export type Inbox = {
   tasks: Task[];
   connections: Connection[];
   viewer: { userId: string; role: Membership["role"] | null };
+  /** the people's own names, by user id */
+  names: Record<string, string>;
   now: number;
 };
 export type Notice = { kind: "ok" | "error"; text: string };
@@ -226,7 +228,7 @@ export function ApprovalsView({
                 <span className={quiet}>
                   {decisionState(a, inbox.now)} · {a.tool_id}
                   {a.decided_at
-                    ? ` · by ${a.decided_by === inbox.viewer.userId ? "you" : "another owner"} ${new Date(a.decided_at).toLocaleString()}`
+                    ? ` · by ${a.decided_by === inbox.viewer.userId ? "you" : ((a.decided_by && inbox.names[a.decided_by]) ?? "another owner")} ${new Date(a.decided_at).toLocaleString()}`
                     : ""}
                   {a.decision_reason ? ` · ${a.decision_reason}` : ""}
                 </span>

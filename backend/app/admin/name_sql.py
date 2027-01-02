@@ -50,7 +50,14 @@ _CLASS = " || ".join(
     f"pg_catalog.chr({a})" if a == b else f"pg_catalog.chr({a}) || '-' || pg_catalog.chr({b})"
     for a, b in UNCLEAN
 )
-_CLEAN = f"name = pg_catalog.btrim(name) AND pg_catalog.length(name) BETWEEN 1 AND 80 AND name !~ ('[' || {_CLASS} || ']')"
+
+
+def clean_rule(column: str, most: int) -> str:
+    """The CHECK for a name people read: trimmed, 1 to ``most`` characters, none of them unclean."""
+    return f"{column} = pg_catalog.btrim({column}) AND pg_catalog.length({column}) BETWEEN 1 AND {most} AND {column} !~ ('[' || {_CLASS} || ']')"
+
+
+_CLEAN = clean_rule("name", 80)
 
 _TENANT: Final = f"(SELECT c.tenant_id FROM {CLAIMS} AS c)"
 _STAFF_EVERYWHERE: Final = (

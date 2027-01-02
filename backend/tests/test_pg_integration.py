@@ -1756,6 +1756,7 @@ def test_the_production_api_serves_authenticated_tenant_requests_on_real_postgre
             "iss": "https://abcdefgh.supabase.co/auth/v1",
             "aud": audience,
             "sub": str(who.user),
+            "aal": "aal2",
             "iat": now - 60,
             "exp": now + 3600,
         }

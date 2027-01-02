@@ -218,6 +218,8 @@ describe("email proposals and the audit history", () => {
     const r = rows.find((x) => x.what.startsWith("Rejected"));
     expect(r?.what).toContain("not this one");
     expect(r?.who).toBe("A team member");
+    const named = auditRows(proposal(), events, [approval()], "me", { owner1: "Ann Lee" });
+    expect(named.find((x) => x.what.startsWith("Approved version"))?.who).toBe("Ann Lee");
     expect(rows.some((x) => x.what.includes("Accepted by the provider"))).toBe(false);
   });
   it("names the person who edited a version, with that version", () => {

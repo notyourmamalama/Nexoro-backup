@@ -272,7 +272,7 @@ def test_directories_are_asked_on_every_request(world: World) -> None:
         assert world.get(client_path(TENANT_A), token).status_code == 200
         assert world.memberships.resolve_calls == expected
         assert world.users.calls == expected
-        assert world.verifier.calls == expected
+        assert world.verifier.calls == 2 * expected  # who it is, then an owner's second step
 
 
 def test_me_asks_the_directories_on_every_request(world: World) -> None:

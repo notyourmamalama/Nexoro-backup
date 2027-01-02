@@ -145,17 +145,21 @@ def current_user(
     return authenticate(token, verifier, users)
 
 
+SECOND_STEP_PASSED = "aal2"  # Supabase's mark on a token
+
+
 def require_second_step(
     user: Annotated[AuthenticatedUser, Depends(current_user)],
     token: Annotated[str, Depends(bearer_token)],
     verifier: Annotated[TokenVerifier, Depends(get_token_verifier)],
 ) -> AuthenticatedUser:
-    """A platform admin account must have passed the second sign-in step, on every guarded route.
+    """A platform admin account must have passed the second sign-in step, on every guarded route
+    (``TenantGuard`` asks the same of a workspace's owner).
 
     Who is an admin comes from the user record; the verified token only says how they signed in.
     ``/api/v1/me`` does not use this, so the sign-in page can learn that it must ask for the code.
     """
-    if user.is_platform_admin and verifier.verify(token).assurance_level != "aal2":
+    if user.is_platform_admin and verifier.verify(token).assurance_level != SECOND_STEP_PASSED:
         raise SecondStepRequiredError
     return user
 
@@ -193,6 +197,7 @@ class TenantGuard:
     The tenant comes from the path (a selector only) and is confirmed by the membership directory;
     the returned principal carries the verified tenant. A platform admin has no special standing
     here: without a membership the answer is 404, like anyone else (after the second step).
+    An owner must have passed the second sign-in step; a member or viewer need not (S10-T03).
     """
 
     def __init__(self, permission: Permission) -> None:
@@ -202,6 +207,8 @@ class TenantGuard:
         self,
         tenant_id: Annotated[str, PathParam()],
         user: Annotated[AuthenticatedUser, Depends(require_second_step)],
+        token: Annotated[str, Depends(bearer_token)],
+        verifier: Annotated[TokenVerifier, Depends(get_token_verifier)],
         memberships: Annotated[MembershipDirectory, Depends(get_membership_directory)],
         role_permissions: Annotated[
             Mapping[TenantRole, frozenset[Permission]], Depends(get_role_permissions)
@@ -211,6 +218,11 @@ class TenantGuard:
         scope = memberships.resolve(user.user_id, wanted)
         if scope is None or scope.tenant_id != wanted:
             raise TenantNotFoundError
+        if (
+            scope.role is TenantRole.OWNER
+            and verifier.verify(token).assurance_level != SECOND_STEP_PASSED
+        ):
+            raise SecondStepRequiredError
         if not is_permitted(scope.role, self.permission, role_permissions):
             raise PermissionDeniedError
         return TenantPrincipal(user_id=user.user_id, tenant=scope)

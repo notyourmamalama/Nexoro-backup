@@ -10,7 +10,6 @@ import { renameWorkspace, workspaceName } from "@/lib/api/nexoro";
 
 const UNAVAILABLE = [
   ["Workspace logo", "A workspace has a name only for now."],
-  ["Profile and email", "Your account has no editable profile here yet."],
   ["Notification preferences", "Notifications appear in the bell; they cannot be tuned yet."],
 ];
 
@@ -77,6 +76,7 @@ export default function SettingsPage() {
   const { tenantId, me, name } = useOffice();
   const role = me?.memberships.find((m) => m.tenant_id === tenantId)?.role;
   const links = [
+    ["/settings/account", "My account", "Your name, your password and signing out everywhere."],
     ...(role === "owner"
       ? [["/settings/members", "Team members", "Invite people, change their role or remove them."]]
       : []),

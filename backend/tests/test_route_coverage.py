@@ -252,6 +252,8 @@ def test_the_real_app_has_the_expected_routes_and_the_walk_sees_them() -> None:
         ME_PATH,
         CLIENT_PATH,
         "/api/v1/client/tenants/{tenant_id}/profile",
+        "/api/v1/client/tenants/{tenant_id}/people",
+        "/api/v1/client/tenants/{tenant_id}/people/me",
         "/api/v1/client/tenants/{tenant_id}/members",
         "/api/v1/client/tenants/{tenant_id}/members/{user_id}",
         "/api/v1/client/tenants/{tenant_id}/members/{user_id}/resend",

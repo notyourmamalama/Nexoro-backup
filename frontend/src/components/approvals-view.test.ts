@@ -32,6 +32,7 @@ const inbox = (over: Partial<Inbox> = {}): Inbox => ({
   tasks: [{ id: "t1", title: "Tell the team" } as Inbox["tasks"][number]],
   connections: [{ id: "c1", label: "Team chat", connector_id: "slack", status: "active" } as never],
   viewer: { userId: "me", role: "owner" },
+  names: { ann: "Ann Lee" },
   now: NOW,
   ...over,
 });
@@ -154,6 +155,7 @@ describe("approval inbox", () => {
         }),
         approval({ id: "3", status: "expired" }),
         approval({ id: "4", status: "consumed", decided_by: "me", decided_at: at }),
+        approval({ id: "5", status: "approved", decided_by: "ann", decided_at: at }),
       ],
     });
     for (const text of [
@@ -163,6 +165,7 @@ describe("approval inbox", () => {
       "Approved and used once",
       "by you",
       "by another owner",
+      "by Ann Lee",
       "wrong channel",
       "Nothing is waiting for approval.",
     ])

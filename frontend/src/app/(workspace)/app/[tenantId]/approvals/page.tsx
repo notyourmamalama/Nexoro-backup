@@ -5,6 +5,7 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 
 import { ApprovalsView, type Decide, type Inbox, type Notice } from "@/components/approvals-view";
 import type { Part } from "@/components/dashboard-view";
+import { useOffice } from "@/components/office-provider";
 import { useGuard } from "@/components/use-guard";
 import { listConnections } from "@/lib/api/agents-api";
 import { ApiError } from "@/lib/api/client";
@@ -22,7 +23,8 @@ import {
 function Approvals() {
   const { tenantId } = useParams<{ tenantId: string }>();
   const { explain } = useGuard();
-  const [data, setData] = useState<Part<Inbox>>({ state: "loading" });
+  const { names } = useOffice();
+  const [data, setData] = useState<Part<Omit<Inbox, "names">>>({ state: "loading" });
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -100,7 +102,7 @@ function Approvals() {
       </p>
       <ApprovalsView
         tenantId={tenantId}
-        data={data}
+        data={data.state === "ok" ? { ...data, data: { ...data.data, names } } : data}
         busy={busy}
         notice={notice}
         onDecide={decide}

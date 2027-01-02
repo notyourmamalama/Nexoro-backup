@@ -91,7 +91,7 @@ class Chain:
         self.memberships.add(USER, TENANT_A, TenantRole.OWNER)
         self.memberships.add(SUSPENDED_USER, TENANT_A, TenantRole.OWNER)
         self.memberships.existing_tenants.update({TENANT_A, TENANT_B})
-        self.token_for(USER, "tok-user")
+        self.token_for(USER, "tok-user", aal="aal2")
         self.token_for(ADMIN, "tok-admin", sub=ADMIN, aal="aal2")
         self.token_for(SUSPENDED_USER, "tok-suspended", sub=SUSPENDED_USER)
 

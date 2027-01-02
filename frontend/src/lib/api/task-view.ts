@@ -160,8 +160,10 @@ export function auditRows(
   events: TaskEvent[],
   approvals: Approval[],
   me: string | null,
+  names: Record<string, string> = {},
 ): AuditRow[] {
-  const person = (id: string | null) => (id === null ? null : id === me ? "You" : "A team member");
+  const person = (id: string | null) =>
+    id === null ? null : id === me ? "You" : (names[id] ?? "A team member");
   const rows: AuditRow[] = events
     .filter((e) => !e.type.startsWith("step.")) // internal step bookkeeping is not history a customer reads
     .map((e) => {

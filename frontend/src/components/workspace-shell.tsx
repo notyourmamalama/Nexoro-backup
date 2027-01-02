@@ -207,7 +207,7 @@ const leave = (e: React.MouseEvent<HTMLElement>) => {
 };
 
 function Toolbar() {
-  const { tenantId, tasks, approvals, waiting, me, name, now } = useOffice();
+  const { tenantId, tasks, approvals, waiting, me, name, names, now } = useOffice();
   const path = usePathname();
   const root = `/app/${tenantId}`;
   const role = me?.memberships.find((m) => m.tenant_id === tenantId)?.role;
@@ -264,7 +264,11 @@ function Toolbar() {
       <div id="account" popover="auto" onClick={leave} className={`${menu} text-sm`}>
         <p className="font-medium break-words">{workspaceLabel(name, tenantId)}</p>
         <p className="text-xs text-(--muted) capitalize">{role ?? "Signed in"}</p>
-        {me ? <p className="text-xs text-(--muted)">Account {me.user_id.slice(0, 8)}</p> : null}
+        {me ? (
+          <p className="text-xs break-words text-(--muted)">
+            {names[me.user_id] ?? `Account ${me.user_id.slice(0, 8)}`}
+          </p>
+        ) : null}
         <ul className="mt-3 flex flex-col gap-1 border-t border-(--line) pt-3">
           {me && me.memberships.length > 1 ? (
             <li>
@@ -273,6 +277,14 @@ function Toolbar() {
               </Link>
             </li>
           ) : null}
+          <li>
+            <Link
+              href={`${root}/settings/account`}
+              className="block rounded-lg px-2 py-1.5 hover:bg-(--accent-soft)"
+            >
+              My account
+            </Link>
+          </li>
           <li>
             <Link
               href={`${root}/settings`}

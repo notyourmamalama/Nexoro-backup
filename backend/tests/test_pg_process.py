@@ -176,6 +176,7 @@ def token(who: Member, audience: str = "authenticated") -> dict[str, str]:
         "iss": ISSUER,
         "aud": audience,
         "sub": str(who.user),
+        "aal": "aal2",
         "iat": now - 60,
         "exp": now + 3600,
     }

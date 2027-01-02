@@ -57,6 +57,7 @@ export default function MembersPage() {
 
 function Team({ tenantId, myself }: { tenantId: string; myself: string }) {
   const { explain } = useGuard();
+  const { names } = useOffice();
   const [team, setTeam] = useState<People | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [inviting, setInviting] = useState(false);
@@ -202,9 +203,12 @@ function Team({ tenantId, myself }: { tenantId: string; myself: string }) {
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                   <div className="min-w-0 flex-1 basis-56">
                     <p className="font-medium break-all">
-                      {name}
+                      {names[person.user_id] ?? name}
                       {person.user_id === myself ? " (you)" : ""}
                     </p>
+                    {names[person.user_id] ? (
+                      <p className="text-xs break-all text-(--muted)">{name}</p>
+                    ) : null}
                     {person.state === "invited" ? (
                       <p className="text-xs text-(--wait)">Invited, has not signed in yet</p>
                     ) : null}

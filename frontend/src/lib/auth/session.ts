@@ -17,16 +17,24 @@ export class SignInError extends Error {}
 /** The account has an authenticator: its code comes before this change. */
 export class CodeNeededError extends SignInError {}
 
-export function jwtExpiry(token: string): number {
+function jwtTimes(token: string): { exp?: unknown; iat?: unknown } {
   try {
     const payload = token.split(".")[1] ?? "";
-    const json = atob(payload.replace(/-/g, "+").replace(/_/g, "/"));
-    const exp = (JSON.parse(json) as { exp?: unknown }).exp;
-    if (typeof exp === "number") return exp;
+    return JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/"))) as object;
   } catch {
-    // fall through: an unreadable token is treated as expiring now
+    return {}; // an unreadable token is treated as expiring now
   }
-  return 0;
+}
+
+export function jwtExpiry(token: string): number {
+  const { exp } = jwtTimes(token);
+  return typeof exp === "number" ? exp : 0;
+}
+
+/** How long a token already handed out keeps working after its session ended; 60 is Supabase's default. */
+export function sessionMinutes(): number {
+  const { exp, iat } = jwtTimes(readSession()?.accessToken ?? "");
+  return typeof exp === "number" && typeof iat === "number" ? Math.round((exp - iat) / 60) : 60;
 }
 
 export function readSession(): Session | null {
@@ -166,6 +174,7 @@ async function authCall<T>(
   path: string,
   refused: string,
   body?: object,
+  codes: Record<string, string> = {},
 ): Promise<T> {
   if (!supabaseUrl || !supabaseAnonKey) throw new SignInError("Sign-in is not configured.");
   let response: Response;
@@ -186,8 +195,11 @@ async function authCall<T>(
     throw new SignInError("Too many tries. Please wait a few minutes and try again.");
   if (response.status >= 500)
     throw new SignInError("The sign-in service could not answer. Please try again.");
-  if (!response.ok) throw new SignInError(refused);
-  return (await response.json()) as T;
+  if (!response.ok) {
+    const { error_code } = (await response.json().catch(() => ({}))) as { error_code?: string };
+    throw new SignInError((error_code && codes[error_code]) || refused);
+  }
+  return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
 /** `setup` only while the account has no working authenticator: the QR code and the key to type instead. */
@@ -226,6 +238,48 @@ export async function sendCode(token: string, factorId: string, code: string): P
   );
   if (!data.access_token) throw new SignInError("Sign-in did not return a session.");
   return { accessToken: data.access_token, refreshToken: data.refresh_token ?? null };
+}
+
+async function ownToken(): Promise<string> {
+  const token = await validAccessToken();
+  if (!token) throw new SignInError(EXPIRED);
+  return token;
+}
+
+export async function ownEmail(): Promise<string | null> {
+  return (
+    (await authCall<{ email?: string }>(await ownToken(), "GET", "/user", EXPIRED)).email ?? null
+  );
+}
+
+/** Supabase checks the current password (a project setting) and ends the person's other sessions. */
+export async function changePassword(current: string, next: string): Promise<void> {
+  await authCall(
+    await ownToken(),
+    "PUT",
+    "/user",
+    "The password was not changed. Please try again.",
+    { password: next, current_password: current },
+    {
+      current_password_invalid: "Your current password is not correct.",
+      same_password: "The new password is the same as the current one.",
+      weak_password: "This password is too easy to guess. Choose a longer one.",
+      insufficient_aal: "Sign out, sign in again with your code, then change the password.",
+    },
+  );
+}
+
+/** Ends every session of this person. This browser is signed out only when Supabase confirms it, so a failure can
+ * be tried again. */
+export async function signOutEverywhere(): Promise<void> {
+  await authCall(
+    await ownToken(),
+    "POST",
+    "/logout?scope=global",
+    "The sign-in service did not confirm it, so your devices may still be signed in. Please try again.",
+  );
+  clearSession();
+  goToSignIn();
 }
 
 /** The tokens Supabase puts in the address fragment of an invitation or reset link, or why there are none. */

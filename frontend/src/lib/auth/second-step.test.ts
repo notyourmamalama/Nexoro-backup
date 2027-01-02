@@ -160,3 +160,55 @@ describe("the address that opens the code step", () => {
     expect(codeAsked("")).toBe(false);
   });
 });
+
+describe("the person's own account", () => {
+  const signedIn = { "POST /token?grant_type=password": Response.json(issued) };
+  const open = async (answers: Record<string, Answer>) => {
+    const all = await setup({ ...signedIn, ...answers });
+    await all.signInWithPassword("a@example.test", "x");
+    return all;
+  };
+
+  it("changes the password only with the current one, and says why it was refused", async () => {
+    const fine = await open({
+      "PUT /user": (body) => {
+        expect(body).toEqual({ password: "new-one", current_password: "old" });
+        return Response.json({ id: "u" });
+      },
+    });
+    await fine.changePassword("old", "new-one");
+    expect(fine.store.size).toBe(1); // still signed in here
+    for (const [code, said] of [
+      ["current_password_invalid", "current password is not correct"],
+      ["same_password", "the same"],
+      ["weak_password", "too easy"],
+      ["insufficient_aal", "with your code"],
+      ["something_new", "was not changed"],
+    ]) {
+      const { changePassword } = await open({
+        "PUT /user": Response.json({ error_code: code }, { status: 400 }),
+      });
+      await expect(changePassword("old", "new-one")).rejects.toThrow(said);
+    }
+  });
+
+  it("signs out everywhere, and stays signed in when that was not confirmed", async () => {
+    const path = "POST /logout?scope=global";
+    const fine = await open({ [path]: new Response(null, { status: 204 }) });
+    await fine.signOutEverywhere();
+    expect(fine.store.size).toBe(0);
+    const failed = await open({ [path]: new Response("{}", { status: 400 }) });
+    await expect(failed.signOutEverywhere()).rejects.toThrow("did not confirm");
+    expect(failed.store.size).toBe(1);
+  });
+
+  it("knows how long a token already handed out keeps working", async () => {
+    const times = btoa(JSON.stringify({ iat: 4_000_000_000 - 900, exp: 4_000_000_000 }));
+    const { sessionMinutes, signInWithPassword } = await setup({
+      "POST /token?grant_type=password": Response.json({ access_token: `h.${times}.s` }),
+    });
+    expect(sessionMinutes()).toBe(60);
+    await signInWithPassword("a@example.test", "x");
+    expect(sessionMinutes()).toBe(15);
+  });
+});

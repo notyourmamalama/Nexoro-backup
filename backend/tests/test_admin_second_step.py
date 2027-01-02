@@ -1,4 +1,5 @@
-"""M4: a platform admin account needs the second sign-in step (``aal2``) everywhere but /me."""
+"""M4 and S10-T03: a platform admin account needs the second sign-in step (``aal2``) everywhere but
+/me, and an owner in every workspace they own."""
 
 import pytest
 
@@ -48,9 +49,26 @@ def test_the_step_changes_nothing_for_anyone_else(
     mark: dict[str, object],
 ) -> None:
     token = chain.token_for(USER, "tok-client", **mark)
-    assert chain.get(tenant_me(TENANT_A), token).status_code == 200
+    for role in (TenantRole.MEMBER, TenantRole.VIEWER):
+        chain.memberships.add(USER, TENANT_A, role)
+        assert chain.get(tenant_me(TENANT_A), token).status_code == 200
     refused = chain.get(ADMIN_ME, token)  # the second step makes nobody an admin
     assert (refused.status_code, refused.json()) == (403, {"detail": "Forbidden"})
+
+
+@pytest.mark.parametrize("mark", [{}, {"aal": "aal1"}, {"aal": "AAL2"}, {"aal": ["aal2"]}])
+def test_an_owner_without_the_second_step_is_asked_for_it_only_where_they_are_owner(
+    chain: Chain,  # noqa: F811
+    mark: dict[str, object],
+) -> None:
+    chain.memberships.add(USER, TENANT_B, TenantRole.MEMBER)
+    token = chain.token_for(USER, "tok-password-only", **mark)
+    reply = chain.get(tenant_me(TENANT_A), token)
+    assert (reply.status_code, reply.json()) == (403, REQUIRED)
+    assert chain.get(tenant_me(TENANT_B), token).status_code == 200
+    assert chain.get(ME, token).status_code == 200
+    chain.memberships.add(USER, TENANT_B, TenantRole.OWNER)  # asked from the very next request on
+    assert chain.get(tenant_me(TENANT_B), token).json() == REQUIRED
 
 
 def test_me_is_the_only_signed_in_route_without_the_check(chain: Chain) -> None:  # noqa: F811

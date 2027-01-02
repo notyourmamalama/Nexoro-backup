@@ -63,6 +63,7 @@ def production_client(
             "iss": "https://abcdefgh.supabase.co/auth/v1",
             "aud": "authenticated",
             "sub": str(who.user),
+            "aal": "aal2",
             "iat": now - 60,
             "exp": now + 3600,
         }

@@ -56,3 +56,4 @@ Text-message codes are a paid extra, so they are not used. No new package, no da
 - **D2. What needs the code?** (a) Master Studio only, or (b) everything an admin account does, including client workspaces it belongs to. Recommended: (b), so
   that an admin's password alone opens nothing.
 - **D3. Clients:** leave as they are now, and offer it to client owners later? Recommended: yes.
+  **Changed 2027-01-02:** required for every client owner (`docs/S10-T03_MY_ACCOUNT_DESIGN.md`, D2).

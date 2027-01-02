@@ -413,6 +413,7 @@ def seed_unresolved_draft(cluster: Cluster, issuer_key: Any) -> None:
         "iss": ISSUER,
         "aud": "authenticated",
         "sub": str(DEMO_USER),
+        "aal": "aal2",
         "iat": now - 5,
         "exp": now + 3600,
     }

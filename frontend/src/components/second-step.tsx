@@ -62,7 +62,7 @@ export function SecondStep({
         <h1>{step?.setup ? "Set up your sign-in code." : "Enter your code."}</h1>
         <p>
           {step?.setup
-            ? "Staff accounts need a code from your phone as well as a password."
+            ? "Owners and Nexoro staff need a code from an authenticator app as well as a password."
             : "Open your authenticator app and type the 6-digit code for Nexoro."}
         </p>
       </header>
@@ -113,7 +113,9 @@ export function SecondStep({
         <p role="status">One moment…</p>
       )}
       {step && !step.setup ? (
-        <p className="lg-hint">Lost your phone? Contact your Nexoro administrator.</p>
+        <p className="lg-hint">
+          Lost your phone? Contact {to === "studio" ? "your Nexoro administrator" : "Nexoro"}.
+        </p>
       ) : null}
       <button type="button" className="lg-link lg-back" onClick={onBack}>
         Back to sign in

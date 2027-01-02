@@ -97,6 +97,13 @@ If it is being misused right now, cancel the old one first and accept the outage
 1. Use the second device that scanned the QR code.
 2. No second device: check who is asking by a phone call to a known number, then section 5.
 
+### I. A client's owner says the phone is lost (level 3 once checked; B if the phone may be in someone's hands unlocked)
+Anyone can claim this, so check first. **A call, email or chat that comes in proves nothing, whoever it seems to be.**
+1. Call the owner back on the phone number in the signed contract, never on a number given in the request.
+2. If nobody confirms on that number, remove nothing. Ask another owner of the same workspace, also by calling a number from the contract.
+3. Once confirmed: section 5 for that account. Write who called whom, when and on which number in the log.
+4. Stay on the call until the owner has set up the new code. Until then the password alone is enough to set one up.
+
 ## 5. Remove an admin's authenticator (tried on staging 2026-12-27: worked)
 Until the new code is set up, anyone with the password can set up their own. **Only for a confirmed person, and do all steps in one go.**
 1. Supabase → Authentication → Users → the admin → the button that removes the MFA factors. Not delete, not ban.

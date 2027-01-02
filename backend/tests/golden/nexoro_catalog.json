@@ -1962,9 +1962,19 @@
    "SELECT",
    false,
    [
+    "display_name",
     "id",
     "is_active",
     "is_platform_admin"
+   ]
+  ],
+  [
+   "nexoro.users",
+   "nexoro_admin_definer",
+   "UPDATE",
+   false,
+   [
+    "display_name"
    ]
   ],
   [
@@ -4514,6 +4524,11 @@
   ],
   [
    "nexoro.users",
+   "users_display_name_clean",
+   "CHECK (((display_name = btrim(display_name)) AND ((length(display_name) >= 1) AND (length(display_name) <= 60)) AND (display_name !~ ((((((((((((((((((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || chr(173)) || chr(1564)) || chr(8203)) || chr(8206)) || '-'::text) || chr(8207)) || chr(8232)) || '-'::text) || chr(8238)) || chr(8288)) || '-'::text) || chr(8303)) || chr(65279)) || chr(917504)) || '-'::text) || chr(917631)) || ']'::text))))"
+  ],
+  [
+   "nexoro.users",
    "users_pkey",
    "PRIMARY KEY (id)"
   ],
@@ -4742,6 +4757,13 @@
    "nexoro_app"
   ],
   [
+   "nexoro_admin.people_names()",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
    "nexoro_admin.purge_task_pictures()",
    "nexoro_admin_definer",
    true,
@@ -4799,6 +4821,13 @@
   ],
   [
    "nexoro_admin.set_execution_stop(p_stopped boolean, p_reason text)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.set_my_name(p_name text)",
    "nexoro_admin_definer",
    true,
    "{\"search_path=pg_catalog, pg_temp\"}",
@@ -7827,6 +7856,24 @@
    "SELECT",
    "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))",
    null
+  ],
+  [
+   "nexoro.users",
+   "ac1_users_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "((id = ( SELECT c.user_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))) OR (EXISTS ( SELECT 1\n   FROM nexoro.memberships m\n  WHERE ((m.user_id = users.id) AND (m.tenant_id = ( SELECT c.tenant_id\n           FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))))))",
+   null
+  ],
+  [
+   "nexoro.users",
+   "ac1_users_update",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "UPDATE",
+   "(id = ( SELECT c.user_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   "(id = ( SELECT c.user_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))"
   ],
   [
    "nexoro.users",

@@ -58,7 +58,7 @@ def totp(secret: str, at: float) -> str:
     return f"{(int.from_bytes(digest[start : start + 4], 'big') & 0x7FFFFFFF) % 10**6:06}"
 
 
-def fake_sign_in(users: list[UUID], key: Any) -> FastAPI:
+def fake_sign_in(users: list[UUID], key: Any, _invited: stack.DevAccounts) -> FastAPI:
     """Replaces ``dev_stack.dev_issuer``: the Supabase endpoints the browser uses, nothing else."""
     api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     api.add_middleware(
@@ -72,6 +72,7 @@ def fake_sign_in(users: list[UUID], key: Any) -> FastAPI:
     state: dict[str, Any] = {"ttl": 3600, "fail_logout": False, "mfa": False}
     refreshable: dict[str, tuple[UUID, str]] = {}
     factors: dict[UUID, dict[str, str]] = {}  # one authenticator for each account
+    passwords: dict[UUID, str] = {}  # the changed ones; gone when this stops
 
     def issue(who: UUID, aal: str) -> dict[str, Any]:
         now = int(time.time())
@@ -89,7 +90,9 @@ def fake_sign_in(users: list[UUID], key: Any) -> FastAPI:
     def person(who: UUID) -> dict[str, Any]:
         mine = factors.get(who)
         public = ("id", "factor_type", "status")
-        return {"id": str(who), "factors": [{k: mine[k] for k in public}] if mine else []}
+        email = next((e for e, user in accounts.items() if user == who), None)
+        shown = [{k: mine[k] for k in public}] if mine else []
+        return {"id": str(who), "email": email, "factors": shown}
 
     def session(authorization: str) -> tuple[UUID, str]:
         part = authorization.split(".")[1]
@@ -99,8 +102,10 @@ def fake_sign_in(users: list[UUID], key: Any) -> FastAPI:
     @api.post("/auth/v1/token")
     def token(grant_type: str, body: dict[str, str]) -> dict[str, Any]:
         aal = "aal1" if state["mfa"] else "aal2"
-        if grant_type == "password" and body.get("password") == TEST_PASSWORD:
+        if grant_type == "password":
             who = accounts.get(body.get("email", ""))
+            if who and body.get("password") != passwords.get(who, TEST_PASSWORD):
+                who = None
         elif grant_type == "refresh_token" and state["ttl"] >= 3600:
             who, aal = refreshable.pop(body.get("refresh_token", ""), (None, aal))
         else:
@@ -114,10 +119,16 @@ def fake_sign_in(users: list[UUID], key: Any) -> FastAPI:
         return person(session(authorization)[0])
 
     @api.put("/auth/v1/user")
-    def new_password(authorization: str = Header()) -> Any:  # accepted, never kept
+    def new_password(body: dict[str, str], authorization: str = Header()) -> Any:
         who, aal = session(authorization)
         if aal != "aal2" and factors.get(who, {}).get("status") == "verified":
             return JSONResponse({"error_code": "insufficient_aal"}, status_code=401)
+        old, new = passwords.get(who, TEST_PASSWORD), body.get("password", "")
+        if "current_password" in body and body["current_password"] != old:
+            return JSONResponse({"error_code": "current_password_invalid"}, status_code=400)
+        if new == old:
+            return JSONResponse({"error_code": "same_password"}, status_code=422)
+        passwords[who] = new
         return person(who)
 
     @api.post("/auth/v1/factors")
@@ -160,8 +171,14 @@ def fake_sign_in(users: list[UUID], key: Any) -> FastAPI:
         return issue(who, "aal2")
 
     @api.post("/auth/v1/logout")
-    def logout() -> Response:
-        return Response(status_code=500 if state["fail_logout"] else 204)
+    def logout(scope: str = "global", authorization: str = Header()) -> Response:
+        if state["fail_logout"]:
+            return Response(status_code=500)
+        if scope == "global":
+            who, _ = session(authorization)
+            for refresh in [r for r, (owner, _) in refreshable.items() if owner == who]:
+                del refreshable[refresh]
+        return Response(status_code=204)
 
     @api.post("/control")
     def control(body: dict[str, Any]) -> dict[str, Any]:

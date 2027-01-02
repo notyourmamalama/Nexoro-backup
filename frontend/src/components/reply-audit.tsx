@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { useOffice } from "@/components/office-provider";
 import { getMe, listAgents } from "@/lib/api/nexoro";
 import type { ReplyProposal } from "@/lib/api/reply-view";
 import { auditRows, type AuditRow } from "@/lib/api/task-view";
@@ -19,6 +20,7 @@ export function ReplyAudit({
   proposal: ReplyProposal;
   refreshKey: string;
 }) {
+  const { names } = useOffice();
   const [rows, setRows] = useState<AuditRow[] | null>(null);
   const [agent, setAgent] = useState<string | null>(null);
   const [unavailable, setUnavailable] = useState(false);
@@ -35,7 +37,7 @@ export function ReplyAudit({
       .then(([me, agents, events, approvals]) => {
         if (off) return;
         setAgent(agents.find((a) => a.id === proposal.agent_id)?.name ?? null);
-        setRows(auditRows(proposal, events, approvals, me.user_id));
+        setRows(auditRows(proposal, events, approvals, me.user_id, names));
       })
       .catch(() => {
         if (!off) setUnavailable(true);
@@ -45,7 +47,7 @@ export function ReplyAudit({
     };
     // refreshKey changes when the proposal's state does (a decision, a send), so the history follows it
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tenantId, proposal.id, proposal.send_task_id, refreshKey]);
+  }, [tenantId, proposal.id, proposal.send_task_id, refreshKey, names]);
 
   return (
     <section
