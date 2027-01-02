@@ -30,6 +30,7 @@ import sys
 import tempfile
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
@@ -43,6 +44,7 @@ from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
 import app.production_app as production  # noqa: E402
+from app.admin.invites import Account, InviteError  # noqa: E402
 from app.agents.models import AgentCreate  # noqa: E402
 from app.agents.postgres import PostgresAgentRepository  # noqa: E402
 from app.agents.service import AgentService  # noqa: E402
@@ -272,6 +274,38 @@ class DevBrain:
         return self._reply("", (ToolUse(id="report", name="create_report", input=report),))
 
 
+# ------------------------------------------------------------------------------------------------ dev accounts
+
+
+class DevAccounts:
+    """Loopback stand-in for Supabase's accounts (``SupabaseInviter``): no email is sent. An invited address becomes a
+    user the dev issuer signs for, and counts as "has signed in" from its first token on."""
+
+    def __init__(self, users: list[UUID]) -> None:
+        self.users = users
+        self.rows = {u: Account(u, f"owner{n}@demo.test", True) for n, u in enumerate(users, 1)}
+
+    def invite(self, email: str) -> UUID:
+        known = self.find(email)
+        if known and known.confirmed:
+            raise InviteError("exists")
+        user = known.user_id if known else uuid4()
+        self.rows[user] = Account(user, email, False)
+        if user not in self.users:
+            self.users.append(user)
+        print(f"  dev invitation for {email}: user {user}", flush=True)
+        return user
+
+    def find(self, email: str) -> Account | None:
+        return next((a for a in self.rows.values() if a.email == email), None)
+
+    def account(self, user_id: UUID) -> Account | None:
+        return self.rows.get(user_id)
+
+    def signed_in(self, user_id: UUID) -> None:
+        self.rows[user_id] = replace(self.rows[user_id], confirmed=True)
+
+
 # ------------------------------------------------------------------------------------------------ dev token issuer
 
 
@@ -279,7 +313,7 @@ class TokenRequest(BaseModel):
     user_id: str | None = None
 
 
-def dev_issuer(users: list[UUID], key: Any) -> FastAPI:
+def dev_issuer(users: list[UUID], key: Any, accounts: DevAccounts) -> FastAPI:
     """Loopback-only. Signs a JWT for one of the SEEDED users: a development stand-in for Supabase login."""
     api = FastAPI(title="Nexoro dev issuer", docs_url=None, redoc_url=None, openapi_url=None)
     api.add_middleware(
@@ -295,6 +329,7 @@ def dev_issuer(users: list[UUID], key: Any) -> FastAPI:
         who = UUID(body.user_id) if body.user_id else users[0]
         if who not in users:
             return {"error": "not a seeded dev user"}
+        accounts.signed_in(who)
         now = int(time.time())
         claims = {
             "iss": ISSUER,
@@ -593,7 +628,10 @@ def main(argv: list[str] | None = None) -> int:
                 "build_token_verifier",
                 lambda settings: build_token_verifier(settings, source=source),
             )
-            servers.append(serve(dev_issuer(owners, key), AUTH_PORT))
+            accounts = DevAccounts(owners)
+            patch(production, "SupabaseInviter", lambda *a: accounts)
+            os.environ["SUPABASE_SERVICE_ROLE_KEY"] = "dev-stand-in"  # opens no account anywhere
+            servers.append(serve(dev_issuer(owners, key, accounts), AUTH_PORT))
         patch(
             production, "create_app_engine", lambda *a, **k: cluster.app_engine()
         )  # the LOCAL engine

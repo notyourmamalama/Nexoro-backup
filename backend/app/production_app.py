@@ -65,6 +65,7 @@ from app.files.postgres import PostgresFileRepository
 from app.files.wiring import settings_from_environ, storage_from_environ, uploads_from_environ
 from app.knowledge.postgres import PostgresKnowledgeRepository
 from app.llm.config import ModelConfigError, load_model_settings
+from app.members import PostgresMembers
 from app.memory.postgres import PostgresRepository as PostgresMemoryRepository
 from app.sandbox.postgres import PostgresSandboxRepository
 from app.sandbox.screen_view import client_from_environ
@@ -172,6 +173,7 @@ def build_api(environ: Mapping[str, str], engine: Engine, settings: Settings) ->
         screen_client=client_from_environ(environ),
         evidence=PostgresEvidence(engine, signer) if evidence_enabled(environ) else None,
         workspace_names=PostgresWorkspaceNames(engine, signer),
+        members=PostgresMembers(engine, signer),
     )
     # the verifier built from THESE settings, not whatever the process-wide cache would build
     app.dependency_overrides[get_token_verifier] = lambda: verifier

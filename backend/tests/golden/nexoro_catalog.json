@@ -1005,6 +1005,19 @@
    ]
   ],
   [
+   "nexoro.member_events",
+   "nexoro_admin_definer",
+   "INSERT",
+   false,
+   [
+    "action",
+    "by_user",
+    "role",
+    "tenant_id",
+    "user_id"
+   ]
+  ],
+  [
    "nexoro.memberships",
    "nexoro_admin_definer",
    "INSERT",
@@ -1014,6 +1027,29 @@
     "status",
     "tenant_id",
     "user_id"
+   ]
+  ],
+  [
+   "nexoro.memberships",
+   "nexoro_admin_definer",
+   "SELECT",
+   false,
+   [
+    "created_at",
+    "role",
+    "status",
+    "tenant_id",
+    "user_id"
+   ]
+  ],
+  [
+   "nexoro.memberships",
+   "nexoro_admin_definer",
+   "UPDATE",
+   false,
+   [
+    "role",
+    "status"
    ]
   ],
   [
@@ -3082,6 +3118,31 @@
    "CHECK ((version >= 1))"
   ],
   [
+   "nexoro.member_events",
+   "member_events_action_check",
+   "CHECK ((action = ANY (ARRAY['invited'::text, 'added'::text, 'role_changed'::text, 'removed'::text])))"
+  ],
+  [
+   "nexoro.member_events",
+   "member_events_person_check",
+   "CHECK (((user_id IS NOT NULL) OR (action = 'invited'::text)))"
+  ],
+  [
+   "nexoro.member_events",
+   "member_events_pkey",
+   "PRIMARY KEY (number)"
+  ],
+  [
+   "nexoro.member_events",
+   "member_events_role_check",
+   "CHECK ((role = ANY (ARRAY['owner'::text, 'member'::text, 'viewer'::text])))"
+  ],
+  [
+   "nexoro.member_events",
+   "member_events_tenant_id_fkey",
+   "FOREIGN KEY (tenant_id) REFERENCES nexoro.tenants(id)"
+  ],
+  [
    "nexoro.memberships",
    "memberships_pkey",
    "PRIMARY KEY (user_id, tenant_id)"
@@ -4548,6 +4609,13 @@
    "nexoro_sec_owner"
   ],
   [
+   "nexoro_admin.add_member(p_user uuid, p_role text)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
    "nexoro_admin.add_specialist(p_tenant uuid, p_agent uuid, p_name text, p_description text, p_instructions text, p_tier text, p_role text)",
    "nexoro_admin_definer",
    true,
@@ -4556,6 +4624,13 @@
   ],
   [
    "nexoro_admin.assign_skill(p_tenant uuid, p_agent uuid, p_skill uuid, p_version integer)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.change_member(p_user uuid, p_role text)",
    "nexoro_admin_definer",
    true,
    "{\"search_path=pg_catalog, pg_temp\"}",
@@ -4632,6 +4707,13 @@
    "nexoro_app"
   ],
   [
+   "nexoro_admin.list_members()",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
    "nexoro_admin.list_plans()",
    "nexoro_admin_definer",
    true,
@@ -4675,6 +4757,13 @@
   ],
   [
    "nexoro_admin.read_subscription(p_tenant uuid)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.record_invite(p_user uuid)",
    "nexoro_admin_definer",
    true,
    "{\"search_path=pg_catalog, pg_temp\"}",
@@ -4825,7 +4914,7 @@
    "nexoro_sec_owner",
    true,
    "{\"search_path=pg_catalog, pg_temp\"}",
-   "nexoro_app"
+   "nexoro_admin_definer,nexoro_app"
   ],
   [
    "nexoro_sec.platform_late_commit(p_key text, p_actual bigint)",
@@ -5247,6 +5336,16 @@
    "nexoro.knowledge_sources",
    "ksources_tenant_idx",
    "CREATE INDEX ksources_tenant_idx ON nexoro.knowledge_sources USING btree (tenant_id, created_at DESC)"
+  ],
+  [
+   "nexoro.member_events",
+   "member_events_newest",
+   "CREATE INDEX member_events_newest ON nexoro.member_events USING btree (tenant_id, number DESC)"
+  ],
+  [
+   "nexoro.member_events",
+   "member_events_pkey",
+   "CREATE UNIQUE INDEX member_events_pkey ON nexoro.member_events USING btree (number)"
   ],
   [
    "nexoro.memberships",
@@ -6794,6 +6893,24 @@
    "(tenant_id = ( SELECT nexoro_sec.current_tenant_id() AS current_tenant_id))"
   ],
   [
+   "nexoro.member_events",
+   "tm1_events_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "((tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))) AND (by_user = ( SELECT c.user_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))))"
+  ],
+  [
+   "nexoro.member_events",
+   "tm1_events_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   null
+  ],
+  [
    "nexoro.memberships",
    "ad1_memberships_insert",
    "PERMISSIVE",
@@ -6837,6 +6954,33 @@
    "SELECT",
    "((user_id = ( SELECT c.user_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))) AND (tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))))",
    null
+  ],
+  [
+   "nexoro.memberships",
+   "tm1_memberships_insert",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "INSERT",
+   null,
+   "((tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))) AND (role = ANY (ARRAY['member'::text, 'viewer'::text])) AND (status = 'active'::text))"
+  ],
+  [
+   "nexoro.memberships",
+   "tm1_memberships_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   null
+  ],
+  [
+   "nexoro.memberships",
+   "tm1_memberships_update",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "UPDATE",
+   "(tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id)))",
+   "((tenant_id = ( SELECT c.tenant_id\n   FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))) AND (status = ANY (ARRAY['active'::text, 'revoked'::text])))"
   ],
   [
    "nexoro.memories",
@@ -7730,6 +7874,15 @@
    null
   ],
   [
+   "nexoro.users",
+   "tm1_users_select",
+   "PERMISSIVE",
+   "{nexoro_admin_definer}",
+   "SELECT",
+   "(EXISTS ( SELECT 1\n   FROM nexoro.memberships m\n  WHERE ((m.user_id = ( SELECT c.user_id\n           FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))) AND (m.tenant_id = ( SELECT c.tenant_id\n           FROM nexoro_sec.verified_tenant_claims() c(user_id, tenant_id))) AND (m.role = 'owner'::text) AND (m.status = 'active'::text))))",
+   null
+  ],
+  [
    "nexoro.workspace_names",
    "wn1_app_insert",
    "PERMISSIVE",
@@ -7969,6 +8122,20 @@
    "nexoro_owner",
    true,
    true
+  ],
+  [
+   "nexoro.member_events",
+   "r",
+   "nexoro_owner",
+   true,
+   true
+  ],
+  [
+   "nexoro.member_events_number_seq",
+   "S",
+   "nexoro_owner",
+   false,
+   false
   ],
   [
    "nexoro.memberships",
@@ -8492,6 +8659,12 @@
   [
    "nexoro.knowledge_sources",
    "nexoro_app",
+   "SELECT",
+   false
+  ],
+  [
+   "nexoro.member_events",
+   "nexoro_admin_definer",
    "SELECT",
    false
   ],

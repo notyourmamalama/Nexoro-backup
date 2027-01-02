@@ -59,6 +59,7 @@ from app.admin import entitlement_sql as admin_entitlement_sql
 from app.admin import global_stop_sql as admin_global_stop_sql
 from app.admin import integrations_sql as admin_integrations_sql
 from app.admin import lead_sql as admin_lead_sql
+from app.admin import member_sql as admin_member_sql
 from app.admin import monitor_sql as admin_monitor_sql
 from app.admin import name_sql as admin_name_sql
 from app.admin import permission_sql as admin_permission_sql
@@ -323,6 +324,11 @@ REVISIONS: tuple[Revision, ...] = (
         admin_name_sql.REVISION,
         admin_name_sql.upgrade_statements,
         admin_name_sql.downgrade_statements,
+    ),
+    Revision(
+        admin_member_sql.REVISION,
+        admin_member_sql.upgrade_statements,
+        admin_member_sql.downgrade_statements,
     ),
 )
 BASE = "base"  # no revision applied

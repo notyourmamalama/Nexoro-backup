@@ -6,10 +6,10 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from app.admin.integrations import AdminIntegrations
-from app.admin.invites import InviteError, SupabaseInviter
+from app.admin.invites import Email, InviteError, SupabaseInviter
 from app.admin.monitoring import TaskMonitor, TenantMonitor
 from app.admin.postgres import MAX_TOKEN_LIMIT, AdminTenantRepository
 from app.agents.models import Description, Instructions, Name, Role
@@ -46,14 +46,9 @@ class InviteTenantRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: WorkspaceName
-    email: str = Field(max_length=254, pattern=r"^[^@\s]{1,64}@[^@\s]{1,189}\.[^@\s.]{2,}$")
+    email: Email
     status: Literal["active", "suspended"] = "active"
     token_limit: int | None = Field(default=None, ge=1, le=MAX_TOKEN_LIMIT)
-
-    @field_validator("email", mode="before")
-    @classmethod
-    def _normalise(cls, value: object) -> object:
-        return value.strip().lower() if isinstance(value, str) else value
 
 
 class InviteTenantResponse(BaseModel):

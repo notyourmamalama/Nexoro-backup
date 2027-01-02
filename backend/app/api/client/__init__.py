@@ -8,6 +8,7 @@ from app.api.client import (
     connectors,
     files,
     knowledge,
+    members,
     memory,
     monitoring,
     profile,
@@ -22,6 +23,7 @@ from app.api.client import (
 router = APIRouter()
 router.include_router(tenant_me.router)
 router.include_router(profile.router)
+router.include_router(members.router)
 router.include_router(agents.router)
 router.include_router(skills.router)
 router.include_router(memory.router)

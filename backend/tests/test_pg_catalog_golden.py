@@ -144,6 +144,7 @@ def test_invariants_that_a_regenerated_golden_file_cannot_change(pg_cluster: Clu
                 "dp1_",
                 "pl1_",
                 "wn1_staff_",
+                "tm1_",
             )
         ):  # the staff creation function (ad1): its own role, and never the app role
             assert roles == "{nexoro_admin_definer}", (table, name)

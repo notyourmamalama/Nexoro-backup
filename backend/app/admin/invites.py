@@ -1,4 +1,5 @@
-"""Invite a client's owner by email through Supabase (S8-T07, owner decision 2026-12-08).
+"""Invite people by email through Supabase (S8-T07, owner decision 2026-12-08; S10-T02 for a
+workspace's own people), and ask it who an account is. Email addresses live only there.
 
 The ONLY module that reads the Supabase service-role key. It can create and delete any sign-in
 user, so: the key lives in a ``SecretStr``, is sent only to the project's own auth host, and no
@@ -16,13 +17,26 @@ first hosted invite is refused that way, use the project's legacy service-role k
 Unconfirmed until the first real invite.
 """
 
-from typing import Literal
+from dataclasses import dataclass
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 import httpx
-from pydantic import SecretStr
+from pydantic import BeforeValidator, Field, SecretStr
 
 Reason = Literal["exists", "rejected", "unavailable"]
+Email = Annotated[
+    str,
+    BeforeValidator(lambda value: value.strip().lower() if isinstance(value, str) else value),
+    Field(max_length=254, pattern=r"^[^@\s]{1,64}@[^@\s]{1,189}\.[^@\s.]{2,}$"),
+]
+
+
+@dataclass(frozen=True)
+class Account:
+    user_id: UUID
+    email: str
+    confirmed: bool  # has opened an invitation or signed in at least once
 
 
 class InviteError(Exception):
@@ -41,7 +55,7 @@ class SupabaseInviter:
         redirect_url: str | None = None,
         client: httpx.Client | None = None,
     ) -> None:
-        self._url = f"{base_url.rstrip('/')}/auth/v1/invite"
+        self._base = f"{base_url.rstrip('/')}/auth/v1"
         self._key = service_key
         self._redirect = redirect_url
         self._client = client or httpx.Client(timeout=10.0, follow_redirects=False)
@@ -51,7 +65,7 @@ class SupabaseInviter:
         key = self._key.get_secret_value()
         try:
             response = self._client.post(
-                self._url,
+                f"{self._base}/invite",
                 params={"redirect_to": self._redirect} if self._redirect else None,
                 json={"email": email},
                 headers=key_headers(key),
@@ -67,6 +81,48 @@ class SupabaseInviter:
             code = _error_code(response)
             raise InviteError("exists" if code == "email_exists" else "rejected")
         raise InviteError("unavailable")
+
+    def account(self, user_id: UUID) -> Account | None:
+        """Who this account is; None: there is none."""
+        found = self._get(f"/admin/users/{user_id}", None)
+        return None if found is None else _account(found)
+
+    def find(self, email: str) -> Account | None:
+        """The account with exactly this address. Supabase matches PARTS of an address, so the
+        exact match is checked here and every other account it returns is dropped."""
+        found = self._get("/admin/users", {"filter": email, "per_page": "200"})
+        users = found.get("users") if found else None
+        for user in users if isinstance(users, list) else []:
+            if isinstance(user, dict) and str(user.get("email", "")).lower() == email:
+                return _account(user)
+        return None
+
+    def _get(self, path: str, params: dict[str, str] | None) -> dict[str, Any] | None:
+        try:
+            response = self._client.get(
+                f"{self._base}{path}",
+                params=params,
+                headers=key_headers(self._key.get_secret_value()),
+            )
+        except httpx.HTTPError:
+            raise InviteError("unavailable") from None
+        if response.status_code == 404:
+            return None
+        try:
+            body = response.json() if response.status_code == 200 else None
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            raise InviteError("unavailable")
+        return body
+
+
+def _account(user: dict[str, Any]) -> Account:
+    try:
+        confirmed = bool(user.get("email_confirmed_at"))  # left out until the address is confirmed
+        return Account(UUID(str(user["id"])), str(user["email"]), confirmed)
+    except (KeyError, ValueError):
+        raise InviteError("unavailable") from None
 
 
 def key_headers(key: str) -> dict[str, str]:

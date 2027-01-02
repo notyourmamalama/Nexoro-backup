@@ -43,6 +43,7 @@ from app.files.storage import FileStorage
 from app.knowledge.extractors import FactExtractor, RuleExtractor
 from app.knowledge.postgres import PostgresKnowledgeRepository
 from app.knowledge.repository import KnowledgeRepository
+from app.members import Members
 from app.memory.postgres import PostgresRepository as PostgresMemoryRepository
 from app.memory.repository import MemoryRepository
 from app.sandbox.postgres import PostgresSandboxRepository
@@ -93,6 +94,7 @@ def create_app(
     screen_client: ScreenClient | None = None,
     evidence: Evidence | None = None,
     workspace_names: WorkspaceNames | None = None,
+    members: Members | None = None,
 ) -> FastAPI:
     """Build the API application. Tests pass explicit ``Settings``.
 
@@ -181,6 +183,7 @@ def create_app(
     app.state.sandbox_repository = sandbox
     app.state.evidence = evidence  # none: pictures of an agent's work are not kept
     app.state.workspace_names = workspace_names  # none: reading or changing the name answers 503
+    app.state.members = members  # none: the team page answers 503
     app.state.screen_client = screen_client  # none: no computer action can be approved
     app.state.file_repository = files
     app.state.file_storage = file_storage

@@ -46,7 +46,8 @@ export default function AcceptInvitePage() {
       {state === "checking" ? <p className="text-sm">Checking your invitation…</p> : null}
       {state === "expired" ? (
         <p role="alert" className="rounded-md border border-amber-400 p-3 text-sm">
-          This invitation link is not valid or has expired. Ask Nexoro staff to send a new one.
+          This invitation link is not valid or has expired. Ask the person who invited you to send a
+          new one.
         </p>
       ) : null}
       {state === "ready" ? (
