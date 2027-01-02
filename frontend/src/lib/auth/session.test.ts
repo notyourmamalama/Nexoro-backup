@@ -91,6 +91,54 @@ describe("a failed sign-out", () => {
   });
 });
 
+describe("a sign-in that must be renewed", () => {
+  const offline = async (): Promise<Response> => {
+    throw new TypeError("Failed to fetch");
+  };
+  const status = (code: number) => async () => new Response("{}", { status: code });
+
+  it("is kept when nobody answers, and renewed by the next try", async () => {
+    for (const silent of [offline, status(429), status(503)]) {
+      let answer: () => Promise<Response> = silent;
+      const { store, replace, validAccessToken } = await setup(() => answer(), 0);
+      const { apiFetch, SignedOutError } = await import("../api/client");
+      const failed: unknown = await apiFetch("/x").catch((e: unknown) => e);
+      expect(failed).not.toBeInstanceOf(SignedOutError);
+      expect(store.size).toBe(1);
+      expect(replace).not.toHaveBeenCalled();
+      answer = async () => issued("a2");
+      await expect(validAccessToken()).resolves.toBe(token("a2"));
+    }
+  });
+
+  it("still works until it expires when nobody answers", async () => {
+    const { validAccessToken } = await setup(offline, 1000);
+    await expect(validAccessToken(() => 970)).resolves.toBe("access");
+    await expect(validAccessToken(() => 1000)).rejects.toThrow("Could not reach");
+  });
+
+  it("ends when the sign-in service refuses it", async () => {
+    for (const code of [400, 401, 403]) {
+      const { store, validAccessToken } = await setup(status(code), 0);
+      await expect(validAccessToken()).resolves.toBeNull();
+      expect(store.size).toBe(0);
+    }
+  });
+
+  it("can be ended by the person without an answer", async () => {
+    const { store, signOut } = await setup(offline, 0);
+    await expect(signOut()).resolves.toBe(false);
+    expect(store.size).toBe(0);
+  });
+});
+
+it("a password is called wrong only when the sign-in service says so", async () => {
+  const wrong = await setup(async () => new Response("{}", { status: 400 }));
+  await expect(wrong.signInWithPassword("a@b.test", "x")).rejects.toThrow("not correct");
+  const down = await setup(async () => new Response("{}", { status: 500 }));
+  await expect(down.signInWithPassword("a@b.test", "x")).rejects.toThrow("could not answer");
+});
+
 describe("requests still running at sign-out or account switch", () => {
   it("cannot put the old session back when its refresh answers late", async () => {
     const refresh = held();

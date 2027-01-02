@@ -64,9 +64,8 @@ it was run on (document, missing task, approvals, wrong address, invitation).
 
 ## Open
 - **Decision: what may a viewer see?** To let a viewer look at tasks and results, the server's permissions must change (its own task).
-- **A lost connection can sign a person out.** When the sign-in must be renewed while the internet is gone, the browser forgets it
-  (`frontend/src/lib/auth/session.ts`, `validAccessToken`). With a token life of 15 minutes this will happen more often. Found by reading the
-  code; not changed, because it is sign-in code and was not part of D1.
+- Fixed 2027-01-02 (owner approved): a lost connection no longer signs a person out. The sign-in ends only when the sign-in service refuses
+  it; without an answer it is kept and the next try renews it. Covered by unit tests, not tried against the real service.
 - The notifications line in Settings goes when S10-T04 is built. Until then the "Not available yet" list is not empty, so this task is not done.
 
 ## Not checked

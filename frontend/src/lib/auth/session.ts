@@ -14,6 +14,8 @@ const KEY = "nexoro.session";
 const REFRESH_MARGIN_SECONDS = 60;
 
 export class SignInError extends Error {}
+/** No answer about the session itself (offline, too many tries, a fault there), so nothing has ended. */
+class NoAnswerError extends SignInError {}
 /** The account has an authenticator: its code comes before this change. */
 export class CodeNeededError extends SignInError {}
 
@@ -105,7 +107,7 @@ export function signOut(): Promise<boolean> {
 
 async function endSession(): Promise<boolean> {
   const hadSession = readSession() !== null;
-  const token = await validAccessToken(); // an expired token could not end its own session
+  const token = await validAccessToken().catch(() => null); // an expired token could not end its own session
   clearSession();
   if (authMode !== "supabase" || !hadSession) return true;
   if (!token || !supabaseUrl || !supabaseAnonKey) return false;
@@ -143,6 +145,21 @@ function fromTokens(accessToken: string, refreshToken: string | null): Session {
   return store({ accessToken, refreshToken, expiresAt: jwtExpiry(accessToken) });
 }
 
+/** One request to Supabase; only a refusal comes back as a response that is not ok. */
+async function ask(path: string, init: RequestInit): Promise<Response> {
+  let response: Response;
+  try {
+    response = await fetch(`${supabaseUrl}/auth/v1${path}`, init);
+  } catch {
+    throw new NoAnswerError("Could not reach the sign-in service. Please try again.");
+  }
+  if (response.status === 429)
+    throw new NoAnswerError("Too many tries. Please wait a few minutes and try again.");
+  if (response.status >= 500)
+    throw new NoAnswerError("The sign-in service could not answer. Please try again.");
+  return response;
+}
+
 /** Asks Supabase for tokens; storing them is the caller's decision. */
 async function supabaseToken(
   grant: "password" | "refresh_token",
@@ -151,7 +168,7 @@ async function supabaseToken(
   if (!supabaseUrl || !supabaseAnonKey) {
     throw new SignInError("Sign-in is not configured (NEXT_PUBLIC_SUPABASE_URL / _ANON_KEY).");
   }
-  const response = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=${grant}`, {
+  const response = await ask(`/token?grant_type=${grant}`, {
     method: "POST",
     headers: { apikey: supabaseAnonKey, "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -177,24 +194,15 @@ async function authCall<T>(
   codes: Record<string, string> = {},
 ): Promise<T> {
   if (!supabaseUrl || !supabaseAnonKey) throw new SignInError("Sign-in is not configured.");
-  let response: Response;
-  try {
-    response = await fetch(`${supabaseUrl}/auth/v1${path}`, {
-      method,
-      headers: {
-        apikey: supabaseAnonKey,
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: body && JSON.stringify(body),
-    });
-  } catch {
-    throw new SignInError("Could not reach the sign-in service. Please try again.");
-  }
-  if (response.status === 429)
-    throw new SignInError("Too many tries. Please wait a few minutes and try again.");
-  if (response.status >= 500)
-    throw new SignInError("The sign-in service could not answer. Please try again.");
+  const response = await ask(path, {
+    method,
+    headers: {
+      apikey: supabaseAnonKey,
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: body && JSON.stringify(body),
+  });
   if (!response.ok) {
     const { error_code } = (await response.json().catch(() => ({}))) as { error_code?: string };
     throw new SignInError((error_code && codes[error_code]) || refused);
@@ -370,7 +378,8 @@ export async function signInDev(): Promise<Session> {
   return fromTokens(data.access_token, null);
 }
 
-/** A token that is valid for at least a minute, refreshed when it can be; null means signed out. */
+/** A token that is valid for at least a minute, refreshed when it can be; null means signed out.
+ * Without an answer the session stays: its token is used until it expires, then this throws and a later call tries again. */
 export async function validAccessToken(
   now: () => number = () => Date.now() / 1000,
 ): Promise<string | null> {
@@ -385,8 +394,11 @@ export async function validAccessToken(
         refresh_token: session.refreshToken,
       });
       if (current()) return fromTokens(access, refresh).accessToken;
-    } catch {
-      if (current()) clearSession();
+    } catch (e) {
+      if (current()) {
+        if (!(e instanceof NoAnswerError)) clearSession();
+        else if (session.expiresAt <= now()) throw e;
+      }
     }
     return readSession()?.accessToken ?? null;
   }
