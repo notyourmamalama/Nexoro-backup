@@ -1,6 +1,6 @@
 # S10-T03: My account (DESIGN, 2027-01-02)
 
-**Status: D1 to D5 approved by the owner and built on 2027-01-02. Not pushed, not applied to any hosted database.**
+**Status: D1 to D5 approved by the owner and built on 2027-01-02. Live on staging since 2027-01-02 without the database change `ac1_0001`.**
 
 ## The problem
 - People have no name in Nexoro. An approval says "by another owner", and nobody can tell who.
@@ -76,9 +76,10 @@ The page also shows the person's email address. Changing it is not part of this 
 - Names on approvals and in the history of an email are covered by tests only, not clicked through.
 
 ## Known limits
-- **Not tried:** a real Supabase project, staging, a real phone.
-- **Until the "require current password" setting is on, a wrong current password is accepted.** Switch it on before the page goes live.
-- The page shows how long other devices keep working, read from the sign-in token: 60 minutes now, 15 after the setting of D4.
+- **Tried on staging on 2027-01-02:** the owner switched on both Supabase settings. A client's owner signed in there, and "My account" shows the
+  two-step sign-in as on and 15 minutes for other devices. Whether the code was set up at this sign-in (QR code) was not confirmed.
+- **Not tried there:** changing the password, signing out everywhere, saving a name, a lost phone.
+- **The "require current password" setting must stay on.** Without it a wrong current password is accepted.
 - A name belongs to the person: someone in two workspaces has the same name in both.
 
 ## Staging

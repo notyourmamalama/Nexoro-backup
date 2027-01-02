@@ -9,6 +9,7 @@ import { ApiError } from "@/lib/api/client";
 import { emailError, emailTask, mailbox, senders, type Mailbox } from "@/lib/api/email";
 import { listAgents } from "@/lib/api/nexoro";
 import { createTask } from "@/lib/api/tasks";
+import { plainAnswer } from "@/lib/answer";
 
 const field =
   "w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 dark:border-neutral-700";
@@ -30,7 +31,7 @@ export function EmailAnswer({
   const [from, setFrom] = useState(0);
   const [to, setTo] = useState("");
   const [subject, setSubject] = useState("");
-  const [text, setText] = useState(answer);
+  const [text, setText] = useState(() => plainAnswer(answer));
   // One key for this form: pressing twice, or again after a lost reply, can never make two emails.
   const [key] = useState(() => crypto.randomUUID());
   const [busy, setBusy] = useState(false);

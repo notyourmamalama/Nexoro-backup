@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 
+import { AnswerText } from "@/components/answer-text";
 import { DraftChip, FileCard, useDrafts } from "@/components/attachments";
 import { EmailAnswer } from "@/components/email-answer";
 import { LoadError } from "@/components/load-error";
@@ -209,7 +210,7 @@ export function Chat({
                     : "self-start border border-(--line) bg-(--surface)"
                 }`}
               >
-                {m.content}
+                {mine ? m.content : <AnswerText text={m.content} />}
               </div>
               {(m.attachments ?? []).map((f) => (
                 <div key={f.id} className={mine ? "self-end" : "self-start"}>

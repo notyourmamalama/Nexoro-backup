@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
+import { AnswerText } from "@/components/answer-text";
 import { FileCard } from "@/components/attachments";
 import { BackLink } from "@/components/back-link";
 import { LoadError } from "@/components/load-error";
@@ -199,7 +200,7 @@ function TaskDetail() {
             <h2 className="font-medium">Result</h2>
             {result.answer ? (
               <pre className="rounded-lg border border-neutral-300 p-4 font-sans text-sm whitespace-pre-wrap dark:border-neutral-700">
-                {result.answer}
+                <AnswerText text={result.answer} />
               </pre>
             ) : (
               <p className="text-sm text-neutral-500">
@@ -220,7 +221,11 @@ function TaskDetail() {
                       {" "}
                       · {c.title} · {STATUS_LABEL[c.status]}
                     </span>
-                    {c.text ? <p className="mt-1 whitespace-pre-wrap">{c.text}</p> : null}
+                    {c.text ? (
+                      <p className="mt-1 whitespace-pre-wrap">
+                        <AnswerText text={c.text} />
+                      </p>
+                    ) : null}
                   </li>
                 ))}
               </ul>

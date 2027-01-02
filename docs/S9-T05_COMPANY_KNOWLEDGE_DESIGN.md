@@ -1,6 +1,6 @@
 # S9-T05 Company knowledge page: design
 
-**Status: D1 to D5 approved and built on 2027-01-01 (results at the end). Not on staging, and no real model answer yet.** Made-up data only until production.
+**Status: D1 to D5 approved and built on 2027-01-01 (results at the end). On staging, with one correct answer from a real model on 2027-01-02.** Made-up data only until production.
 
 **Goal:** a client adds a price list, confirms what was found in it, and an agent answers from it and names it.
 
@@ -94,4 +94,17 @@ text twice, search, stop using, remove, viewer notice and 375 px width worked.
 **Tests:** 274 in the files run one by one (22 files, most on real PostgreSQL, 12 new tests there), 2,091 related other backend tests, 249 web tests;
 types, lint, format and the web build pass. The full backend suite was not rerun.
 
-**Not proven yet:** that a real model answers from the list and names it (one small paid run), staging, a real phone.
+## Staging, 2027-01-02 (commit `c110f2d`, one paid question approved by the owner)
+Test client `bdcefb16`, made-up "Test price list 2027" with 4 facts found; the owner confirmed only the haircut. Question: "Hello, I hope you are well.
+Could you tell me what a beard trim and a haircut cost, and when you are open?" Answer (chat `0e269ee1`, task `51b7bafb`):
+
+> According to the test price list, a beard trim costs **17 EUR** and a haircut costs **41 EUR**. The shop is open **Tuesday to Saturday, 9 am to 6 pm**
+> (all prices include VAT).
+
+- Correct: both prices, the confirmed and the unconfirmed one, and the hours. The list is named, and "Documents used: Test price list 2027" is shown.
+- Sent at 09:44:22 UTC, done by 09:45:26, so about one minute. 1,922 tokens (the client's total went from 33,092 to 35,014).
+- **Seen:** the model marks important words with two stars, and the chat showed the stars. Fixed the same day on the web side
+  (`frontend/src/lib/answer.ts`): bold words, headings and star lists are shown properly in the chat, the task page and the agent panel,
+  and "Email this" starts with clean text. Tables and links stay as written. Checked on this computer, not yet on staging.
+
+**Not proven yet:** more than one real answer, other languages, a real phone.

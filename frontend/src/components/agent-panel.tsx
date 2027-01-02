@@ -13,6 +13,7 @@ import {
 
 import { AgentChat } from "@/components/agent-chat";
 import { AgentMark, StatusLine } from "@/components/agent-mark";
+import { AnswerText } from "@/components/answer-text";
 import { Icon } from "@/components/icon";
 import { LiveScreen, ScreenFrame } from "@/components/live-screen";
 import { useOffice, usePoll } from "@/components/office-provider";
@@ -310,12 +311,15 @@ function Result({ tenantId, taskId, ready }: { tenantId: string; taskId: string;
       {open ? (
         <div className="arrive mt-2 max-h-64 overflow-y-auto rounded-xl bg-neutral-50 p-3 text-xs whitespace-pre-wrap">
           {error ??
-            (result === null
-              ? "Loading…"
-              : (result.answer ??
-                (result.state === "failed"
-                  ? failureText(result.error_code)
-                  : "This task produced no written result.")))}
+            (result === null ? (
+              "Loading…"
+            ) : result.answer !== null ? (
+              <AnswerText text={result.answer} />
+            ) : result.state === "failed" ? (
+              failureText(result.error_code)
+            ) : (
+              "This task produced no written result."
+            ))}
         </div>
       ) : null}
     </>

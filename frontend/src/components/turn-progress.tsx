@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
+import { AnswerText } from "@/components/answer-text";
 import { SignedOutError } from "@/lib/api/client";
 import {
   getProgress,
@@ -178,7 +179,7 @@ function TeamReport({ result, tenantId }: { result: TaskResult; tenantId: string
             <div key={c.task_id} className="mt-2">
               <p className="text-xs font-medium">{c.agent_name ?? "Specialist"}</p>
               <p className="whitespace-pre-wrap text-xs text-neutral-700 dark:text-neutral-300">
-                {c.text ?? `(${c.status})`}
+                {c.text ? <AnswerText text={c.text} /> : `(${c.status})`}
               </p>
             </div>
           ))}
