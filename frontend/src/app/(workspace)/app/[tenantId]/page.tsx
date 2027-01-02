@@ -5,6 +5,7 @@ import { useCallback } from "react";
 
 import { AskLead } from "@/components/ask-lead";
 import { TaskLists } from "@/components/dashboard-view";
+import { FirstSteps } from "@/components/first-steps";
 import { useOffice, usePoll } from "@/components/office-provider";
 import { Workforce } from "@/components/workforce";
 import { listConversations } from "@/lib/api/nexoro";
@@ -49,6 +50,8 @@ export default function OverviewPage() {
         <h1 className="text-2xl font-semibold tracking-tight">Your AI office</h1>
         <Standing />
       </header>
+
+      <FirstSteps conversations={conversations} />
 
       <section aria-label="AI workforce" className="flex-1">
         <Workforce />

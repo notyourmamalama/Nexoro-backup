@@ -1,7 +1,7 @@
 /** Typed calls for the customer's task history and task detail. Only the fields a customer is shown are typed here:
  * the API returns more (internal messages and inputs), and the screens read only a chat request's own words. */
 
-import { apiBlob, apiFetch } from "@/lib/api/client";
+import { apiBlob, apiFetch } from "./client";
 import type { emailTask } from "@/lib/api/email";
 import type { TaskResult, TaskStatus } from "@/lib/api/nexoro";
 
@@ -98,6 +98,9 @@ export const listPendingApprovals = (t: string) =>
 /** The newest approval records of any state. */
 export const listRecentApprovals = (t: string) =>
   apiFetch<Approval[]>(`${base(t)}/approvals?limit=50`);
+/** Approved actions that were carried out, newest first. */
+export const listUsedApprovals = (t: string) =>
+  apiFetch<Approval[]>(`${base(t)}/approvals?status=consumed&limit=100`);
 /** The screen a waiting click or text applies to, taken now. Never cached. */
 export const getApprovalScreen = (t: string, id: string) =>
   apiBlob(`${base(t)}/approvals/${id}/screen`);

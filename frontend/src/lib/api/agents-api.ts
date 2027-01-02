@@ -1,6 +1,6 @@
 /** Network calls for the Agent Workspace: reads, plus create/assign/remove skills and the external identity (connect a key, create a mailbox, check mail). The backend checks every role. */
 
-import { apiBlob, apiFetch } from "@/lib/api/client";
+import { apiBlob, apiFetch } from "./client";
 import type {
   AgentIdentity,
   AssignedSkill,
@@ -13,7 +13,7 @@ import type {
   Tool,
   ToolAccess,
 } from "@/lib/api/agents";
-import { skillBody } from "@/lib/api/agents";
+import { skillBody } from "./agents";
 import type { Assignment, ChannelRow } from "@/lib/api/email";
 
 const tenant = (id: string) => `/api/v1/client/tenants/${encodeURIComponent(id)}`;

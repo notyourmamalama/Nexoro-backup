@@ -13,6 +13,9 @@ const SUGGESTIONS = [
   "Draft three social posts announcing our spring offer.",
 ];
 
+/** The question box's id, for links that lead to it. */
+export const ASK_BOX = "ask-lead";
+
 /** Where the client gives the Lead Agent work. It stays in reach at the foot of the office. */
 export function AskLead({ suggest }: { suggest: boolean }) {
   const { tenantId, agents } = useOffice();
@@ -89,6 +92,7 @@ export function AskLead({ suggest }: { suggest: boolean }) {
           <Icon name="chat" />
         </button>
         <textarea
+          id={ASK_BOX}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {

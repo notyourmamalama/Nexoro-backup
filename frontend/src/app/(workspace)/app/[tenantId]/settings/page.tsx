@@ -6,6 +6,7 @@ import { useState, type FormEvent } from "react";
 import { useOffice } from "@/components/office-provider";
 import { useGuard } from "@/components/use-guard";
 import { ApiError } from "@/lib/api/client";
+import { setHidden } from "@/lib/api/first-steps";
 import { renameWorkspace, workspaceName } from "@/lib/api/nexoro";
 
 const UNAVAILABLE = [
@@ -102,7 +103,18 @@ export default function SettingsPage() {
           <dt className="text-(--muted)">Your account id</dt>
           <dd className="font-mono text-xs break-all sm:leading-5">{me?.user_id ?? "…"}</dd>
         </dl>
-        {role === "owner" ? <RenameForm /> : null}
+        {role === "owner" && me ? (
+          <>
+            <RenameForm />
+            <Link
+              href={`/app/${tenantId}`}
+              onClick={() => setHidden(tenantId, me.user_id, false)}
+              className="text-sm underline underline-offset-4"
+            >
+              Show first steps
+            </Link>
+          </>
+        ) : null}
       </section>
 
       <section aria-labelledby="manage">
