@@ -15,6 +15,7 @@ import type { Part } from "@/components/dashboard-view";
 import { useGuard } from "@/components/use-guard";
 import { needsDecision, TASK_ROWS } from "@/lib/api/dashboard";
 import { getMe, getWorkspaceName, listAgents, type Agent, type Me } from "@/lib/api/nexoro";
+import { getMarks, type Marks } from "@/lib/api/notices";
 import { getNames, type Names } from "@/lib/api/people";
 import { listPendingApprovals, listTasks, type Approval, type Task } from "@/lib/api/tasks";
 
@@ -74,6 +75,9 @@ type Office = {
   /** the people's own names, by user id; empty while unknown */
   names: Names;
   nameMe: (name: string) => void;
+  /** what this person has seen of the notifications; null while unknown, then nothing is marked as new */
+  marks: Marks | null;
+  setMarks: (marks: Marks) => void;
   /** the time, to the minute; 0 until something was read */
   now: number;
 };
@@ -103,6 +107,7 @@ export function OfficeProvider({
   const [name, setName] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [names, setNames] = useState<Names>({});
+  const [marks, setMarks] = useState<Marks | null>(null);
 
   const readAgents = useCallback(() => listAgents(tenantId), [tenantId]);
   const readTasks = useCallback(async () => {
@@ -130,6 +135,9 @@ export function OfficeProvider({
     getNames(tenantId)
       .then(setNames)
       .catch(() => {}); // people are shown without a name
+    getMarks(tenantId)
+      .then(setMarks)
+      .catch(() => {}); // nothing is marked as new
   }, [tenantId, explain]);
 
   const value = useMemo<Office>(
@@ -145,9 +153,11 @@ export function OfficeProvider({
       setName,
       names,
       nameMe: (own) => me && setNames((known) => ({ ...known, [me.user_id]: own })),
+      marks,
+      setMarks,
       now,
     }),
-    [tenantId, agents, tasks, approvals, me, problem, name, names, now],
+    [tenantId, agents, tasks, approvals, me, problem, name, names, marks, now],
   );
   return <Context value={value}>{children}</Context>;
 }

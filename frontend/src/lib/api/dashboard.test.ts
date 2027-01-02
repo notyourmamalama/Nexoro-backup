@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { Notifications, TaskLists, type Part } from "../../components/dashboard-view";
 import { needsDecision, notices, requests } from "./dashboard";
+import { allRead, isUnread, type Marks } from "./notices";
 import type { Approval, Task } from "./tasks";
 
 const NOW = Date.parse("2026-12-05T12:00:00Z");
@@ -160,6 +161,45 @@ describe("notifications", () => {
     expect(list[0]).toMatchObject({ title: "Task t", path: "/approvals" });
     expect(list.find((n) => n.key === "failed:broke")?.text).toContain("rejected");
     expect(list.find((n) => n.key === "ready:done")?.path).toBe("/tasks/done");
+  });
+
+  it("marks what this person has not seen, and never a kind they switched off", () => {
+    const marks: Marks = { read_until: "2026-12-05T09:00:00Z", read: ["seen"], off: ["failed"] };
+    const at = (id: string, updated_at: string, over = {}) => task(id, { updated_at, ...over });
+    const tasks = [
+      at("new", "2026-12-05T09:00:01Z"),
+      at("before", "2026-12-05T08:59:59Z"),
+      at("seen", "2026-12-05T09:30:00Z"),
+      at("broke", "2026-12-05T09:30:00Z", { status: "failed" }),
+    ];
+    const waits = approval("old", { created_at: "2026-12-04T11:00:00Z" }); // older than the record
+    const list = notices(tasks, [waits], NOW, marks.off);
+    expect(list.filter((n) => isUnread(n, marks)).map((n) => n.id)).toEqual(["old", "new"]);
+    expect(list.map((n) => n.id)).not.toContain("broke");
+
+    const all = allRead(list);
+    expect(all).toEqual({ until: "2026-12-05T09:30:00Z", ids: ["old"] });
+    const after = { ...marks, read_until: all.until!, read: all.ids };
+    expect(list.some((n) => isUnread(n, after))).toBe(false);
+    const late = notices([at("late", "2026-12-05T09:30:01Z")], [], NOW); // arrived before the click
+    expect(isUnread(late[0], after)).toBe(true);
+
+    const show = (over: object) =>
+      renderToStaticMarkup(
+        createElement(Notifications, {
+          tenantId: "T",
+          tasks: ok(tasks),
+          approvals: ok([waits]),
+          now: NOW,
+          ...over,
+        }),
+      );
+    expect(show({ marks }).match(/New: /g)).toHaveLength(2);
+    expect(show({ marks })).toContain("Mark all as read");
+    expect(show({ marks: after })).not.toMatch(/New: |Mark all/);
+    expect(show({})).not.toMatch(/New: |Mark all/); // not known: shown as before, without marks
+    expect(show({ decides: false })).toContain("Waits for an owner&#x27;s approval");
+    expect(show({ decides: false })).not.toContain("your approval");
   });
 
   it("renders them with a link to the task or approval in this workspace", () => {

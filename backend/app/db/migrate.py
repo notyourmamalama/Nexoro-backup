@@ -62,6 +62,7 @@ from app.admin import lead_sql as admin_lead_sql
 from app.admin import member_sql as admin_member_sql
 from app.admin import monitor_sql as admin_monitor_sql
 from app.admin import name_sql as admin_name_sql
+from app.admin import notice_sql as admin_notice_sql
 from app.admin import people_sql as admin_people_sql
 from app.admin import permission_sql as admin_permission_sql
 from app.admin import plan_sql as admin_plan_sql
@@ -335,6 +336,11 @@ REVISIONS: tuple[Revision, ...] = (
         admin_people_sql.REVISION,
         admin_people_sql.upgrade_statements,
         admin_people_sql.downgrade_statements,
+    ),
+    Revision(
+        admin_notice_sql.REVISION,
+        admin_notice_sql.upgrade_statements,
+        admin_notice_sql.downgrade_statements,
     ),
 )
 BASE = "base"  # no revision applied

@@ -59,6 +59,8 @@ export const NOTICE_DAYS = 7;
 export type Notice = {
   /** one per approval and one per finished request, so a refresh never repeats one */
   key: string;
+  /** of the approval or the request */
+  id: string;
   kind: "approval" | "ready" | "failed";
   title: string;
   text: string;
@@ -68,12 +70,18 @@ export type Notice = {
 };
 
 /** What the customer should hear about: actions waiting for a decision, then requests that finished or failed in
- * the last week. Worked out on each read from the workspace's own tasks and approvals; nothing is stored, so there
- * is no read or dismissed state. */
-export function notices(tasks: Task[], approvals: Approval[], now: number): Notice[] {
+ * the last week, without the kinds this person switched off. Worked out on each read from the workspace's own tasks
+ * and approvals; only what a person has seen is stored (`./notices`). */
+export function notices(
+  tasks: Task[],
+  approvals: Approval[],
+  now: number,
+  off: readonly string[] = [],
+): Notice[] {
   const titles = new Map(tasks.map((t) => [t.id, t.title] as const));
   const waiting: Notice[] = needsDecision(approvals, now).map((a) => ({
     key: `approval:${a.id}`,
+    id: a.id,
     kind: "approval",
     title: titles.get(a.task_id) ?? "An action by one of your agents",
     text: "Needs your approval",
@@ -92,8 +100,10 @@ export function notices(tasks: Task[], approvals: Approval[], now: number): Noti
     const at = lastChange(final);
     if (now - Date.parse(at) > NOTICE_DAYS * 86_400_000) continue;
     const failed = final.status === "failed";
+    if (off.includes(failed ? "failed" : "ready")) continue;
     finished.push({
       key: `${failed ? "failed" : "ready"}:${task.id}`,
+      id: task.id,
       kind: failed ? "failed" : "ready",
       title: task.title,
       text: failed ? failureText(final.error_code) : "Result ready",

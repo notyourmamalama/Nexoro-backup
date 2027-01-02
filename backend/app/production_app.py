@@ -67,6 +67,7 @@ from app.knowledge.postgres import PostgresKnowledgeRepository
 from app.llm.config import ModelConfigError, load_model_settings
 from app.members import PostgresMembers
 from app.memory.postgres import PostgresRepository as PostgresMemoryRepository
+from app.notices import PostgresNotices
 from app.people import PostgresPeople
 from app.sandbox.postgres import PostgresSandboxRepository
 from app.sandbox.screen_view import client_from_environ
@@ -176,6 +177,7 @@ def build_api(environ: Mapping[str, str], engine: Engine, settings: Settings) ->
         workspace_names=PostgresWorkspaceNames(engine, signer),
         members=PostgresMembers(engine, signer),
         people=PostgresPeople(engine, signer),
+        notices=PostgresNotices(engine, signer),
     )
     # the verifier built from THESE settings, not whatever the process-wide cache would build
     app.dependency_overrides[get_token_verifier] = lambda: verifier

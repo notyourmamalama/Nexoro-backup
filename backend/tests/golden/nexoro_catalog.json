@@ -1036,6 +1036,9 @@
    false,
    [
     "created_at",
+    "notices_off",
+    "notices_read",
+    "notices_read_until",
     "role",
     "status",
     "tenant_id",
@@ -1048,6 +1051,9 @@
    "UPDATE",
    false,
    [
+    "notices_off",
+    "notices_read",
+    "notices_read_until",
     "role",
     "status"
    ]
@@ -3154,6 +3160,16 @@
   ],
   [
    "nexoro.memberships",
+   "memberships_notices_off_check",
+   "CHECK (((notices_off <@ ARRAY['ready'::text, 'failed'::text]) AND (cardinality(notices_off) <= 2)))"
+  ],
+  [
+   "nexoro.memberships",
+   "memberships_notices_read_check",
+   "CHECK ((cardinality(notices_read) <= 200))"
+  ],
+  [
+   "nexoro.memberships",
    "memberships_pkey",
    "PRIMARY KEY (user_id, tenant_id)"
   ],
@@ -4652,6 +4668,13 @@
    "nexoro_app"
   ],
   [
+   "nexoro_admin.choose_notices(p_off text[])",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
    "nexoro_admin.configure_agent(p_tenant uuid, p_agent uuid, p_instructions text, p_tier text, p_limit_mode text, p_token_limit bigint)",
    "nexoro_admin_definer",
    true,
@@ -4757,6 +4780,13 @@
    "nexoro_app"
   ],
   [
+   "nexoro_admin.notice_state()",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
    "nexoro_admin.people_names()",
    "nexoro_admin_definer",
    true,
@@ -4772,6 +4802,13 @@
   ],
   [
    "nexoro_admin.read_credential(p_tenant uuid, p_connection uuid)",
+   "nexoro_admin_definer",
+   true,
+   "{\"search_path=pg_catalog, pg_temp\"}",
+   "nexoro_app"
+  ],
+  [
+   "nexoro_admin.read_notices(p_until timestamp with time zone, p_ids uuid[])",
    "nexoro_admin_definer",
    true,
    "{\"search_path=pg_catalog, pg_temp\"}",

@@ -11,7 +11,10 @@ import { Icon, type IconName } from "@/components/icon";
 import { Retry } from "@/components/load-error";
 import { NOTICE_ACTION, NOTICE_LINK, NoticePage } from "@/components/notice-page";
 import { OfficeProvider, useOffice } from "@/components/office-provider";
+import { useGuard } from "@/components/use-guard";
+import { notices } from "@/lib/api/dashboard";
 import { workspaceLabel } from "@/lib/api/nexoro";
+import { getMarks, isUnread, markRead, type Marks } from "@/lib/api/notices";
 import { signOutAndLeave } from "@/lib/auth/session";
 
 type Item = readonly [path: string, label: string, icon: IconName];
@@ -110,7 +113,7 @@ function Items({ items, label }: { items: Item[]; label: string }) {
                   />
                   <span className={`ml-auto text-xs text-(--wait) ${label}`}>
                     {count}
-                    <span className="sr-only"> waiting for you</span>
+                    <span className="sr-only"> waiting</span>
                   </span>
                 </>
               ) : null}
@@ -220,12 +223,31 @@ const leave = (e: React.MouseEvent<HTMLElement>) => {
 };
 
 function Toolbar() {
-  const { tenantId, tasks, approvals, waiting, me, name, names, now } = useOffice();
+  const { tenantId, tasks, approvals, waiting, me, name, names, now, marks, setMarks } =
+    useOffice();
+  const { explain } = useGuard();
+  const [unsaved, setUnsaved] = useState<string | null>(null);
   const path = usePathname();
   const root = `/app/${tenantId}`;
   const role = useRole();
   const tools = useItems(TOOLS);
   const pages = useItems([...NAV, ...TOOLS]);
+  const unread = marks
+    ? notices(
+        tasks.state === "ok" ? tasks.data : [],
+        approvals.state === "ok" ? approvals.data : [],
+        now,
+        marks.off,
+      ).filter((n) => isUnread(n, marks)).length
+    : (waiting ?? 0); // what was seen is not known: at least say what waits
+  const keep = (next: Promise<Marks>) =>
+    next.then(
+      (saved) => {
+        setMarks(saved);
+        setUnsaved(null);
+      },
+      (e: unknown) => setUnsaved(explain(e, "Could not save what you have read.")),
+    );
   return (
     <header className="toolbar sticky top-0 z-20 flex h-17 shrink-0 items-center gap-2 border-b border-(--line) bg-(--canvas)/70 px-3 backdrop-blur-xl sm:gap-3 sm:px-5">
       <Drawer />
@@ -255,17 +277,40 @@ function Toolbar() {
         type="button"
         popoverTarget="notices"
         hidden={role === "viewer"}
-        aria-label={waiting ? `Notifications: ${waiting} waiting for you` : "Notifications"}
+        aria-label={
+          unread ? `Notifications: ${unread} ${marks ? "new" : "waiting"}` : "Notifications"
+        }
         title="Notifications"
         className={square}
       >
         <Icon name="bell" />
-        {waiting ? (
-          <span aria-hidden className="absolute top-2 right-2 size-2 rounded-full bg-(--wait)" />
+        {unread ? (
+          <span
+            aria-hidden
+            className="absolute top-0.5 right-0 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-(--accent) px-1 text-[0.6875rem] font-medium text-white"
+          >
+            {unread > 99 ? "99+" : unread}
+          </span>
         ) : null}
       </button>
-      <div id="notices" popover="auto" onClick={leave} className={menu}>
-        <Notifications tenantId={tenantId} tasks={tasks} approvals={approvals} now={now} />
+      <div
+        id="notices"
+        popover="auto"
+        onClick={leave}
+        // what was read on another device meanwhile; a failed look changes nothing
+        onToggle={(e) => e.newState === "open" && getMarks(tenantId).then(setMarks, () => {})}
+        className={menu}
+      >
+        <Notifications
+          tenantId={tenantId}
+          tasks={tasks}
+          approvals={approvals}
+          now={now}
+          marks={marks}
+          decides={role !== "member"}
+          onRead={(seen) => void keep(markRead(tenantId, seen))}
+          problem={unsaved}
+        />
       </div>
 
       <button

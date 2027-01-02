@@ -2,7 +2,15 @@
 
 import Link from "next/link";
 
-import { APPROVAL_ROWS, TASK_ROWS, notices, requests, type Request } from "../lib/api/dashboard";
+import {
+  APPROVAL_ROWS,
+  TASK_ROWS,
+  notices,
+  requests,
+  type Notice,
+  type Request,
+} from "../lib/api/dashboard";
+import { allRead, isUnread, type Marks } from "../lib/api/notices";
 import { plainTitle } from "../lib/api/task-view";
 import type { Approval, Task } from "../lib/api/tasks";
 
@@ -69,26 +77,55 @@ export function Notifications({
   tasks,
   approvals,
   now,
+  marks = null,
+  decides = true,
+  onRead = () => {},
+  problem = null,
 }: {
   tenantId: string;
   tasks: Part<Task[]>;
   approvals: Part<Approval[]>;
   now: number;
+  /** null while unknown: then nothing is marked as new */
+  marks?: Marks | null;
+  /** whether this person may approve */
+  decides?: boolean;
+  onRead?: (seen: { until?: string; ids: string[] }) => void;
+  /** why the last mark was not saved */
+  problem?: string | null;
 }) {
   const list = notices(
     tasks.state === "ok" ? tasks.data : [],
     approvals.state === "ok" ? approvals.data : [],
     now,
+    marks?.off,
   );
+  const unread = (n: Notice) => marks !== null && isUnread(n, marks);
   const waiting = list.filter((n) => n.kind === "approval");
   const finished = list.filter((n) => n.kind !== "approval");
   const loading = tasks.state === "loading" || approvals.state === "loading";
   const complete = tasks.state === "ok" && approvals.state === "ok";
   return (
     <section aria-labelledby="notifications">
-      <h2 id="notifications" className="mb-2 font-medium">
-        Notifications
-      </h2>
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <h2 id="notifications" className="font-medium">
+          Notifications
+        </h2>
+        {list.some(unread) ? (
+          <button
+            type="button"
+            onClick={() => onRead(allRead(list))}
+            className="-my-2 min-h-10 cursor-pointer text-sm underline underline-offset-4"
+          >
+            Mark all as read
+          </button>
+        ) : null}
+      </div>
+      {problem ? (
+        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+          {problem}
+        </p>
+      ) : null}
       {[tasks, approvals].map((part, i) =>
         part.state === "error" ? (
           <p key={i} role="alert" className="text-sm text-red-700 dark:text-red-400">
@@ -100,16 +137,32 @@ export function Notifications({
       {approvals.state === "ok" && waiting.length > 0 ? (
         <p className={muted} data-testid="approvals-count">
           {waiting.length}
-          {approvals.data.length >= APPROVAL_ROWS ? " or more" : ""} waiting for your approval
+          {approvals.data.length >= APPROVAL_ROWS ? " or more" : ""} waiting for{" "}
+          {decides ? "your" : "an owner's"} approval
         </p>
       ) : null}
       {list.length > 0 ? (
         <ul className="flex flex-col gap-1">
           {[...waiting.slice(0, SHOWN), ...finished.slice(0, SHOWN)].map((n) => (
             <li key={n.key} data-kind={n.kind}>
-              <Link href={`/app/${tenantId}${n.path}`} className={stacked}>
-                <span className="truncate">{plainTitle(n.title)}</span>
-                <span className="text-neutral-500">{n.text}</span>
+              <Link
+                href={`/app/${tenantId}${n.path}`}
+                onClick={() => unread(n) && onRead({ ids: [n.id] })}
+                className={stacked}
+              >
+                <span className="flex items-center gap-2">
+                  {unread(n) ? (
+                    <span className="size-2 shrink-0 rounded-full bg-(--accent)">
+                      <span className="sr-only">New: </span>
+                    </span>
+                  ) : null}
+                  <span className={`truncate ${unread(n) ? "font-semibold" : ""}`}>
+                    {plainTitle(n.title)}
+                  </span>
+                </span>
+                <span className="text-neutral-500">
+                  {n.kind === "approval" && !decides ? "Waits for an owner's approval" : n.text}
+                </span>
               </Link>
             </li>
           ))}
@@ -123,6 +176,15 @@ export function Notifications({
         <Link href={`/app/${tenantId}/approvals`} className="text-sm underline">
           Open approvals
         </Link>
+      ) : null}
+      {finished.length > SHOWN ? (
+        <p className={muted}>
+          Older ones are on the{" "}
+          <Link href={`/app/${tenantId}/tasks`} className="underline">
+            Tasks page
+          </Link>
+          .
+        </p>
       ) : null}
     </section>
   );

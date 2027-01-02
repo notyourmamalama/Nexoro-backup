@@ -66,7 +66,7 @@ it was run on (document, missing task, approvals, wrong address, invitation).
 - **Decision: what may a viewer see?** To let a viewer look at tasks and results, the server's permissions must change (its own task).
 - Fixed 2027-01-02 (owner approved): a lost connection no longer signs a person out. The sign-in ends only when the sign-in service refuses
   it; without an answer it is kept and the next try renews it. Covered by unit tests, not tried against the real service.
-- The notifications line in Settings goes when S10-T04 is built. Until then the "Not available yet" list is not empty, so this task is not done.
+- Done 2027-01-02: the "Not available yet" list is gone; Settings has real notification choices (`docs/S10-T04_NOTIFICATIONS_DESIGN.md`).
 
 ## Not checked
 A real phone; a screen reader; the crash page (not provoked); a desktop task with its picture; staging. Master Studio is not part of this task.

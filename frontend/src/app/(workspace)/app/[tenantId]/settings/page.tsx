@@ -4,15 +4,12 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 
 import { LoadError } from "@/components/load-error";
+import { NoticeChoices } from "@/components/notice-choices";
 import { useOffice } from "@/components/office-provider";
 import { useGuard } from "@/components/use-guard";
 import { ApiError } from "@/lib/api/client";
 import { setHidden } from "@/lib/api/first-steps";
 import { renameWorkspace, workspaceName } from "@/lib/api/nexoro";
-
-const UNAVAILABLE = [
-  ["Notification preferences", "Notifications appear in the bell; they cannot be tuned yet."],
-];
 
 /** The owner's form. Nothing is shown as saved before the server says so. */
 function RenameForm() {
@@ -72,7 +69,7 @@ function RenameForm() {
   );
 }
 
-/** What the platform can tell and change about this workspace today, and plainly what it cannot. */
+/** What the platform can tell and change about this workspace today. */
 export default function SettingsPage() {
   const { tenantId, me, name, problem } = useOffice();
   const role = me?.memberships.find((m) => m.tenant_id === tenantId)?.role;
@@ -143,19 +140,7 @@ export default function SettingsPage() {
         </ul>
       </section>
 
-      <section aria-labelledby="unavailable">
-        <h2 id="unavailable" className="mb-3 font-medium">
-          Not available yet
-        </h2>
-        <ul className="flex flex-col gap-3 text-sm text-(--muted)" data-testid="unavailable">
-          {UNAVAILABLE.map(([label, detail]) => (
-            <li key={label}>
-              {label}
-              <span className="block text-xs">{detail}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
+      {role && role !== "viewer" ? <NoticeChoices /> : null}
     </main>
   );
 }

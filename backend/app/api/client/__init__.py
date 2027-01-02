@@ -11,6 +11,7 @@ from app.api.client import (
     members,
     memory,
     monitoring,
+    notices,
     people,
     profile,
     sandbox,
@@ -26,6 +27,7 @@ router.include_router(tenant_me.router)
 router.include_router(profile.router)
 router.include_router(members.router)
 router.include_router(people.router)
+router.include_router(notices.router)
 router.include_router(agents.router)
 router.include_router(skills.router)
 router.include_router(memory.router)
