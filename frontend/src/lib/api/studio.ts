@@ -482,6 +482,22 @@ export const listWorkspaces = (status: string, limit: number, offset: number, on
   return apiFetch<WorkspaceList>(`/api/v1/admin/tenants?${query}`);
 };
 
+/** The whole list for a search, as the server cannot search by name. `read` is there for the test.
+ * shortcut: one audited read per 100 clients, let the server search past some 1,000 clients. */
+export const everyWorkspace = async (status: string, read = listWorkspaces) => {
+  const found = new Map<string, ClientRow>(); // a client created meanwhile moves rows to the next page: no doubles
+  for (let offset = 0; ; offset += 100) {
+    const page = await read(status, 100, offset);
+    for (const row of page.tenants) found.set(row.id, row);
+    if (page.tenants.length < 100) return { ...page, tenants: [...found.values()] };
+  }
+};
+
+export const matchingClients = (rows: ClientRow[], text: string) => {
+  const part = text.trim().toLowerCase();
+  return rows.filter((r) => r.id.includes(part) || r.name?.toLowerCase().includes(part));
+};
+
 export const renameClient = async (tenant: string, name: string): Promise<void> => {
   await apiBlob(`/api/v1/admin/tenants/${tenant}/name`, { method: "PUT", body: { name } });
 };

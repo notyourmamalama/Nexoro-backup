@@ -387,7 +387,7 @@ function Members({ children }: { children: React.ReactNode }) {
   return (
     <NoticePage
       title="You cannot open this workspace"
-      text="You are not a member of it, or the address is wrong. Ask its owner to invite you."
+      text="You are not a member of it, it is closed at the moment, or the address is wrong. Ask its owner. If you are the owner, ask Nexoro."
     >
       <Link href="/app" className={NOTICE_ACTION}>
         Your workspaces

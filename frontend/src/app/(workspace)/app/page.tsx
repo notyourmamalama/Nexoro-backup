@@ -44,8 +44,8 @@ export default function WorkspaceEntry() {
   if (me.memberships.length === 0) {
     return (
       <NoticePage
-        title="No workspace yet"
-        text="Your account is not a member of any workspace. Ask the owner for an invitation."
+        title="No workspace to open"
+        text="You are not a member of any workspace, or yours is closed at the moment. Ask its owner. If you are the owner, ask Nexoro."
       >
         <button type="button" onClick={() => void signOutAndLeave()} className={NOTICE_ACTION}>
           Sign out

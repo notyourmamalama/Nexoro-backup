@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "./client";
 import {
   accessChange,
+  type ClientRow,
+  everyWorkspace,
+  matchingClients,
   monitorPath,
   newEntitlements,
   newClient,
@@ -14,6 +17,37 @@ import {
   stopRequest,
   studioAccess,
 } from "./studio";
+
+describe("searching all clients", () => {
+  const rows: ClientRow[] = Array.from({ length: 205 }, (_, i) => ({
+    id: `id-${i}`,
+    name: i === 204 ? "Salon Ärmel" : null,
+    status: "active",
+    created_at: "2027-01-01T00:00:00Z",
+  }));
+
+  it("reads every page, without doubles when a client is added meanwhile", async () => {
+    const asked: number[] = [];
+    const list = await everyWorkspace("all", async (_status, limit, offset) => {
+      asked.push(offset);
+      const now = offset ? [{ ...rows[0], id: "new" }, ...rows] : rows;
+      return { active: 205, suspended: 0, tenants: now.slice(offset, offset + limit) };
+    });
+    expect(asked).toEqual([0, 100, 200]);
+    expect(list.tenants).toHaveLength(205);
+    expect(matchingClients(list.tenants, " ärm").map((r) => r.id)).toEqual(["id-204"]);
+  });
+
+  it("finds by part of the id, and a failed page is not a shorter list", async () => {
+    expect(matchingClients(rows, "ID-20")).toHaveLength(6);
+    await expect(
+      everyWorkspace("all", async (_s, limit, offset) => {
+        if (offset) throw new ApiError(503, "no");
+        return { active: 205, suspended: 0, tenants: rows.slice(0, limit) };
+      }),
+    ).rejects.toThrow();
+  });
+});
 
 describe("studioAccess", () => {
   it("opens the shell only for an answer that says staff", () => {
