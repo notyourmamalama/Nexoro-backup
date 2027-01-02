@@ -4,12 +4,13 @@ Guarded like every client route; the service decides who may see or change what.
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import AwareDatetime
 
 from app.agents.repository import AgentRepository
 from app.api.client.agents import get_agent_repository
 from app.api.deps import no_store, parse_tenant_id, require
+from app.continuity.safety import looks_secret
 from app.core.security.contracts import Permission, TenantPrincipal
 from app.core.security.infrastructure import InfrastructureReason, InfrastructureUnavailableError
 from app.files.models import file_out
@@ -49,6 +50,7 @@ router = APIRouter(
 Principal = Annotated[TenantPrincipal, Depends(require(Permission.TENANT_READ))]
 Limit = Annotated[int, Query(ge=1, le=200)]
 _NO_ID = UUID(int=0)
+Search = Annotated[str, Query(max_length=200, pattern="^[^\\x00]*$")]
 Subject = Annotated[str | None, Query(pattern=SUBJECT_PATTERN)]
 
 
@@ -92,8 +94,15 @@ def _uuid(raw: str) -> UUID:
 # ---------------------------------------------------------------------- memories
 
 
+def _refuse_secret(text: str) -> None:
+    """A note is given to agents and models, so it is no place for a password or a key."""
+    if looks_secret(text):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "looks_like_secret")
+
+
 @router.post("/memories", response_model=MemoryOut, status_code=status.HTTP_201_CREATED)
 def create_memory(principal: Principal, service: Service, body: MemoryCreate) -> MemoryOut:
+    _refuse_secret(body.content)
     return memory_out(service.create_memory(principal, body))
 
 
@@ -107,7 +116,12 @@ def list_memories(
     include_expired: bool = False,
     limit: Limit = 50,
     document: UUID | None = None,
+    q: Search = "",
+    before: AwareDatetime | None = None,
+    before_id: UUID = _NO_ID,
 ) -> list[MemoryOut]:
+    """The newest first. ``before`` and ``before_id`` (``created_at`` and id of the last note of a
+    page) give the next page."""
     rows = service.list_memories(
         principal,
         category=category,
@@ -116,6 +130,8 @@ def list_memories(
         include_expired=include_expired,
         limit=limit,
         document=document,
+        search=q.strip(),
+        before=None if before is None else (before, before_id),
     )
     return [memory_out(m) for m in rows]
 
@@ -131,6 +147,7 @@ def read_memory(memory_id: str, principal: Principal, service: Service) -> Memor
 def correct_memory(
     memory_id: str, principal: Principal, service: Service, body: MemoryCorrect
 ) -> MemoryOut:
+    _refuse_secret(body.content)
     return memory_out(service.correct_memory(principal, _uuid(memory_id), body))
 
 
@@ -161,7 +178,7 @@ def list_conversations(
     service: Service,
     subject_ref: Subject = None,
     limit: Limit = 50,
-    q: Annotated[str, Query(max_length=200, pattern="^[^\\x00]*$")] = "",
+    q: Search = "",
     before: AwareDatetime | None = None,
     before_id: UUID = _NO_ID,
 ) -> list[ConversationOut]:

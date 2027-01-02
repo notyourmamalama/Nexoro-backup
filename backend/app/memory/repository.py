@@ -35,7 +35,7 @@ from app.memory.models import (
 )
 from app.skills.errors import ConflictError
 
-ChatCursor = tuple[datetime, UUID]  # when the last chat of a page was last used, and its id
+Cursor = tuple[datetime, UUID]  # the last row of a page: the time it is ordered by, and its id
 
 
 @dataclass(frozen=True)
@@ -97,7 +97,11 @@ class MemoryRepository(Protocol):
         include_expired: bool,
         limit: int,
         document: UUID | None = None,
-    ) -> list[Memory]: ...
+        search: str = "",
+        before: Cursor | None = None,
+    ) -> list[Memory]:
+        """The newest first. ``search`` finds any part of the text, or its words in any order."""
+        ...
 
     def search_memories(
         self,
@@ -141,7 +145,7 @@ class MemoryRepository(Protocol):
         limit: int,
         *,
         search: str = "",
-        before: ChatCursor | None = None,
+        before: Cursor | None = None,
     ) -> list[Conversation]:
         """The last used first, chats without a message left out. ``search`` looks in names (any
         part) and in messages (whole words); ``before`` is the last chat of the page read before."""
@@ -341,6 +345,8 @@ class InMemoryRepository:
         include_expired: bool,
         limit: int,
         document: UUID | None = None,
+        search: str = "",
+        before: Cursor | None = None,
     ) -> list[Memory]:
         tenant = principal.tenant.tenant_id
         rows = [
@@ -352,8 +358,10 @@ class InMemoryRepository:
             and (status is None or m.status is status)
             and (include_expired or m.status is MemoryStatus.ARCHIVED or self._live(m))
             and (document is None or (m.source_ref or "").startswith(f"knowledge:{document}:v"))
+            and (not search or search.lower() in m.content.lower() or _matches(search, m.content))
+            and (before is None or (m.created_at, m.id) < before)
         ]
-        return sorted(rows, key=lambda m: (m.created_at, str(m.id)), reverse=True)[:limit]
+        return sorted(rows, key=lambda m: (m.created_at, m.id), reverse=True)[:limit]
 
     def search_memories(
         self,
@@ -474,7 +482,7 @@ class InMemoryRepository:
         limit: int,
         *,
         search: str = "",
-        before: ChatCursor | None = None,
+        before: Cursor | None = None,
     ) -> list[Conversation]:
         tenant = principal.tenant.tenant_id
         rows = [

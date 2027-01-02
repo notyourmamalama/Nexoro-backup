@@ -57,8 +57,8 @@ from app.memory.models import (
 )
 from app.memory.names import chat_name
 from app.memory.repository import (
-    ChatCursor,
     ClaimFence,
+    Cursor,
     MemoryRepository,
     NewMemory,
     StaleClaimError,
@@ -270,6 +270,8 @@ class MemoryService:
         include_expired: bool,
         limit: int,
         document: UUID | None = None,
+        search: str = "",
+        before: Cursor | None = None,
     ) -> list[Memory]:
         if not self._can_manage(principal):
             if category is not MemoryCategory.BUSINESS:
@@ -282,6 +284,8 @@ class MemoryService:
             include_expired=include_expired,
             limit=limit,
             document=document,
+            search=search,
+            before=before,
         )
 
     # ------------------------------------------------------------------ conversations
@@ -309,7 +313,7 @@ class MemoryService:
         limit: int,
         *,
         search: str = "",
-        before: ChatCursor | None = None,
+        before: Cursor | None = None,
     ) -> list[Conversation]:
         self._require_manage(principal)
         return self._repo.list_conversations(

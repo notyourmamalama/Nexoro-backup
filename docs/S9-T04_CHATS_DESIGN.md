@@ -42,7 +42,8 @@ so a name costs nothing and is there at once.
   find it again. Now the stored files go first. If one cannot be removed, the chat stays and the page says so. File uploads are switched off
   for clients today, so this concerns files made by agents.
 - **Stays:** tasks that came from it, with their results, and emails already sent. They are records of work that was done. Their link to
-  the chat disappears. Facts an agent remembered from the chat stay too; S9-T06 is about those.
+  the chat disappears. Notes (S9-T06) stay too; agents do not write notes
+  from chats by themselves today.
 - **While an agent is still working on a request from this chat,** deleting is refused: "Wait until the work is finished, or stop it first."
   Otherwise the answer would have nowhere to go.
 

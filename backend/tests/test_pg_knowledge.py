@@ -78,6 +78,8 @@ def test_approval_by_a_person_makes_a_verified_memory_and_a_decision_is_final(st
     assert memory.category is MemoryCategory.BUSINESS and memory.source_ref == f"knowledge:{source.id}:v1#{pending.evidence.section_id}"  # fmt: skip
     with pytest.raises(ConflictError):
         knowledge.approve(who, pending.id)
+    with pytest.raises(ConflictError):  # the decision names the note: it is stopped, not deleted
+        stack.memory.delete_memory(who, memory.id)
     with pytest.raises(ConflictError):
         knowledge.reject(who, pending.id)
 

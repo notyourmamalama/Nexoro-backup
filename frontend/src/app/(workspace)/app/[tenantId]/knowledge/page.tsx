@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { AskAnOwner, KnowledgeForm, MAIN_BUTTON, BUTTON } from "@/components/knowledge-form";
+import { KnowledgeTabs } from "@/components/knowledge-tabs";
 import { LoadError } from "@/components/load-error";
 import { useOffice } from "@/components/office-provider";
 import { useGuard } from "@/components/use-guard";
@@ -94,6 +95,7 @@ export default function KnowledgePage() {
           </button>
         ) : null}
       </header>
+      <KnowledgeTabs tenantId={tenantId} here="documents" />
       {viewer ? (
         <AskAnOwner />
       ) : (

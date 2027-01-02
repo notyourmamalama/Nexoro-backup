@@ -38,7 +38,7 @@ from app.memory.models import (
     Summary,
     SummaryCreate,
 )
-from app.memory.repository import ChatCursor, ClaimFence, NewMemory, StaleClaimError
+from app.memory.repository import ClaimFence, Cursor, NewMemory, StaleClaimError
 from app.skills.errors import ConflictError
 
 Row = Sequence[Any]
@@ -98,6 +98,10 @@ _ARCHIVE_MEMORY = (
     f"WHERE tenant_id = %s AND id = %s AND status = 'active' RETURNING {MEMORY}"
 )
 _DELETE_MEMORY = "DELETE FROM nexoro.memories WHERE tenant_id = %s AND id = %s RETURNING id"
+_SEARCH_MEMORY = (
+    "(pg_catalog.strpos(pg_catalog.lower(content), pg_catalog.lower(%s)) > 0 "
+    "OR content_tsv @@ pg_catalog.websearch_to_tsquery('simple', %s))"
+)
 
 _INSERT_CONVERSATION = (
     "INSERT INTO nexoro.conversations (id, tenant_id, agent_id, subject_ref, title, metadata, "
@@ -352,6 +356,8 @@ class PostgresRepository:
         include_expired: bool,
         limit: int,
         document: UUID | None = None,
+        search: str = "",
+        before: Cursor | None = None,
     ) -> list[Memory]:
         tenant = principal.tenant.tenant_id
         where: list[str] = ["tenant_id = %s"]
@@ -370,6 +376,12 @@ class PostgresRepository:
         if document is not None:
             where.append("source_ref LIKE %s")
             params.append(f"knowledge:{document}:v%")
+        if search:
+            where.append(_SEARCH_MEMORY)
+            params += [search, search]
+        if before is not None:
+            where.append("(created_at, id) < (%s, %s)")
+            params += before
         sql = (
             f"SELECT {MEMORY} FROM nexoro.memories WHERE {' AND '.join(where)} "
             "ORDER BY created_at DESC, id DESC LIMIT %s"
@@ -466,9 +478,12 @@ class PostgresRepository:
 
     def delete_memory(self, principal: TenantPrincipal, memory_id: UUID) -> bool:
         tenant = principal.tenant.tenant_id
-        rows: list[Row] = self._run(
-            principal, lambda c: _rows(c, _DELETE_MEMORY, (tenant, memory_id))
-        )
+        try:
+            rows: list[Row] = self._run(
+                principal, lambda c: _rows(c, _DELETE_MEMORY, (tenant, memory_id))
+            )
+        except TenantNotFoundError:  # a reference, here TO the note: a confirmed document fact
+            raise ConflictError from None
         return _one(rows) is not None
 
     # ------------------------------------------------------------------ conversations
@@ -517,7 +532,7 @@ class PostgresRepository:
         limit: int,
         *,
         search: str = "",
-        before: ChatCursor | None = None,
+        before: Cursor | None = None,
     ) -> list[Conversation]:
         tenant = principal.tenant.tenant_id
         where = "tenant_id = %s AND last_message_at IS NOT NULL"
