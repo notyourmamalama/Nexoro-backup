@@ -66,6 +66,8 @@ type Office = {
   /** how many approvals still need a person; null while unknown */
   waiting: number | null;
   me: Me | null;
+  /** why `me` or `name` could not be read; null while that is not so */
+  problem: string | null;
   /** the workspace's name; null when it has none or it could not be read */
   name: string | null;
   setName: (name: string) => void;
@@ -93,11 +95,13 @@ export function OfficeProvider({
   children: React.ReactNode;
 }) {
   const path = usePathname();
+  const { explain } = useGuard();
   // the pages that show agents at work follow closely; elsewhere only the bell and the badge need it
   const every = path === `/app/${tenantId}` || path.endsWith("/team") ? 5000 : 20_000;
   const [now, setNow] = useState(0);
   const [me, setMe] = useState<Me | null>(null);
   const [name, setName] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const [names, setNames] = useState<Names>({});
 
   const readAgents = useCallback(() => listAgents(tenantId), [tenantId]);
@@ -119,14 +123,14 @@ export function OfficeProvider({
   useEffect(() => {
     getMe()
       .then(setMe)
-      .catch(() => {}); // only hides the role; the lists report any real problem
+      .catch((e: unknown) => setProblem(explain(e, "Could not load your account.")));
     getWorkspaceName(tenantId)
       .then(setName)
-      .catch(() => {}); // the short id is shown instead
+      .catch((e: unknown) => setProblem(explain(e, "Could not load the workspace name.")));
     getNames(tenantId)
       .then(setNames)
       .catch(() => {}); // people are shown without a name
-  }, [tenantId]);
+  }, [tenantId, explain]);
 
   const value = useMemo<Office>(
     () => ({
@@ -136,13 +140,14 @@ export function OfficeProvider({
       approvals,
       waiting: approvals.state === "ok" ? needsDecision(approvals.data, now).length : null,
       me,
+      problem,
       name,
       setName,
       names,
       nameMe: (own) => me && setNames((known) => ({ ...known, [me.user_id]: own })),
       now,
     }),
-    [tenantId, agents, tasks, approvals, me, name, names, now],
+    [tenantId, agents, tasks, approvals, me, problem, name, names, now],
   );
   return <Context value={value}>{children}</Context>;
 }

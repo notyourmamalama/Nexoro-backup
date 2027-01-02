@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 
+import { BackLink } from "@/components/back-link";
+import { LoadError } from "@/components/load-error";
 import { ReplyAudit } from "@/components/reply-audit";
 import { useGuard } from "@/components/use-guard";
 import { getMe } from "@/lib/api/nexoro";
@@ -86,10 +88,10 @@ function Review() {
   const actions = review ? offered(review, role) : null;
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-10">
-      <Link href={`/app/${tenantId}/replies`} className="text-sm underline">
-        ← Replies to review
-      </Link>
-      {error ? (
+      <BackLink href={`/app/${tenantId}/replies`}>Replies</BackLink>
+      {error && review === null ? (
+        <LoadError page message={error} />
+      ) : error ? (
         <p role="alert" className="text-red-700 dark:text-red-400">
           {error}
         </p>

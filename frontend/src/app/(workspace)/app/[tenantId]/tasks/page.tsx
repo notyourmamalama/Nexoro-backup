@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 
+import { LoadError } from "@/components/load-error";
 import { useGuard } from "@/components/use-guard";
 import { listAgents, type Agent } from "@/lib/api/nexoro";
 import {
@@ -98,9 +99,6 @@ function Tasks() {
   const names = useMemo(() => new Map(agents.map((a) => [a.id, a.name])), [agents]);
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-10">
-      <Link href={`/app/${tenantId}`} className="text-sm underline">
-        ← Your workspace
-      </Link>
       <h1 className="text-2xl font-semibold tracking-tight">Task history</h1>
       <p className="text-sm text-neutral-600 dark:text-neutral-400">
         Everything your agents were asked to do, and where it stands. Open a task to see its result.
@@ -127,7 +125,9 @@ function Tasks() {
           </button>
         ))}
       </div>
-      {error ? (
+      {error && tasks === null ? (
+        <LoadError message={error} />
+      ) : error ? (
         <p role="alert" className="text-red-700 dark:text-red-400">
           {error}
         </p>

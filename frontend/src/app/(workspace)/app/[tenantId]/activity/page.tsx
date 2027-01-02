@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { LoadError } from "@/components/load-error";
 import { useOffice } from "@/components/office-provider";
 import { TASK_ROWS } from "@/lib/api/dashboard";
 import { activity } from "@/lib/api/office";
@@ -27,9 +28,7 @@ export default function ActivityPage() {
       {tasks.state === "loading" ? (
         <p className="text-sm text-(--muted)">Loading…</p>
       ) : tasks.state === "error" ? (
-        <p role="alert" className="text-red-700 dark:text-red-400">
-          {tasks.message}
-        </p>
+        <LoadError message={tasks.message} />
       ) : rows.length === 0 ? (
         <p className="text-sm text-(--muted)">
           Nothing has happened yet. Ask your Lead Agent for something to get started.

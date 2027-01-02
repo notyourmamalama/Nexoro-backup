@@ -9,9 +9,9 @@ const SEEN = "nexoro.opening";
 const PATIENCE_MS = 3000; // signing in never waits longer than this for the sky
 const SETTLED_FRAME_MS = 30; // soft, slow clouds need no more than 30 frames a second
 
-/** Once per tab, and never in the way of someone who came from a reset link. */
+/** Once per tab, and never in the way of someone who came from a link in an email. */
 function shouldPlay(): boolean {
-  if (window.location.pathname.endsWith("/reset")) return false;
+  if (/\/(reset|accept-invite)$/.test(window.location.pathname)) return false;
   try {
     return window.sessionStorage.getItem(SEEN) === null;
   } catch {

@@ -2,6 +2,7 @@
  * the API's own decimal strings: nothing is added up, converted or rounded here. */
 
 import type { Part } from "./dashboard-view";
+import { LoadError } from "./load-error";
 
 export type UsageRow = {
   category:
@@ -64,15 +65,14 @@ function Cost({ rows }: { rows: UsageRow[] }) {
 
 export function UsageView({ usage }: { usage: Part<UsageRow[]> }) {
   if (usage.state === "loading") return <p className="text-sm text-neutral-500">Loading…</p>;
-  if (usage.state === "error")
-    return (
-      <p role="alert" className="text-sm text-red-700 dark:text-red-400">
-        {usage.message}
-      </p>
-    );
+  if (usage.state === "error") return <LoadError message={usage.message} />;
   const rows = usage.data;
   if (rows.length === 0)
-    return <p className="text-sm text-neutral-500">No usage has been recorded yet.</p>;
+    return (
+      <p className="text-sm text-neutral-500">
+        No usage has been recorded yet. It appears here after the first task.
+      </p>
+    );
   return (
     <>
       <section aria-labelledby="used">

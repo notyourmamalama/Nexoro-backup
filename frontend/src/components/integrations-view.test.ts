@@ -66,7 +66,7 @@ describe("integrations", () => {
 
   it("offers an owner Connect when disconnected, with a hidden key field", () => {
     const html = render([]);
-    expect(html).toContain("Disconnected");
+    expect(html).toContain("Not connected");
     expect(html).toContain('type="password"');
     expect(html).toContain(">Connect</button>");
     expect(html).not.toContain("Yes, disconnect");
@@ -88,7 +88,7 @@ describe("integrations", () => {
 
   it("shows a revoked connection as disconnected", () => {
     const html = render([connection({ status: "revoked" })]);
-    expect(html).toContain("Disconnected");
+    expect(html).toContain("Not connected");
     expect(html).not.toContain("Yes, disconnect");
   });
 
@@ -219,7 +219,7 @@ describe("integrations", () => {
     expect(render([], { data: { state: "loading" } })).toContain("Loading…");
     const failed = render([], { data: { state: "error", message: "Could not load." } });
     expect(failed).toContain("Could not load.");
-    expect(failed).not.toContain("Disconnected");
+    expect(failed).not.toContain("Not connected");
   });
 });
 

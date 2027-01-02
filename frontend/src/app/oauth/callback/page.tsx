@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
+import { NOTICE_ACTION, NoticePage } from "@/components/notice-page";
 import { useGuard } from "@/components/use-guard";
 import { ApiError, apiFetch } from "@/lib/api/client";
 import { PENDING_TENANT, failureText, readCallback } from "@/lib/api/oauth";
@@ -44,11 +45,10 @@ export default function OAuthCallbackPage() {
   }, [explain]);
 
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 px-4 py-10">
-      <p role="status">{message}</p>
-      <Link href={back} className="text-sm underline">
+    <NoticePage title="Connect an account" text={message}>
+      <Link href={back} className={NOTICE_ACTION}>
         Back to Integrations
       </Link>
-    </main>
+    </NoticePage>
   );
 }

@@ -1,10 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+import { BackLink } from "@/components/back-link";
 import { AskAnOwner, BUTTON, KnowledgeForm, MAIN_BUTTON } from "@/components/knowledge-form";
+import { LoadError } from "@/components/load-error";
 import { useOffice } from "@/components/office-provider";
 import { useGuard } from "@/components/use-guard";
 import { ApiError } from "@/lib/api/client";
@@ -150,14 +151,7 @@ export default function DocumentPage() {
     }
   }
 
-  const back = (
-    <Link
-      href={`/app/${tenantId}/knowledge`}
-      className="self-start text-sm text-(--muted) underline-offset-4 hover:underline"
-    >
-      ← Knowledge
-    </Link>
-  );
+  const back = <BackLink href={`/app/${tenantId}/knowledge`}>Knowledge</BackLink>;
   const frame = "arrive mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-10";
   if (role === "viewer" || !data)
     return (
@@ -166,9 +160,7 @@ export default function DocumentPage() {
         {role === "viewer" ? (
           <AskAnOwner />
         ) : error ? (
-          <p role="alert" className="text-sm text-red-700">
-            {error}
-          </p>
+          <LoadError page message={error} />
         ) : (
           <p className="text-sm text-(--muted)">Loading…</p>
         )}
@@ -180,7 +172,7 @@ export default function DocumentPage() {
   const mine = role === "owner" || source.created_by === me?.user_id;
   const simple = found.filter((f) => !confirmedOther(f));
   const small =
-    "cursor-pointer whitespace-nowrap text-sm underline underline-offset-4 disabled:opacity-60";
+    "min-h-10 cursor-pointer whitespace-nowrap rounded-xl border border-(--line) px-3 text-sm transition-colors hover:bg-neutral-100 disabled:opacity-60";
   return (
     <main className={frame}>
       {back}
@@ -312,7 +304,7 @@ export default function DocumentPage() {
                           </p>
                         ) : null}
                       </div>
-                      <div className="flex gap-4">
+                      <div className="flex gap-2">
                         <button
                           type="button"
                           disabled={busy}

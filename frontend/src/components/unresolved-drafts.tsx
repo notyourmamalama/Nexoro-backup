@@ -74,9 +74,6 @@ export function UnresolvedDrafts({ tenantId }: { tenantId: string }) {
                 {d.state === "uncertain" ? "outcome unknown" : "attempt not finished"} ·{" "}
                 {new Date(d.updated_at).toLocaleString()}
               </span>
-              <span className="text-xs break-all text-neutral-500">
-                Thread {d.thread_id} · task {d.task_id} · connection {d.connection_id}
-              </span>
               {answer && <p className="text-sm break-words">{outcomeText(answer)}</p>}
               {!(answer && settled(answer)) && (
                 <div className="flex gap-2">

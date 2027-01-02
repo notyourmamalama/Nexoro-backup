@@ -40,7 +40,7 @@ export const removeMember = async (t: string, user: string): Promise<void> => {
 export const ROLES: Record<Role, string> = {
   owner: "Everything, including approvals, connections and the team",
   member: "Works with agents and tasks, cannot approve",
-  viewer: "Can only look",
+  viewer: "Can only see the agents",
 };
 
 const REFUSALS: Record<string, string> = {

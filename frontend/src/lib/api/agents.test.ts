@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   ACCESS_TEXT,
-  PLACEHOLDERS,
   agentStatus,
   assignable,
   buildTeam,
@@ -185,12 +184,6 @@ describe("what is claimed", () => {
       expect(text.length).toBeGreaterThan(10);
       expect(text.startsWith("Available")).toBe(reason === "ok");
     }
-  });
-
-  it("lists what is not built, so nothing is mistaken for a feature", () => {
-    expect(PLACEHOLDERS.map((p) => p.id)).toEqual(
-      expect.arrayContaining(["connect_account", "edit_permissions", "desktop"]),
-    );
   });
 });
 

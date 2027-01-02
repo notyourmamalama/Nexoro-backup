@@ -24,8 +24,28 @@ import {
 
 const MIN_LENGTH = 8;
 
-/** Where the emailed reset link lands: choose a new password, then go on signed in. */
-export function ResetPassword({ to }: { to: Destination }) {
+const WORDS = {
+  recovery: {
+    title: "Choose a new password.",
+    checking: "Checking your link…",
+    expired: "This reset link is not valid or has expired. Ask for a new one.",
+  },
+  invite: {
+    title: "Welcome to Nexoro.",
+    checking: "Checking your invitation…",
+    expired:
+      "This invitation is not valid or has expired. Ask the person who invited you to send a new one.",
+  },
+};
+
+/** Where the emailed link lands, for a reset or an invitation: choose a password, then go on signed in. */
+export function ResetPassword({
+  to,
+  link: kind = "recovery",
+}: {
+  to: Destination;
+  link?: keyof typeof WORDS;
+}) {
   const router = useRouter();
   const { home, signIn } = DESTINATIONS[to];
   const tokens = useRef<ReturnType<typeof inviteTokens>>(null);
@@ -36,10 +56,10 @@ export function ResetPassword({ to }: { to: Destination }) {
   const [codeFor, setCodeFor] = useState<string | null>(null); // the link's token, while its code is missing
 
   useEffect(() => {
-    tokens.current ??= inviteTokens(window.location.hash, "recovery");
+    tokens.current ??= inviteTokens(window.location.hash, kind);
     window.history.replaceState(null, "", window.location.pathname); // the tokens leave the address bar and history
     setState(typeof tokens.current === "object" && tokens.current ? "ready" : "expired");
-  }, []);
+  }, [kind]);
 
   async function save(link: Tokens) {
     setBusy(true);
@@ -78,9 +98,13 @@ export function ResetPassword({ to }: { to: Destination }) {
     <div className="lg-view">
       <Brand to={to} />
       <header>
-        <h1>Choose a new password.</h1>
-        {state === "checking" ? <p>Checking your link…</p> : null}
-        {state === "ready" ? <p>Use at least {MIN_LENGTH} characters.</p> : null}
+        <h1>{WORDS[kind].title}</h1>
+        {state === "checking" ? <p>{WORDS[kind].checking}</p> : null}
+        {state === "ready" ? (
+          <p>
+            {kind === "invite" ? "Choose a password. " : ""}Use at least {MIN_LENGTH} characters.
+          </p>
+        ) : null}
       </header>
       {state === "ready" ? (
         <form
@@ -91,7 +115,7 @@ export function ResetPassword({ to }: { to: Destination }) {
           }}
         >
           <PasswordField
-            label="New password"
+            label={kind === "invite" ? "Password" : "New password"}
             minLength={MIN_LENGTH}
             autoComplete="new-password"
             value={password}
@@ -101,9 +125,7 @@ export function ResetPassword({ to }: { to: Destination }) {
           <Submit busy={busy ? "Saving…" : null}>Set password and continue</Submit>
         </form>
       ) : null}
-      {state === "expired" ? (
-        <Note kind="info">This reset link is not valid or has expired. Ask for a new one.</Note>
-      ) : null}
+      {state === "expired" ? <Note kind="info">{WORDS[kind].expired}</Note> : null}
       <Link href={signIn} className="lg-link lg-back">
         Back to sign in
       </Link>

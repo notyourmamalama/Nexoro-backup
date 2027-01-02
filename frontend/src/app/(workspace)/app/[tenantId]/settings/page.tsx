@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 
+import { LoadError } from "@/components/load-error";
 import { useOffice } from "@/components/office-provider";
 import { useGuard } from "@/components/use-guard";
 import { ApiError } from "@/lib/api/client";
@@ -10,7 +11,6 @@ import { setHidden } from "@/lib/api/first-steps";
 import { renameWorkspace, workspaceName } from "@/lib/api/nexoro";
 
 const UNAVAILABLE = [
-  ["Workspace logo", "A workspace has a name only for now."],
   ["Notification preferences", "Notifications appear in the bell; they cannot be tuned yet."],
 ];
 
@@ -74,20 +74,29 @@ function RenameForm() {
 
 /** What the platform can tell and change about this workspace today, and plainly what it cannot. */
 export default function SettingsPage() {
-  const { tenantId, me, name } = useOffice();
+  const { tenantId, me, name, problem } = useOffice();
   const role = me?.memberships.find((m) => m.tenant_id === tenantId)?.role;
   const links = [
     ["/settings/account", "My account", "Your name, your password and signing out everywhere."],
     ...(role === "owner"
       ? [["/settings/members", "Team members", "Invite people, change their role or remove them."]]
       : []),
-    ["/integrations", "Integrations", "Connect or disconnect the accounts your agents may use."],
-    ["/usage", "Usage", "What this workspace has used."],
-    ["/team", "AI Workforce", "Open an agent to manage its skills and mailbox."],
+    ...(role && role !== "viewer"
+      ? [
+          [
+            "/integrations",
+            "Integrations",
+            "Connect or disconnect the accounts your agents may use.",
+          ],
+          ["/usage", "Usage", "What this workspace has used."],
+        ]
+      : []),
+    ["/team", "AI Workforce", "Open an agent to see its skills and mailbox."],
   ];
   return (
     <main className="arrive mx-auto flex w-full max-w-3xl flex-1 flex-col gap-10 px-4 py-10">
       <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+      {problem ? <LoadError message={problem} /> : null}
 
       <section aria-labelledby="workspace">
         <h2 id="workspace" className="mb-3 font-medium">
@@ -95,13 +104,11 @@ export default function SettingsPage() {
         </h2>
         <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[8rem_1fr]">
           <dt className="text-(--muted)">Name</dt>
-          <dd className="break-words">{name ?? "No name yet"}</dd>
+          <dd className="break-words">{name ?? (me && !problem ? "No name yet" : "…")}</dd>
           <dt className="text-(--muted)">Workspace id</dt>
           <dd className="font-mono text-xs break-all sm:leading-5">{tenantId}</dd>
           <dt className="text-(--muted)">Your role</dt>
           <dd className="capitalize">{role ?? "…"}</dd>
-          <dt className="text-(--muted)">Your account id</dt>
-          <dd className="font-mono text-xs break-all sm:leading-5">{me?.user_id ?? "…"}</dd>
         </dl>
         {role === "owner" && me ? (
           <>

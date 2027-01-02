@@ -25,6 +25,7 @@ function ended(): SignedOutError {
   return new SignedOutError();
 }
 
+const UNREACHABLE = "Nexoro cannot be reached. Check your internet connection.";
 const MESSAGES: Record<number, string> = {
   403: "You do not have access to this.",
   404: "That could not be found.",
@@ -49,7 +50,7 @@ async function send(path: string, init: Init, accept: string): Promise<Response>
   if (!token) throw ended();
   const doFetch = init.fetchImpl ?? globalThis.fetch.bind(globalThis);
   const blob = init.body instanceof Blob ? init.body : null;
-  const response = await doFetch(`${apiBaseUrl}${path}`, {
+  const request: RequestInit = {
     method: init.method ?? "GET",
     headers: {
       Accept: accept,
@@ -61,6 +62,9 @@ async function send(path: string, init: Init, accept: string): Promise<Response>
     body: init.body === undefined ? undefined : (blob ?? JSON.stringify(init.body)),
     cache: "no-store",
     signal: init.signal,
+  };
+  const response = await doFetch(`${apiBaseUrl}${path}`, request).catch((e: unknown) => {
+    throw init.signal?.aborted ? e : new Error(UNREACHABLE); // the browser's own words say nothing to a person
   });
   if (response.status === 401) throw ended();
   if (!response.ok) {
@@ -77,7 +81,10 @@ async function send(path: string, init: Init, accept: string): Promise<Response>
     }
     throw new ApiError(
       response.status,
-      MESSAGES[response.status] ?? `Request failed (${response.status}).`,
+      MESSAGES[response.status] ??
+        (response.status >= 500
+          ? "Something went wrong on our side. Please try again in a moment."
+          : `That was not accepted (${response.status}). Check it and try again.`),
       code,
     );
   }

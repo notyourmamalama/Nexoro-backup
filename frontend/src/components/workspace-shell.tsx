@@ -3,11 +3,13 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { CommandSearch } from "@/components/command-search";
 import { Notifications } from "@/components/dashboard-view";
 import { Icon, type IconName } from "@/components/icon";
+import { Retry } from "@/components/load-error";
+import { NOTICE_ACTION, NOTICE_LINK, NoticePage } from "@/components/notice-page";
 import { OfficeProvider, useOffice } from "@/components/office-provider";
 import { workspaceLabel } from "@/lib/api/nexoro";
 import { signOutAndLeave } from "@/lib/auth/session";
@@ -28,6 +30,16 @@ const TOOLS: Item[] = [
   ["/integrations", "Integrations", "integrations"],
   ["/usage", "Usage", "usage"],
 ];
+
+/** All the server lets a viewer read. Only for the menu and the wording: the server decides. */
+const VIEWER = ["/team", "/settings"];
+const useRole = () => {
+  const { tenantId, me } = useOffice();
+  return me?.memberships.find((m) => m.tenant_id === tenantId)?.role;
+};
+function useItems(items: Item[]): Item[] {
+  return useRole() === "viewer" ? items.filter(([suffix]) => VIEWER.includes(suffix)) : items;
+}
 
 // Whether the sidebar is narrow, remembered in this browser.
 const KEY = "nexoro.sidebar";
@@ -71,11 +83,12 @@ function Mark({ size }: { size: number }) {
 /** `label` is the class of every label, so the caller decides when they show. */
 function Items({ items, label }: { items: Item[]; label: string }) {
   const { tenantId, waiting } = useOffice();
+  const shown = useItems(items);
   const path = usePathname();
   const root = `/app/${tenantId}`;
   return (
     <ul className="flex flex-col gap-1">
-      {items.map(([suffix, text, icon]) => {
+      {shown.map(([suffix, text, icon]) => {
         const href = `${root}${suffix}`;
         const here = suffix ? path === href || path.startsWith(`${href}/`) : path === root;
         const count = suffix === "/approvals" && waiting ? waiting : 0;
@@ -210,12 +223,14 @@ function Toolbar() {
   const { tenantId, tasks, approvals, waiting, me, name, names, now } = useOffice();
   const path = usePathname();
   const root = `/app/${tenantId}`;
-  const role = me?.memberships.find((m) => m.tenant_id === tenantId)?.role;
+  const role = useRole();
+  const tools = useItems(TOOLS);
+  const pages = useItems([...NAV, ...TOOLS]);
   return (
     <header className="toolbar sticky top-0 z-20 flex h-17 shrink-0 items-center gap-2 border-b border-(--line) bg-(--canvas)/70 px-3 backdrop-blur-xl sm:gap-3 sm:px-5">
       <Drawer />
       <nav aria-label="Tools" className="hidden gap-2 md:flex">
-        {TOOLS.map(([suffix, text, icon]) => {
+        {tools.map(([suffix, text, icon]) => {
           const here = path.startsWith(`${root}${suffix}`);
           return (
             <Link
@@ -233,12 +248,13 @@ function Toolbar() {
       </nav>
 
       <div className="flex flex-1 justify-end sm:justify-center">
-        <CommandSearch pages={[...NAV, ...TOOLS].map(([p, label]) => [p, label] as const)} />
+        <CommandSearch pages={pages.map(([p, label]) => [p, label] as const)} />
       </div>
 
       <button
         type="button"
         popoverTarget="notices"
+        hidden={role === "viewer"}
         aria-label={waiting ? `Notifications: ${waiting} waiting for you` : "Notifications"}
         title="Notifications"
         className={square}
@@ -318,18 +334,66 @@ function Toolbar() {
   );
 }
 
+/** An address of a workspace this person is not in: one message, not an empty office. The server refuses it anyway. */
+function Members({ children }: { children: React.ReactNode }) {
+  const { tenantId, me } = useOffice();
+  if (!me || me.memberships.some((m) => m.tenant_id === tenantId)) return children;
+  return (
+    <NoticePage
+      title="You cannot open this workspace"
+      text="You are not a member of it, or the address is wrong. Ask its owner to invite you."
+    >
+      <Link href="/app" className={NOTICE_ACTION}>
+        Your workspaces
+      </Link>
+      <button type="button" onClick={() => void signOutAndLeave()} className={NOTICE_LINK}>
+        Sign out
+      </button>
+    </NoticePage>
+  );
+}
+
+/** A page whose data the server keeps from viewers: said once, instead of an error for each part of it. */
+function Page({ children }: { children: React.ReactNode }) {
+  const { tenantId } = useOffice();
+  const role = useRole();
+  const path = usePathname();
+  const root = `/app/${tenantId}`;
+  if (role !== "viewer" || VIEWER.some((p) => path.startsWith(`${root}${p}`))) return children;
+  return (
+    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-start gap-4 px-4 py-10">
+      <h1 className="text-2xl font-semibold tracking-tight">You can view the team</h1>
+      <p className="text-sm text-(--muted)">
+        Your role is viewer: you see the agents of this workspace, but not its tasks, conversations
+        or approvals. Ask an owner to make you a member if you need them.
+      </p>
+      <Link
+        href={`${root}/team`}
+        className="inline-flex min-h-10 items-center rounded-xl bg-(--accent) px-4 text-sm font-medium text-white"
+      >
+        Open AI Workforce
+      </Link>
+    </main>
+  );
+}
+
 /** The frame around every page of one client workspace. */
 export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   const { tenantId } = useParams<{ tenantId: string }>();
+  const [attempt, setAttempt] = useState(0); // a new one starts the office and its page afresh
   return (
-    <OfficeProvider key={tenantId} tenantId={tenantId}>
-      <div className="flex flex-1">
-        <Sidebar />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <Toolbar />
-          {children}
-        </div>
-      </div>
-    </OfficeProvider>
+    <Retry value={() => setAttempt((n) => n + 1)}>
+      <OfficeProvider key={`${tenantId}/${attempt}`} tenantId={tenantId}>
+        <Members>
+          <div className="flex flex-1">
+            <Sidebar />
+            <div className="flex min-w-0 flex-1 flex-col">
+              <Toolbar />
+              <Page>{children}</Page>
+            </div>
+          </div>
+        </Members>
+      </OfficeProvider>
+    </Retry>
   );
 }

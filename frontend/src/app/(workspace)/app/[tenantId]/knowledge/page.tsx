@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { AskAnOwner, KnowledgeForm, MAIN_BUTTON, BUTTON } from "@/components/knowledge-form";
+import { LoadError } from "@/components/load-error";
 import { useOffice } from "@/components/office-provider";
 import { useGuard } from "@/components/use-guard";
 import {
@@ -98,7 +99,9 @@ export default function KnowledgePage() {
       ) : (
         <>
           {adding ? <KnowledgeForm onSave={add} onCancel={() => setAdding(false)} /> : null}
-          {error ? (
+          {error && !loaded ? (
+            <LoadError message={error} />
+          ) : error ? (
             <p role="alert" className="text-sm text-red-700">
               {error}
             </p>

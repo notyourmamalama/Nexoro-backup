@@ -8,6 +8,14 @@ const nextConfig: NextConfig = {
   logging: { incomingRequests: { ignore: [/^\/oauth\/callback/] } },
   headers: async () => [
     {
+      // No other website may show Nexoro inside its own page and lead a click onto "Approve".
+      source: "/:path*",
+      headers: [
+        { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+        { key: "X-Frame-Options", value: "DENY" },
+      ],
+    },
+    {
       source: "/oauth/callback",
       headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
     },

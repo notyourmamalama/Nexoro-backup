@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { FileCard } from "@/components/attachments";
+import { LoadError } from "@/components/load-error";
 import { useOffice } from "@/components/office-provider";
 import { useGuard } from "@/components/use-guard";
 import type { FileInfo } from "@/lib/api/files";
@@ -77,7 +78,7 @@ export default function FilesPage() {
       <header className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold tracking-tight">Files</h1>
         <p className="text-sm text-(--muted)">
-          Documents you gave your office and reports it produced.
+          Reports your agents made and documents from your conversations.
         </p>
       </header>
       {withFiles.map(({ conversation, files }) => (
@@ -97,14 +98,12 @@ export default function FilesPage() {
       ))}
       {conversations && withFiles.length === 0 ? (
         <p className="text-sm text-(--muted)">
-          {left > 0 ? `No files in your ${looked} newest conversations.` : "No files yet."}
+          {left > 0
+            ? `No files in your ${looked} newest conversations.`
+            : "No files yet. Ask your Lead Agent for a report, and it appears here."}
         </p>
       ) : null}
-      {error ? (
-        <p role="alert" className="text-red-700 dark:text-red-400">
-          {error}
-        </p>
-      ) : null}
+      {error ? <LoadError message={error} /> : null}
       {busy ? (
         <p className="text-sm text-(--muted)">Loading…</p>
       ) : left > 0 ? (

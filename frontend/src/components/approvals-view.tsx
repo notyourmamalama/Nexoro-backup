@@ -11,6 +11,7 @@ import type { Agent, Membership } from "../lib/api/nexoro";
 import type { ReplyProposal } from "../lib/api/reply-view";
 import type { Approval, Task } from "../lib/api/tasks";
 import type { Part } from "./dashboard-view";
+import { LoadError } from "./load-error";
 import { ScreenReview } from "./screen-review";
 
 export type Inbox = {
@@ -179,12 +180,7 @@ export function ApprovalsView({
     </p>
   ) : null;
   if (data.state === "loading") return <p className="text-sm text-neutral-500">Loading…</p>;
-  if (data.state === "error")
-    return (
-      <p role="alert" className="text-sm text-red-700 dark:text-red-400">
-        {data.message}
-      </p>
-    );
+  if (data.state === "error") return <LoadError message={data.message} />;
   const inbox = data.data;
   const decided = inbox.recent.filter((a) => a.status !== "pending").slice(0, 10);
   return (
@@ -195,7 +191,9 @@ export function ApprovalsView({
           Waiting
         </h2>
         {inbox.pending.length === 0 ? (
-          <p className="text-sm text-neutral-500">Nothing is waiting for approval.</p>
+          <p className="text-sm text-neutral-500">
+            Nothing is waiting for approval. When an agent needs your yes, it asks here.
+          </p>
         ) : (
           <ul className="flex flex-col gap-3">
             {inbox.pending.map((a) => (
@@ -226,7 +224,7 @@ export function ApprovalsView({
                   {taskTitle(inbox, a.task_id)}
                 </Link>
                 <span className={quiet}>
-                  {decisionState(a, inbox.now)} · {a.tool_id}
+                  {decisionState(a, inbox.now)}
                   {a.decided_at
                     ? ` · by ${a.decided_by === inbox.viewer.userId ? "you" : ((a.decided_by && inbox.names[a.decided_by]) ?? "another owner")} ${new Date(a.decided_at).toLocaleString()}`
                     : ""}

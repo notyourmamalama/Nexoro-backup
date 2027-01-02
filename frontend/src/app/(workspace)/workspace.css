@@ -37,6 +37,11 @@
   font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
 
+/* a long address or word from an email or a title never makes a page wider than the phone */
+.office main {
+  overflow-wrap: anywhere;
+}
+
 @layer base {
   .office :focus-visible {
     outline: 2px solid var(--accent);

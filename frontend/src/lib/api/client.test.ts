@@ -50,6 +50,27 @@ describe("an ended session", () => {
   });
 });
 
+describe("a request that fails", () => {
+  it("says so in words a person can use, never the browser's", async () => {
+    const { apiFetch } = await setup();
+    const offline = async () => {
+      throw new TypeError("Failed to fetch");
+    };
+    await expect(apiFetch("/x", { fetchImpl: offline })).rejects.toThrow("cannot be reached");
+    await expect(apiFetch("/x", { fetchImpl: answer(500) })).rejects.toThrow("on our side");
+    await expect(apiFetch("/x", { fetchImpl: answer(422) })).rejects.toThrow("not accepted");
+  });
+
+  it("stays recognisable when the page itself gave up", async () => {
+    const { apiFetch } = await setup();
+    const gaveUp = new DOMException("stopped", "AbortError");
+    const fetchImpl = async () => {
+      throw gaveUp;
+    };
+    await expect(apiFetch("/x", { fetchImpl, signal: AbortSignal.abort() })).rejects.toBe(gaveUp);
+  });
+});
+
 describe("a download and the next account", () => {
   it("sends nothing from an expired session and leaves", async () => {
     const { replace, apiBlob, SignedOutError } = await setup(0);

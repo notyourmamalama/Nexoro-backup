@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, ViewTransition } from "react";
 
 import { AgentMark, StatusLine } from "@/components/agent-mark";
 import { AgentPanel } from "@/components/agent-panel";
+import { LoadError } from "@/components/load-error";
 import { useOffice } from "@/components/office-provider";
 import type { Agent } from "@/lib/api/nexoro";
 import {
@@ -141,7 +143,9 @@ function Lead({
 /** The client's AI office: the Lead Agent on top, its specialists beneath, joined by lines that light up when work is
  * handed over. Selecting anyone opens their panel. */
 export function Workforce() {
-  const { tenantId, agents, tasks: read } = useOffice();
+  const { tenantId, agents, tasks: read, me } = useOffice();
+  const viewer = me?.memberships.find((m) => m.tenant_id === tenantId)?.role === "viewer";
+  const router = useRouter();
   const [selected, setSelected] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
 
@@ -154,12 +158,14 @@ export function Workforce() {
     return <p className="py-24 text-center text-sm text-(--muted)">Opening your office…</p>;
   if (agents.state === "error")
     return (
-      <p role="alert" className="py-24 text-center text-red-700 dark:text-red-400">
-        {agents.message}
-      </p>
+      <div className="grid justify-center py-24">
+        <LoadError message={agents.message} />
+      </div>
     );
 
   const show = (id: string) => {
+    // the panel is for talking and following work, which a viewer may not do
+    if (viewer) return router.push(`/app/${tenantId}/team/${id}`);
     setSelected(id);
     setOpen(true);
   };
@@ -218,7 +224,7 @@ export function Workforce() {
         )}
       </div>
 
-      {read.state === "error" ? (
+      {read.state === "error" && !viewer ? (
         <p role="alert" className="mt-6 text-center text-sm text-(--wait)">
           What your agents are doing could not be read just now. {read.message}
         </p>

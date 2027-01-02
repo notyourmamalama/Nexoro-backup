@@ -137,7 +137,7 @@ export function builtinCapabilities(agent: Agent): Capability[] {
     {
       id: "converse",
       label: "Answer in a conversation",
-      detail: "Replies to the customer using the workspace's language model.",
+      detail: "Replies to you in the chat.",
     },
   ];
   if (agent.coordinator) {
@@ -146,19 +146,17 @@ export function builtinCapabilities(agent: Agent): Capability[] {
       {
         id: "delegate_task",
         label: "Delegate work to specialists",
-        detail:
-          "Hands a task to a specialist, follows its progress, and consolidates the results into one answer.",
+        detail: "Hands each part to the right agent, follows it and gives you one answer.",
       },
       {
         id: "create_report",
         label: "Create a PDF report",
-        detail:
-          "Writes a report from verified findings and attaches it to the reply. Cites only pages that exist.",
+        detail: "Writes a report from checked facts and attaches it to the answer.",
       },
       {
         id: "read_documents",
         label: "Read attached documents",
-        detail: "Reads uploaded PDF and text files, and says when a document was only partly read.",
+        detail: "Reads PDF and text files, and says when it could read only a part.",
       },
     ];
   }
@@ -166,36 +164,16 @@ export function builtinCapabilities(agent: Agent): Capability[] {
     ...common,
     {
       id: "delegated_work",
-      label: "Work on tasks the Lead delegates",
-      detail: "Receives a task from the Lead and returns a result for it to consolidate.",
+      label: "Work on tasks from the Lead Agent",
+      detail: "Does its part and gives the result back to the Lead Agent.",
     },
     {
       id: "document_findings",
-      label: "Report document findings with evidence",
-      detail:
-        "When given a document, returns findings with page and quote; the platform checks each quote against the page.",
+      label: "Find facts in documents",
+      detail: "Names the page and the words each fact comes from, and Nexoro checks them.",
     },
   ];
 }
-
-/** Not built yet: shown so nobody assumes they exist. */
-export const PLACEHOLDERS: Capability[] = [
-  {
-    id: "connect_account",
-    label: "Connecting an account from this page",
-    detail: "Use the Integrations page; this list only reports status.",
-  },
-  {
-    id: "edit_permissions",
-    label: "Changing an agent's permissions",
-    detail: "Permissions are displayed here and cannot be edited from the workspace yet.",
-  },
-  {
-    id: "desktop",
-    label: "A permanent desktop or live screen for the agent",
-    detail: "Not available.",
-  },
-];
 
 export const ACCESS_TEXT: Record<AccessReason, string> = {
   ok: "Available: a connected account is granted to this agent.",

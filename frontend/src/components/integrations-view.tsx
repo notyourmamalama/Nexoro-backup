@@ -6,6 +6,7 @@ import type { FormEvent } from "react";
 import type { Connection, Connector } from "../lib/api/agents";
 import type { Membership } from "../lib/api/nexoro";
 import type { Part } from "./dashboard-view";
+import { LoadError } from "./load-error";
 
 export type IntegrationConnector = Connector & {
   auth_type: "oauth2" | "api_key";
@@ -153,12 +154,7 @@ export function IntegrationsView({
   onAuthorize: (connector: IntegrationConnector, connection?: IntegrationConnection) => void;
 }) {
   if (data.state === "loading") return <p className="text-sm text-neutral-500">Loading…</p>;
-  if (data.state === "error")
-    return (
-      <p role="alert" className="text-sm text-red-700 dark:text-red-400">
-        {data.message}
-      </p>
-    );
+  if (data.state === "error") return <LoadError message={data.message} />;
   const { connectors, connections, revocations, access = {} } = data.data;
   if (connectors.length === 0)
     return <p className="text-sm text-neutral-500">No integrations are available yet.</p>;
@@ -187,11 +183,9 @@ export function IntegrationsView({
             <p className={quiet}>{connector.description}</p>
             {mine.length === 0 ? (
               <>
-                <p data-testid="state">Disconnected</p>
-                {!byKey && connector.auth_type === "api_key" ? (
-                  <p className={quiet}>Connecting this from the app is not available yet.</p>
-                ) : !connector.configured ? (
-                  <p className={quiet}>This service is not set up on this installation.</p>
+                <p data-testid="state">Not connected</p>
+                {(!byKey && connector.auth_type === "api_key") || !connector.configured ? (
+                  <p className={quiet}>Ask Nexoro to connect this for you.</p>
                 ) : !byKey ? (
                   viewer.role === "owner" || viewer.role === "member" ? (
                     <>

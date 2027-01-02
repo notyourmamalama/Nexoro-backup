@@ -43,8 +43,15 @@ describe("the web server's request log", () => {
   });
 
   it("sends no Referer from the callback page", async () => {
-    const [rule] = await nextConfig.headers!();
-    expect(rule.source).toBe("/oauth/callback");
-    expect(rule.headers).toContainEqual({ key: "Referrer-Policy", value: "no-referrer" });
+    const rule = (await nextConfig.headers!()).find((r) => r.source === "/oauth/callback");
+    expect(rule?.headers).toContainEqual({ key: "Referrer-Policy", value: "no-referrer" });
+  });
+
+  it("lets no other website show any page inside its own", async () => {
+    const rule = (await nextConfig.headers!()).find((r) => r.source === "/:path*");
+    expect(rule?.headers).toEqual([
+      { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+      { key: "X-Frame-Options", value: "DENY" },
+    ]);
   });
 });

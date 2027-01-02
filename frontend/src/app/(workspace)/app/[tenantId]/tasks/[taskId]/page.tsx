@@ -5,6 +5,8 @@ import { useParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
 import { FileCard } from "@/components/attachments";
+import { BackLink } from "@/components/back-link";
+import { LoadError } from "@/components/load-error";
 import { StopTask } from "@/components/stop-task";
 import { TaskActivity } from "@/components/task-activity";
 import { useGuard } from "@/components/use-guard";
@@ -110,13 +112,14 @@ function TaskDetail() {
 
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-10">
-      <Link href={`/app/${tenantId}/tasks`} className="text-sm underline">
-        ← Task history
-      </Link>
-      {error ? (
+      <BackLink href={`/app/${tenantId}/tasks`}>Tasks</BackLink>
+      {error && task !== null ? (
         <p role="alert" className="text-red-700 dark:text-red-400">
           {error}
         </p>
+      ) : null}
+      {error && task === null ? (
+        <LoadError page message={error} />
       ) : task === null || result === null ? (
         <p className="text-sm text-neutral-500">Loading…</p>
       ) : (

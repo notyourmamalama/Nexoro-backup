@@ -135,7 +135,7 @@ export function ExternalIdentity({
   if (denied || !canRead) {
     return (
       <p className="text-sm text-neutral-500">
-        Only owners and members can see an agent&apos;s external identity.
+        Only owners and members can see an agent&apos;s mailbox.
       </p>
     );
   }
@@ -145,10 +145,6 @@ export function ExternalIdentity({
   const activity = providerActivity(identity.recent_executions);
   return (
     <div className="flex flex-col gap-3 text-sm" data-testid="external-identity" data-state={state}>
-      <p>
-        <span className="font-medium">Provider:</span> Agent Identity (agent-identity.dev){" "}
-        <span className="text-xs text-neutral-500">· this agent keeps its Nexoro identity</span>
-      </p>
       <p data-testid="identity-state">{STATE_TEXT[state]}</p>
 
       {mailbox ? (
@@ -158,26 +154,20 @@ export function ExternalIdentity({
             <span data-testid="mailbox-address">{mailbox.address}</span>
           </p>
           <ul className="ml-4 list-disc text-xs text-neutral-600 dark:text-neutral-400">
-            <li>Read its mailbox: available inside a task that carries the tool.</li>
-            <li>Prepare drafts: available inside a task that carries the tool.</li>
+            <li>It can read this mailbox and prepare drafts when a task needs it.</li>
             <li>
-              Send: {mailbox.can_send ? "permitted, but" : "not permitted for this agent; and"}{" "}
-              every send needs an owner&apos;s approval of the exact message.
+              Sending is {mailbox.can_send ? "on" : "off"}. Every email needs an owner&apos;s yes to
+              the exact message.
             </li>
-            <li>Phone, secrets vault and agent-to-agent: not enabled.</li>
           </ul>
-          <p className="text-xs text-neutral-500">
-            Requests typed in the chat carry no tools, so the agent does not use this mailbox from
-            chat.
-          </p>
         </div>
       ) : null}
 
       {isOwner && state === "not_connected" ? (
         <form onSubmit={connect} className="flex flex-col gap-2">
           <label className="text-xs text-neutral-600 dark:text-neutral-400" htmlFor="aid-key">
-            Organisation API key from your Agent Identity account (stored encrypted on the server;
-            never shown to agents or in this page again)
+            Organisation key from your Agent Identity account. It is stored encrypted, and neither
+            your agents nor this page show it again.
           </label>
           <input
             id="aid-key"
@@ -196,12 +186,11 @@ export function ExternalIdentity({
       {isOwner && state === "not_provisioned" && canProvisionIdentity(agent.name) ? (
         <form onSubmit={provision} className="flex flex-col gap-2">
           <p className="text-xs text-neutral-600 dark:text-neutral-400">
-            Creates one real identity at the provider for {agent.name}, with the mailbox name{" "}
+            Creates an email address for {agent.name} that begins with{" "}
             <span className="font-mono" data-testid="fixed-handle">
               {suggestHandle(agent.name)}
-            </span>{" "}
-            (the name stays reserved at the provider for good, even if the identity is suspended).
-            Sending stays off. Pressing it again reuses the same mailbox.
+            </span>
+            . The name cannot be changed later. Sending stays off.
           </p>
           <button type="submit" disabled={busy} className={`${button} self-start`}>
             Create mailbox for {agent.name}
@@ -236,9 +225,9 @@ export function ExternalIdentity({
             Check mailbox now
           </button>
           <div>
-            <p className="font-medium">Recent inbound mail</p>
+            <p className="font-medium">Newest emails received</p>
             {events.length === 0 ? (
-              <p className="text-xs text-neutral-500">None stored yet.</p>
+              <p className="text-xs text-neutral-500">None yet.</p>
             ) : (
               <ul className="text-xs" data-testid="inbound-events">
                 {events.map((e) => (
@@ -253,15 +242,14 @@ export function ExternalIdentity({
       ) : null}
 
       <div>
-        <p className="font-medium">Recent provider activity</p>
+        <p className="font-medium">What it did with its mailbox</p>
         {activity.length === 0 ? (
-          <p className="text-xs text-neutral-500">No tool calls yet.</p>
+          <p className="text-xs text-neutral-500">Nothing yet.</p>
         ) : (
           <ul className="text-xs" data-testid="provider-activity">
             {activity.map((e) => (
               <li key={e.id}>
-                {e.tool_id.replace("agentidentity.", "")} · {e.status}
-                {e.error_code ? ` (${e.error_code})` : ""} ·{" "}
+                {e.tool_id.replace("agentidentity.", "").replace(/[._]/g, " ")} · {e.status} ·{" "}
                 {new Date(e.created_at).toLocaleString()}
               </li>
             ))}

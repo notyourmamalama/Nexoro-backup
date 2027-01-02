@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 
+import { BackLink } from "@/components/back-link";
 import { Chat } from "@/components/chat";
 
 function Conversation() {
@@ -12,9 +12,7 @@ function Conversation() {
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 pt-6 pb-4">
       <header className="flex items-center justify-between">
-        <Link href={`/app/${tenantId}`} className="text-sm underline">
-          ← Workspace
-        </Link>
+        <BackLink href={`/app/${tenantId}`}>Overview</BackLink>
         <h1 className="font-medium">Lead Agent</h1>
       </header>
       <Chat

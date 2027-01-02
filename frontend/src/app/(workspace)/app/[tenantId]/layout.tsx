@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { WorkspaceShell } from "@/components/workspace-shell";
+
+export const metadata: Metadata = { title: "Overview · Nexoro" };
 
 export default function TenantLayout({ children }: LayoutProps<"/app/[tenantId]">) {
   return (

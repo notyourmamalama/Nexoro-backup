@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 
 import { DraftChip, FileCard, useDrafts } from "@/components/attachments";
 import { EmailAnswer } from "@/components/email-answer";
+import { LoadError } from "@/components/load-error";
 import { TurnProgress } from "@/components/turn-progress";
 import { useGuard } from "@/components/use-guard";
 import { getMe, listMessages, sendTurn, uploadsAllowed, type Message } from "@/lib/api/nexoro";
@@ -131,6 +132,16 @@ export function Chat({
     }
   }
 
+  if (error && !loaded)
+    return (
+      <LoadError
+        message={error}
+        onRetry={() => {
+          setError(null);
+          void refresh();
+        }}
+      />
+    );
   return (
     <>
       <div
@@ -139,6 +150,9 @@ export function Chat({
         aria-live="polite"
       >
         {!loaded && !error ? <p className="text-sm text-neutral-500">Loading…</p> : null}
+        {loaded && messages.length === 0 ? (
+          <p className="text-sm text-(--muted)">Nothing here yet. Tell {name} what you need.</p>
+        ) : null}
         {messages.map((m, i) => {
           const mine = m.role === "staff" || m.role === "customer";
           const task = mine

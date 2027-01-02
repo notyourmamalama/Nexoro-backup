@@ -1,9 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
+import { BackLink } from "@/components/back-link";
 import { BUTTON, MAIN_BUTTON } from "@/components/knowledge-form";
+import { LoadError } from "@/components/load-error";
 import { useOffice } from "@/components/office-provider";
 import { useGuard } from "@/components/use-guard";
 import {
@@ -32,17 +33,12 @@ const HOME = "/app";
 const FIELD = "rounded-lg border border-(--line) bg-(--surface) px-3 py-2";
 
 export default function MembersPage() {
-  const { tenantId, me } = useOffice();
+  const { tenantId, me, problem } = useOffice();
   const role = me?.memberships.find((m) => m.tenant_id === tenantId)?.role;
   return (
     <main className="arrive mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-10">
       <div className="flex flex-col gap-1">
-        <Link
-          href={`/app/${tenantId}/settings`}
-          className="text-sm text-(--muted) underline underline-offset-4"
-        >
-          Settings
-        </Link>
+        <BackLink href={`/app/${tenantId}/settings`}>Settings</BackLink>
         <h1 className="text-2xl font-semibold tracking-tight">Team members</h1>
         <p className="text-sm text-(--muted)">The people who can open this workspace.</p>
       </div>
@@ -50,7 +46,11 @@ export default function MembersPage() {
         <Team tenantId={tenantId} myself={me?.user_id ?? ""} />
       ) : role ? (
         <p className="text-sm text-(--muted)">Only an owner can see and change the team.</p>
-      ) : null}
+      ) : problem ? (
+        <LoadError message={problem} />
+      ) : (
+        <p className="text-sm text-(--muted)">Loading…</p>
+      )}
     </main>
   );
 }
@@ -63,12 +63,12 @@ function Team({ tenantId, myself }: { tenantId: string; myself: string }) {
   const [inviting, setInviting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<Note | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
 
   const load = useCallback(
     () =>
       listMembers(tenantId).then(setTeam, (e: unknown) => {
-        const text = explain(e, "Could not load the team.");
-        if (text !== null) setNote({ ok: false, text });
+        setUnread(explain(e, "Could not load the team."));
       }),
     [tenantId, explain],
   );
@@ -193,7 +193,11 @@ function Team({ tenantId, myself }: { tenantId: string; myself: string }) {
         </form>
       ) : null}
       {plan?.kind === "invite" ? ask(plan) : null}
-      {!team && !note ? <p className="text-sm text-(--muted)">Loading…</p> : null}
+      {unread ? (
+        <LoadError message={unread} />
+      ) : !team ? (
+        <p className="text-sm text-(--muted)">Loading…</p>
+      ) : null}
       {team ? (
         <ul className="divide-y divide-(--line) border-y border-(--line)">
           {team.people.map((person) => {

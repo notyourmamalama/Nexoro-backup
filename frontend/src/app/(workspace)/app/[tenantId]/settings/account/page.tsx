@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 
+import { BackLink } from "@/components/back-link";
 import { BUTTON, MAIN_BUTTON } from "@/components/knowledge-form";
 import { useOffice } from "@/components/office-provider";
 import { useGuard } from "@/components/use-guard";
@@ -54,12 +54,7 @@ export default function AccountPage() {
   return (
     <main className="arrive mx-auto flex w-full max-w-3xl flex-1 flex-col gap-10 px-4 py-10">
       <div className="flex flex-col gap-1">
-        <Link
-          href={`/app/${tenantId}/settings`}
-          className="text-sm text-(--muted) underline underline-offset-4"
-        >
-          Settings
-        </Link>
+        <BackLink href={`/app/${tenantId}/settings`}>Settings</BackLink>
         <h1 className="text-2xl font-semibold tracking-tight">My account</h1>
         {email ? <p className="text-sm break-all text-(--muted)">{email}</p> : null}
       </div>

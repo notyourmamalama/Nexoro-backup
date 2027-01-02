@@ -9,7 +9,6 @@ import { SkillsPanel } from "@/components/skills-panel";
 import { TurnProgress } from "@/components/turn-progress";
 import {
   ACCESS_TEXT,
-  PLACEHOLDERS,
   builtinCapabilities,
   agentWork,
   toActivity,
@@ -29,6 +28,7 @@ import {
   listTools,
 } from "@/lib/api/agents-api";
 import type { Agent } from "@/lib/api/nexoro";
+import { plainTitle, STATUS_LABEL } from "@/lib/api/task-view";
 
 /** One section's data: loading, loaded, or why it could not be loaded (the rest of the page still works). */
 type Part<T> = { state: "loading" } | { state: "ok"; data: T } | { state: "error" };
@@ -144,7 +144,7 @@ export function AgentProfile({
         )}
       </Section>
 
-      <Section title="Built-in capabilities (implemented)" id="builtin">
+      <Section title="What this agent can do" id="builtin">
         <ul className="flex flex-col gap-1 text-sm">
           {builtinCapabilities(agent).map((c) => (
             <li key={c.id} data-capability={c.id}>
@@ -172,35 +172,28 @@ export function AgentProfile({
         </Fallback>
       </Section>
 
-      <Section title="External identity" id="identity">
+      <Section title="Mailbox" id="identity">
         <ExternalIdentity tenantId={tenantId} agent={agent} isOwner={isOwner} canRead={canEdit} />
       </Section>
 
-      <Permissions
-        access={access}
-        tools={tools}
-        connectors={connectors}
-        connections={connections}
-      />
+      {canEdit ? (
+        <Permissions
+          access={access}
+          tools={tools}
+          connectors={connectors}
+          connections={connections}
+        />
+      ) : null}
 
-      <Section title="Not available yet" id="placeholders">
-        <ul className="flex flex-col gap-1 text-sm" data-testid="placeholders">
-          {PLACEHOLDERS.map((p) => (
-            <li key={p.id} className="text-neutral-600 dark:text-neutral-400">
-              <span className="font-medium">{p.label}</span>
-              <span className="block text-xs">{p.detail}</span>
-            </li>
-          ))}
-        </ul>
-      </Section>
-
-      <Section title="Recent activity" id="activity">
-        <Fallback part={tasks}>
-          {(list: TaskRow[]) => (
-            <Activity tenantId={tenantId} list={list} agents={agents} signedOut={signedOut} />
-          )}
-        </Fallback>
-      </Section>
+      {canEdit ? (
+        <Section title="Recent activity" id="activity">
+          <Fallback part={tasks}>
+            {(list: TaskRow[]) => (
+              <Activity tenantId={tenantId} list={list} agents={agents} signedOut={signedOut} />
+            )}
+          </Fallback>
+        </Section>
+      ) : null}
     </div>
   );
 }
@@ -219,18 +212,16 @@ function Permissions({
   return (
     <Section title="Permissions and connected accounts" id="perms">
       <p className="rounded-md bg-neutral-100 p-2 text-xs text-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
-        This page only shows permissions; it cannot change them. For tools that need a connected
-        account, the platform checks the skill, the connection and the grant before a call, but
-        requests typed in the chat are given no tools, so no connected-account tool runs from chat
-        today. Credentials are never shown.
+        What this agent may use. Nexoro checks it again each time the agent uses an account.
+        Passwords and keys are never shown.
       </p>
       <Fallback part={access}>
         {(list: ToolAccess[]) => (
           <div>
-            <h3 className="text-sm font-medium">Tools this agent&apos;s skills need</h3>
+            <h3 className="text-sm font-medium">Tools its skills need</h3>
             {list.length === 0 ? (
               <p className="text-sm text-neutral-500">
-                None. No skill of this agent requires a connected-account tool.
+                None. Its skills need no connected account.
               </p>
             ) : (
               <ul className="flex flex-col gap-1 text-sm" data-testid="tool-access">
@@ -239,10 +230,7 @@ function Permissions({
                     tools.state === "ok" ? tools.data.find((t) => t.id === a.tool_id) : null;
                   return (
                     <li key={`${a.skill_id}-${a.tool_id}`} data-available={a.available}>
-                      <span className="font-medium">{tool?.name ?? a.tool_id}</span>
-                      {tool ? (
-                        <span className="ml-2 text-xs text-neutral-500">risk: {tool.risk}</span>
-                      ) : null}
+                      <span className="font-medium">{tool?.name ?? "A tool"}</span>
                       <span
                         className={`block text-xs ${a.available ? "text-emerald-700" : "text-amber-700"}`}
                       >
@@ -274,14 +262,14 @@ function Permissions({
                     <span className="font-medium">{c.name}</span>
                     <span className="block text-xs text-neutral-600 dark:text-neutral-400">
                       {!c.configured
-                        ? "Cannot be connected yet: not set up on this platform."
+                        ? "Ask Nexoro to connect this for you."
                         : mine.length === 0
                           ? "Not connected."
                           : null}
                     </span>
                     {mine.map((m) => (
                       <span key={m.id} className="block text-xs">
-                        {m.label}: {m.status}
+                        {m.label}: {m.status === "revoked" ? "disconnected" : m.status}
                         {m.status === "active"
                           ? usable.has(m.id)
                             ? " · shared with this agent"
@@ -319,11 +307,12 @@ function Activity({
     <ul className="flex flex-col gap-2 text-sm" data-testid="activity">
       {rows.map((t) => (
         <li key={t.id} className="rounded-md border border-neutral-300 p-2 dark:border-neutral-700">
-          <p className="font-medium">{t.title}</p>
+          <p className="font-medium">{plainTitle(t.title)}</p>
           <p className="text-xs text-neutral-600 dark:text-neutral-400">
-            {t.status}
+            {STATUS_LABEL[t.status]}
             {t.kind === "delegated" ? ` · delegated by ${name(t.delegated_by_agent_id)}` : ""}
-            {t.error_code ? ` · ${t.error_code}` : ""} · {new Date(t.created_at).toLocaleString()}
+            {" · "}
+            {new Date(t.created_at).toLocaleString()}
           </p>
           <div className="mt-1 flex gap-3 text-xs">
             <button

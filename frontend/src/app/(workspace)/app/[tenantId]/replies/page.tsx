@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
 import { UnresolvedDrafts } from "@/components/unresolved-drafts";
+import { LoadError } from "@/components/load-error";
 import { useGuard } from "@/components/use-guard";
 import { listReplies } from "@/lib/api/replies";
 import { listState, type ReplyProposal } from "@/lib/api/reply-view";
@@ -24,21 +25,18 @@ function Replies() {
 
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-10">
-      <Link href={`/app/${tenantId}`} className="text-sm underline">
-        ← Your workspace
-      </Link>
       <h1 className="text-2xl font-semibold tracking-tight">Replies to review</h1>
       <p className="text-sm text-neutral-600 dark:text-neutral-400">
         Your agents prepare replies. Nothing is sent until you approve the exact message.
       </p>
       {error ? (
-        <p role="alert" className="text-red-700 dark:text-red-400">
-          {error}
-        </p>
+        <LoadError message={error} />
       ) : items === null ? (
         <p className="text-sm text-neutral-500">Loading…</p>
       ) : items.length === 0 ? (
-        <p className="text-sm text-neutral-500">Nothing to review.</p>
+        <p className="text-sm text-neutral-500">
+          Nothing to review. When an agent prepares an email, it waits here for your yes.
+        </p>
       ) : (
         <ul className="flex flex-col gap-2">
           {items.map((r) => (

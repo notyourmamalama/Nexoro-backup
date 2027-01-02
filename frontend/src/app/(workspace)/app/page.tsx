@@ -4,8 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { LoadError } from "@/components/load-error";
+import { NOTICE_ACTION, NoticePage } from "@/components/notice-page";
 import { useGuard } from "@/components/use-guard";
 import { getMe, getWorkspaceName, workspaceLabel, type Me } from "@/lib/api/nexoro";
+import { signOutAndLeave } from "@/lib/auth/session";
 
 /** Entry to the client workspace: one workspace opens straight away, several are listed. */
 export default function WorkspaceEntry() {
@@ -33,16 +36,21 @@ export default function WorkspaceEntry() {
 
   if (error)
     return (
-      <p role="alert" className="p-8 text-red-700">
-        {error}
-      </p>
+      <main className="p-8">
+        <LoadError page message={error} />
+      </main>
     );
   if (!me) return <p className="p-8 text-neutral-500">Loading your workspace…</p>;
   if (me.memberships.length === 0) {
     return (
-      <p className="p-8">
-        Your account is not a member of any workspace yet. Ask your owner for an invitation.
-      </p>
+      <NoticePage
+        title="No workspace yet"
+        text="Your account is not a member of any workspace. Ask the owner for an invitation."
+      >
+        <button type="button" onClick={() => void signOutAndLeave()} className={NOTICE_ACTION}>
+          Sign out
+        </button>
+      </NoticePage>
     );
   }
   return (
