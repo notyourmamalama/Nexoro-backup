@@ -26,7 +26,7 @@ from app.core.security.contracts import (
 )
 from app.files import extract
 from app.files.models import Extraction, FileRecord, NewFile
-from app.files.postgres import PostgresFileRepository, attach_in_transaction
+from app.files.postgres import PostgresFileRepository, attach_in_transaction, keys_of_conversation
 from app.files.storage import FileStorage, StorageError, new_key
 from app.files.validate import PDF, UploadRefusedError, check_upload
 from app.memory.models import Message
@@ -172,6 +172,21 @@ class FileService:
             attach_in_transaction(connection, tenant, conversation_id, ids, key, message, created)
 
         return attach
+
+    def eraser(
+        self, principal: TenantPrincipal, conversation_id: UUID
+    ) -> Callable[[Connection], None]:
+        """What the chat store runs, in its own transaction, before it deletes the chat and the file records."""
+        tenant = principal.tenant.tenant_id
+
+        def erase(connection: Connection) -> None:
+            try:
+                for key in keys_of_conversation(connection, tenant, conversation_id):
+                    self._storage.delete(key)
+            except StorageError:
+                raise UploadRefusedError("storage_delete_failed", 503) from None
+
+        return erase
 
     def records(self, principal: TenantPrincipal, file_ids: Sequence[UUID]) -> list[FileRecord]:
         return self._repo.get_many(principal, list(dict.fromkeys(file_ids))) if file_ids else []

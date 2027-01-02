@@ -28,6 +28,7 @@ from pydantic import (
 )
 
 from app.files.models import FileOut
+from app.workspace_names import WorkspaceName
 
 SUBJECT_PATTERN = r"^[A-Za-z0-9._:@-]{1,128}$"
 MAX_METADATA_BYTES = 4_000
@@ -205,6 +206,10 @@ class ConversationCreate(_Strict):
     subject_ref: SubjectRef | None = None
     title: Title | None = None
     metadata: Metadata = {}
+
+
+class ConversationRename(_Strict):
+    title: WorkspaceName  # the same rule: 1 to 80 characters, none of them hidden
 
 
 class Conversation(_Strict):

@@ -32,7 +32,7 @@ export function AskLead({ suggest }: { suggest: boolean }) {
     setBusy(true);
     setError(null);
     try {
-      const conversation = await createConversation(tenantId, lead.id, "New conversation");
+      const conversation = await createConversation(tenantId, lead.id);
       router.push(`/app/${tenantId}/chat/${conversation.id}`);
     } catch (e) {
       setError(explain(e, "Could not open a conversation. Please try again."));
@@ -48,7 +48,7 @@ export function AskLead({ suggest }: { suggest: boolean }) {
     setBusy(true);
     setError(null);
     try {
-      const conversation = await createConversation(tenantId, lead.id, content.slice(0, 60));
+      const conversation = await createConversation(tenantId, lead.id, content);
       const turn = await sendTurn(tenantId, conversation.id, content, crypto.randomUUID());
       setText(""); // sent: a kept page must not offer it again
       router.push(

@@ -84,8 +84,8 @@ export const onDesktop = (t: Task): boolean =>
   (t.status === "running" || t.status === "paused") &&
   (t.tool_scope ?? []).some((tool) => tool.startsWith("computer."));
 
-/** The person's newest chat with this agent. One about a customer is not theirs to continue here.
- * shortcut: the server lists the newest conversations only; an older chat starts anew until it can filter by agent. */
+/** The chat last used with this agent. One about a customer is not theirs to continue here.
+ * shortcut: the server lists the last used 50 only; an older chat starts anew until it can filter by agent. */
 export const ownChat = (all: Conversation[], agentId: string): Conversation | null =>
   all.find((c) => c.agent_id === agentId && !c.subject_ref) ?? null;
 

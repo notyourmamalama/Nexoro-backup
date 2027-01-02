@@ -204,6 +204,11 @@ class PostgresFileRepository:
         return _extraction(row, tenant) if row else None
 
 
+def keys_of_conversation(connection: Connection, tenant: UUID, conversation_id: UUID) -> list[str]:
+    sql = "SELECT storage_key FROM nexoro.files WHERE tenant_id = %s AND conversation_id = %s"
+    return [r[0] for r in _rows(connection, sql, (tenant, conversation_id))]
+
+
 def attach_in_transaction(
     connection: Connection,
     tenant: UUID,

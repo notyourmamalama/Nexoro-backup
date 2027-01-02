@@ -38,7 +38,7 @@ from app.memory.models import (
     Summary,
     SummaryCreate,
 )
-from app.memory.repository import ClaimFence, NewMemory, StaleClaimError
+from app.memory.repository import ChatCursor, ClaimFence, NewMemory, StaleClaimError
 from app.skills.errors import ConflictError
 
 Row = Sequence[Any]
@@ -105,6 +105,26 @@ _INSERT_CONVERSATION = (
 )
 _GET_CONVERSATION = (
     f"SELECT {CONVERSATION} FROM nexoro.conversations WHERE tenant_id = %s AND id = %s"
+)
+_SEARCH_CONVERSATION = (
+    "(pg_catalog.strpos(pg_catalog.lower(title), pg_catalog.lower(%s)) > 0 OR id IN ("
+    "SELECT m.conversation_id FROM nexoro.messages AS m WHERE m.tenant_id = %s "
+    "AND m.content_tsv @@ pg_catalog.websearch_to_tsquery('simple', %s)))"
+)
+_RENAME_CONVERSATION = (
+    "UPDATE nexoro.conversations SET title = %s WHERE tenant_id = %s AND id = %s "
+    f"AND (title IS NULL OR NOT %s) RETURNING {CONVERSATION}"
+)
+# FOR UPDATE: a message, file or task that names the chat waits until the delete is decided.
+_LOCK_TO_DELETE = "SELECT 1 FROM nexoro.conversations WHERE tenant_id = %s AND id = %s FOR UPDATE"
+# The chat's own tasks and every part handed on: a part has no chat of its own, and its parent may
+# have ended already while the final answer waits for it.
+_UNFINISHED_TASK = (
+    "WITH RECURSIVE work AS ("
+    "SELECT id, tenant_id, status FROM nexoro.tasks WHERE tenant_id = %s AND conversation_id = %s "
+    "UNION SELECT t.id, t.tenant_id, t.status FROM nexoro.tasks AS t "
+    "JOIN work ON t.parent_task_id = work.id AND t.tenant_id = work.tenant_id) "
+    "SELECT 1 FROM work WHERE status NOT IN ('completed', 'failed', 'cancelled') LIMIT 1"
 )
 _DELETE_CONVERSATION = (
     "DELETE FROM nexoro.conversations WHERE tenant_id = %s AND id = %s RETURNING id"
@@ -491,28 +511,63 @@ class PostgresRepository:
         return _build(Conversation, _CONVERSATION_COLUMNS, found, tenant) if found else None
 
     def list_conversations(
-        self, principal: TenantPrincipal, subject_ref: str | None, limit: int
+        self,
+        principal: TenantPrincipal,
+        subject_ref: str | None,
+        limit: int,
+        *,
+        search: str = "",
+        before: ChatCursor | None = None,
     ) -> list[Conversation]:
         tenant = principal.tenant.tenant_id
-        where = "tenant_id = %s"
+        where = "tenant_id = %s AND last_message_at IS NOT NULL"
         params: list[Any] = [tenant]
         if subject_ref is not None:
             where += " AND subject_ref = %s"
             params.append(subject_ref)
+        if search:
+            where += f" AND {_SEARCH_CONVERSATION}"
+            params += [search, tenant, search]
+        if before is not None:
+            where += " AND (last_message_at, id) < (%s, %s)"
+            params += before
         sql = (
             f"SELECT {CONVERSATION} FROM nexoro.conversations WHERE {where} "
-            "ORDER BY created_at DESC, id DESC LIMIT %s"
+            "ORDER BY last_message_at DESC, id DESC LIMIT %s"
         )
         args = (*params, limit)
         rows: list[Row] = self._run(principal, lambda c: _rows(c, sql, args))
         return [_build(Conversation, _CONVERSATION_COLUMNS, r, tenant) for r in rows]
 
-    def delete_conversation(self, principal: TenantPrincipal, conversation_id: UUID) -> bool:
+    def rename_conversation(
+        self, principal: TenantPrincipal, conversation_id: UUID, title: str, *, unnamed_only: bool
+    ) -> Conversation | None:
         tenant = principal.tenant.tenant_id
-        rows: list[Row] = self._run(
-            principal, lambda c: _rows(c, _DELETE_CONVERSATION, (tenant, conversation_id))
-        )
-        return _one(rows) is not None  # messages and summary go with it (ON DELETE CASCADE)
+        args = (title, tenant, conversation_id, unnamed_only)
+        rows: list[Row] = self._run(principal, lambda c: _rows(c, _RENAME_CONVERSATION, args))
+        found = _one(rows)
+        return _build(Conversation, _CONVERSATION_COLUMNS, found, tenant) if found else None
+
+    def delete_conversation(
+        self,
+        principal: TenantPrincipal,
+        conversation_id: UUID,
+        erase: Callable[[Connection], None] | None = None,
+    ) -> bool:
+        which = (principal.tenant.tenant_id, conversation_id)
+
+        def work(connection: Connection) -> bool:
+            if not _rows(connection, _LOCK_TO_DELETE, which):
+                return False
+            if _rows(connection, _UNFINISHED_TASK, which):
+                raise ConflictError
+            if erase is not None:
+                erase(connection)
+            # messages, files and summary go with it (ON DELETE CASCADE); tasks only lose the link
+            return _one(_rows(connection, _DELETE_CONVERSATION, which)) is not None
+
+        deleted: bool = self._run(principal, work)
+        return deleted
 
     def add_message(
         self,

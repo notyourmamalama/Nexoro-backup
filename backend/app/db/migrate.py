@@ -123,6 +123,7 @@ from app.files import sql as files_sql
 from app.knowledge import sql as knowledge_sql
 from app.memory import conversation_sql as conversation_sql
 from app.memory import sql as memory_sql
+from app.memory import title_sql
 from app.sandbox import desktop_sql as sandbox_desktop_sql
 from app.sandbox import sql as sandbox_sql
 from app.skills import sql as skills_sql
@@ -341,6 +342,11 @@ REVISIONS: tuple[Revision, ...] = (
         admin_notice_sql.REVISION,
         admin_notice_sql.upgrade_statements,
         admin_notice_sql.downgrade_statements,
+    ),
+    Revision(
+        title_sql.REVISION,
+        title_sql.upgrade_statements,
+        title_sql.downgrade_statements,
     ),
 )
 BASE = "base"  # no revision applied

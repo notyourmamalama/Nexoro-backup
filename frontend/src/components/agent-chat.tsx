@@ -5,7 +5,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Chat } from "@/components/chat";
 import { Icon } from "@/components/icon";
 import { useGuard } from "@/components/use-guard";
-import { createConversation, listConversations, sendTurn, type Agent } from "@/lib/api/nexoro";
+import { createConversation, sendTurn, type Agent } from "@/lib/api/nexoro";
+import { listChats } from "@/lib/api/chats";
 import { ownChat } from "@/lib/api/office";
 
 /** The newest conversation with this agent, or the box that starts one. */
@@ -20,7 +21,7 @@ export function AgentChat({ tenantId, agent }: { tenantId: string; agent: Agent 
 
   useEffect(() => {
     let off = false;
-    listConversations(tenantId)
+    listChats(tenantId)
       .then((all) => {
         if (off) return;
         const found = ownChat(all, agent.id);
@@ -42,7 +43,7 @@ export function AgentChat({ tenantId, agent }: { tenantId: string; agent: Agent 
     setBusy(true);
     setError(null);
     try {
-      created.current ??= (await createConversation(tenantId, agent.id, content.slice(0, 60))).id;
+      created.current ??= (await createConversation(tenantId, agent.id, content)).id;
       const turn = await sendTurn(tenantId, created.current, content, crypto.randomUUID());
       setChat({ id: created.current, fresh: turn.task_id });
       setText("");

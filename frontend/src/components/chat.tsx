@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 
 import { DraftChip, FileCard, useDrafts } from "@/components/attachments";
 import { EmailAnswer } from "@/components/email-answer";
@@ -9,6 +9,7 @@ import { TurnProgress } from "@/components/turn-progress";
 import { useGuard } from "@/components/use-guard";
 import { getMe, listMessages, sendTurn, uploadsAllowed, type Message } from "@/lib/api/nexoro";
 import { ACCEPT, canSend, readyIds } from "@/lib/api/files";
+import { joinMessages } from "@/lib/api/chats";
 import { turnTask } from "@/lib/api/timeline";
 
 /** One conversation with one agent: its messages, each request's progress, and the box to write in. It fills the page,
@@ -19,6 +20,7 @@ export function Chat({
   fresh,
   name,
   inPanel = false,
+  onSent,
 }: {
   tenantId: string;
   conversationId: string;
@@ -26,6 +28,7 @@ export function Chat({
   fresh: string | null;
   name: string;
   inPanel?: boolean;
+  onSent?: () => void;
 }) {
   const { signedOut, explain } = useGuard();
   const [messages, setMessages] = useState<Message[]>([]);
@@ -40,12 +43,14 @@ export function Chat({
   const bottom = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const opened = useRef(false);
+  const reading = useRef<{ box: Element; top: number; height: number } | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   const { drafts, add, remove, clear } = useDrafts(tenantId, conversationId, signedOut);
 
   const refresh = useCallback(async () => {
     try {
-      setMessages(await listMessages(tenantId, conversationId));
+      const newest = await listMessages(tenantId, conversationId);
+      setMessages((held) => joinMessages(held, newest));
       setLoaded(true);
     } catch (e) {
       setError(explain(e, "Could not load this conversation."));
@@ -88,6 +93,16 @@ export function Chat({
       off = true;
     };
   }, [tenantId]);
+  // Older messages appear above: what was being read stays where it is.
+  useLayoutEffect(() => {
+    const was = reading.current;
+    reading.current = null;
+    was?.box.scrollTo({
+      top: was.top + was.box.scrollHeight - was.height,
+      behavior: "instant",
+    });
+  }, [messages]);
+  const last = messages.at(-1)?.seq ?? 0;
   useEffect(() => {
     if (inPanel) {
       // only the list moves, never the panel around it
@@ -99,12 +114,27 @@ export function Chat({
       block: "end",
       behavior: opened.current ? "auto" : "instant",
     });
-    if (messages.length > 0) opened.current = true;
-  }, [messages, pending, inPanel]);
+    if (last > 0) opened.current = true;
+  }, [last, pending, inPanel]);
 
   // The conversation was opened from the workspace right after sending: show that turn's progress.
   const lastStaff = messages.map((m) => m.role).lastIndexOf("staff");
   const startedHere = fresh && lastStaff >= 0 ? { [messages[lastStaff].seq]: fresh } : {};
+
+  async function showOlder() {
+    setBusy(true);
+    setError(null);
+    try {
+      const older = await listMessages(tenantId, conversationId, messages[0].seq);
+      const box = inPanel ? list.current : document.scrollingElement;
+      if (box) reading.current = { box, top: box.scrollTop, height: box.scrollHeight };
+      setMessages((held) => joinMessages(older, held));
+    } catch (e) {
+      setError(explain(e, "Could not load older messages."));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function send(event: FormEvent) {
     event.preventDefault();
@@ -124,6 +154,7 @@ export function Chat({
       if (turn.task_id) setPending((p) => ({ ...p, [turn.message.seq]: turn.task_id as string }));
       setText("");
       clear();
+      onSent?.();
       await refresh();
     } catch (e) {
       setError(explain(e, "Could not send that. Please try again."));
@@ -152,6 +183,16 @@ export function Chat({
         {!loaded && !error ? <p className="text-sm text-neutral-500">Loading…</p> : null}
         {loaded && messages.length === 0 ? (
           <p className="text-sm text-(--muted)">Nothing here yet. Tell {name} what you need.</p>
+        ) : null}
+        {messages.length > 0 && messages[0].seq > 1 ? (
+          <button
+            type="button"
+            onClick={() => void showOlder()}
+            disabled={busy}
+            className="self-center rounded-xl border border-(--line) bg-(--surface) px-4 py-2 text-sm hover:border-(--accent) disabled:opacity-50"
+          >
+            Show older messages
+          </button>
         ) : null}
         {messages.map((m, i) => {
           const mine = m.role === "staff" || m.role === "customer";

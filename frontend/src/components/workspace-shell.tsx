@@ -21,6 +21,7 @@ type Item = readonly [path: string, label: string, icon: IconName];
 const NAV: Item[] = [
   ["", "Overview", "overview"],
   ["/team", "AI Workforce", "team"],
+  ["/chats", "Chats", "chat"],
   ["/tasks", "Tasks", "tasks"],
   ["/activity", "Activity", "activity"],
   ["/files", "Files", "files"],

@@ -5,6 +5,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
+from pydantic import AwareDatetime
 
 from app.agents.repository import AgentRepository
 from app.api.client.agents import get_agent_repository
@@ -19,6 +20,7 @@ from app.memory.models import (
     ContextRequest,
     ConversationCreate,
     ConversationOut,
+    ConversationRename,
     MemoryCategory,
     MemoryCorrect,
     MemoryCreate,
@@ -46,6 +48,7 @@ router = APIRouter(
 
 Principal = Annotated[TenantPrincipal, Depends(require(Permission.TENANT_READ))]
 Limit = Annotated[int, Query(ge=1, le=200)]
+_NO_ID = UUID(int=0)
 Subject = Annotated[str | None, Query(pattern=SUBJECT_PATTERN)]
 
 
@@ -154,9 +157,24 @@ def create_conversation(
 
 @router.get("/conversations", response_model=list[ConversationOut])
 def list_conversations(
-    principal: Principal, service: Service, subject_ref: Subject = None, limit: Limit = 50
+    principal: Principal,
+    service: Service,
+    subject_ref: Subject = None,
+    limit: Limit = 50,
+    q: Annotated[str, Query(max_length=200, pattern="^[^\\x00]*$")] = "",
+    before: AwareDatetime | None = None,
+    before_id: UUID = _NO_ID,
 ) -> list[ConversationOut]:
-    return [conversation_out(c) for c in service.list_conversations(principal, subject_ref, limit)]
+    """The last used first. ``before`` and ``before_id`` (``last_message_at`` and id of the last
+    chat of a page) give the next page."""
+    rows = service.list_conversations(
+        principal,
+        subject_ref,
+        limit,
+        search=q.strip(),
+        before=None if before is None else (before, before_id),
+    )
+    return [conversation_out(c) for c in rows]
 
 
 @router.get("/conversations/{conversation_id}", response_model=ConversationOut)
@@ -166,9 +184,21 @@ def read_conversation(
     return conversation_out(service.get_conversation(principal, _uuid(conversation_id)))
 
 
+@router.patch("/conversations/{conversation_id}", response_model=ConversationOut)
+def rename_conversation(
+    conversation_id: str, principal: Principal, service: Service, body: ConversationRename
+) -> ConversationOut:
+    return conversation_out(
+        service.rename_conversation(principal, _uuid(conversation_id), body.title)
+    )
+
+
 @router.delete("/conversations/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_conversation(conversation_id: str, principal: Principal, service: Service) -> Response:
-    service.delete_conversation(principal, _uuid(conversation_id))
+def delete_conversation(
+    conversation_id: str, principal: Principal, service: Service, files: OptionalFiles
+) -> Response:
+    chat = _uuid(conversation_id)
+    service.delete_conversation(principal, chat, files.eraser(principal, chat) if files else None)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

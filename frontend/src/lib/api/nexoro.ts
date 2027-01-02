@@ -25,6 +25,7 @@ export type Conversation = {
   subject_ref?: string | null;
   message_count: number;
   created_at: string;
+  last_message_at?: string | null;
 };
 export type Message = {
   id: string;
@@ -114,15 +115,18 @@ export function workspaceName(text: string): string | null {
   return name !== "" && [...name].length <= 80 ? name : null;
 }
 export const listAgents = (t: string) => apiFetch<Agent[]>(`${tenant(t)}/agents`);
-export const listConversations = (t: string) =>
-  apiFetch<Conversation[]>(`${tenant(t)}/conversations`);
-export const createConversation = (t: string, agentId: string, title: string) =>
+/** `text` is the first message: the server makes the chat's name of it. Without it, the first message sent does. */
+export const createConversation = (t: string, agentId: string, text?: string) =>
   apiFetch<Conversation>(`${tenant(t)}/conversations`, {
     method: "POST",
-    body: { agent_id: agentId, title },
+    // by character: half an emoji at the end would be refused
+    body: { agent_id: agentId, title: text && [...text].slice(0, 200).join("") },
   });
-export const listMessages = (t: string, c: string) =>
-  apiFetch<Message[]>(`${tenant(t)}/conversations/${c}/messages`);
+/** The newest 50, or the 50 before message number `before`. */
+export const listMessages = (t: string, c: string, before?: number) =>
+  apiFetch<Message[]>(
+    `${tenant(t)}/conversations/${c}/messages${before ? `?before_seq=${before}` : ""}`,
+  );
 export const sendTurn = (
   t: string,
   c: string,

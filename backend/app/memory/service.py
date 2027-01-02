@@ -16,6 +16,7 @@ conflict, and reported separately instead of being served as a fact.
 """
 
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -28,6 +29,7 @@ from app.core.security.contracts import (
     TenantPrincipal,
     TenantRole,
 )
+from app.core.security.infrastructure import InfrastructureUnavailableError
 from app.memory.models import (
     ConflictOut,
     ContextBundle,
@@ -53,7 +55,14 @@ from app.memory.models import (
     SummaryOut,
     Verification,
 )
-from app.memory.repository import ClaimFence, MemoryRepository, NewMemory, StaleClaimError
+from app.memory.names import chat_name
+from app.memory.repository import (
+    ChatCursor,
+    ClaimFence,
+    MemoryRepository,
+    NewMemory,
+    StaleClaimError,
+)
 from app.skills.errors import ConflictError, InvalidReferenceError
 
 # ---------------------------------------------------------------------------- output views
@@ -280,9 +289,11 @@ class MemoryService:
     def create_conversation(
         self, principal: TenantPrincipal, data: ConversationCreate
     ) -> Conversation:
+        """The title is usually the first message: ``chat_name`` makes a name of it."""
         self._require_manage(principal)
         self._require_agent(principal, data.agent_id)
-        return self._repo.create_conversation(principal, data)
+        title = chat_name(data.title) if data.title else None
+        return self._repo.create_conversation(principal, data.model_copy(update={"title": title}))
 
     def get_conversation(self, principal: TenantPrincipal, conversation_id: UUID) -> Conversation:
         self._require_manage(principal)
@@ -292,14 +303,49 @@ class MemoryService:
         return conversation
 
     def list_conversations(
-        self, principal: TenantPrincipal, subject_ref: str | None, limit: int
+        self,
+        principal: TenantPrincipal,
+        subject_ref: str | None,
+        limit: int,
+        *,
+        search: str = "",
+        before: ChatCursor | None = None,
     ) -> list[Conversation]:
         self._require_manage(principal)
-        return self._repo.list_conversations(principal, subject_ref, limit)
+        return self._repo.list_conversations(
+            principal, subject_ref, limit, search=search, before=before
+        )
 
-    def delete_conversation(self, principal: TenantPrincipal, conversation_id: UUID) -> None:
+    def rename_conversation(
+        self, principal: TenantPrincipal, conversation_id: UUID, title: str
+    ) -> Conversation:
+        self._require_manage(principal)
+        renamed = self._repo.rename_conversation(
+            principal, conversation_id, title, unnamed_only=False
+        )
+        if renamed is None:
+            raise TenantNotFoundError
+        return renamed
+
+    def name_from_message(
+        self, principal: TenantPrincipal, conversation_id: UUID, content: str
+    ) -> None:
+        """Names a chat that has no name. The message is stored already, so a failure here does not
+        concern its sender."""
+        self._require_manage(principal)
+        name = chat_name(content)
+        if name is not None:
+            with suppress(InfrastructureUnavailableError):  # also while ch1_0001 is not applied
+                self._repo.rename_conversation(principal, conversation_id, name, unnamed_only=True)
+
+    def delete_conversation(
+        self,
+        principal: TenantPrincipal,
+        conversation_id: UUID,
+        erase: Callable[[Any], None] | None = None,
+    ) -> None:
         self._require_owner(principal)
-        if not self._repo.delete_conversation(principal, conversation_id):
+        if not self._repo.delete_conversation(principal, conversation_id, erase):
             raise TenantNotFoundError
 
     def add_message(

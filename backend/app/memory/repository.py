@@ -35,6 +35,8 @@ from app.memory.models import (
 )
 from app.skills.errors import ConflictError
 
+ChatCursor = tuple[datetime, UUID]  # when the last chat of a page was last used, and its id
+
 
 @dataclass(frozen=True)
 class ClaimFence:
@@ -133,10 +135,34 @@ class MemoryRepository(Protocol):
     ) -> Conversation | None: ...
 
     def list_conversations(
-        self, principal: TenantPrincipal, subject_ref: str | None, limit: int
-    ) -> list[Conversation]: ...
+        self,
+        principal: TenantPrincipal,
+        subject_ref: str | None,
+        limit: int,
+        *,
+        search: str = "",
+        before: ChatCursor | None = None,
+    ) -> list[Conversation]:
+        """The last used first, chats without a message left out. ``search`` looks in names (any
+        part) and in messages (whole words); ``before`` is the last chat of the page read before."""
+        ...
 
-    def delete_conversation(self, principal: TenantPrincipal, conversation_id: UUID) -> bool: ...
+    def rename_conversation(
+        self, principal: TenantPrincipal, conversation_id: UUID, title: str, *, unnamed_only: bool
+    ) -> Conversation | None:
+        """None: no such chat, or ``unnamed_only`` and it has a name."""
+        ...
+
+    def delete_conversation(
+        self,
+        principal: TenantPrincipal,
+        conversation_id: UUID,
+        erase: Callable[[Any], None] | None = None,
+    ) -> bool:
+        """``ConflictError`` while a task of the chat is not finished. ``erase`` removes what is
+        stored outside the database; it runs in the same transaction, and a failure there keeps the
+        chat."""
+        ...
 
     def add_message(
         self,
@@ -442,17 +468,49 @@ class InMemoryRepository:
         return self._conversations.get((principal.tenant.tenant_id, conversation_id))
 
     def list_conversations(
-        self, principal: TenantPrincipal, subject_ref: str | None, limit: int
+        self,
+        principal: TenantPrincipal,
+        subject_ref: str | None,
+        limit: int,
+        *,
+        search: str = "",
+        before: ChatCursor | None = None,
     ) -> list[Conversation]:
         tenant = principal.tenant.tenant_id
         rows = [
             c
             for (t, _), c in self._conversations.items()
-            if t == tenant and (subject_ref is None or c.subject_ref == subject_ref)
+            if t == tenant
+            and (subject_ref is None or c.subject_ref == subject_ref)
+            and (
+                not search
+                or search.lower() in (c.title or "").lower()
+                or any(_matches(search, m.content) for m in self._messages[(t, c.id)])
+            )
         ]
-        return sorted(rows, key=lambda c: (c.created_at, str(c.id)), reverse=True)[:limit]
+        used = {c.id: (c.last_message_at, c.id) for c in rows if c.last_message_at is not None}
+        rows = [c for c in rows if c.id in used and (before is None or used[c.id] < before)]
+        return sorted(rows, key=lambda c: used[c.id], reverse=True)[:limit]
 
-    def delete_conversation(self, principal: TenantPrincipal, conversation_id: UUID) -> bool:
+    def rename_conversation(
+        self, principal: TenantPrincipal, conversation_id: UUID, title: str, *, unnamed_only: bool
+    ) -> Conversation | None:
+        key = (principal.tenant.tenant_id, conversation_id)
+        with self._lock:
+            found = self._conversations.get(key)
+            if found is None or (unnamed_only and found.title is not None):
+                return None
+            self._conversations[key] = found.model_copy(update={"title": title})
+            return self._conversations[key]
+
+    def delete_conversation(
+        self,
+        principal: TenantPrincipal,
+        conversation_id: UUID,
+        erase: Callable[[Any], None] | None = None,
+    ) -> bool:
+        if erase is not None:
+            raise NotImplementedError("stored files need the PostgreSQL repository")
         key = (principal.tenant.tenant_id, conversation_id)
         with self._lock:
             self._messages.pop(key, None)

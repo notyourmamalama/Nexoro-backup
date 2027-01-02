@@ -480,9 +480,14 @@ def test_deleting_a_conversation_is_one_delete_and_the_database_removes_its_mess
     repo: pg.PostgresRepository, db: FakeDatabase
 ) -> None:
     cid = uuid4()
+    db.script[pg._LOCK_TO_DELETE] = [(1,)]
     db.script[pg._DELETE_CONVERSATION] = [(cid,)]
     assert repo.delete_conversation(principal(), cid) is True
-    assert [c[0] for c in db.statements()] == [pg._DELETE_CONVERSATION]  # no per-message statement
+    assert [c[0] for c in db.statements()] == [  # no per-message statement
+        pg._LOCK_TO_DELETE,
+        pg._UNFINISHED_TASK,
+        pg._DELETE_CONVERSATION,
+    ]
 
 
 # ------------------------------------------------------------------ summaries

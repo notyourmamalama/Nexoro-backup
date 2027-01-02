@@ -8,7 +8,8 @@ import { LoadError } from "@/components/load-error";
 import { useOffice } from "@/components/office-provider";
 import { useGuard } from "@/components/use-guard";
 import type { FileInfo } from "@/lib/api/files";
-import { listConversations, listFiles, type Conversation } from "@/lib/api/nexoro";
+import { chatName, listChats } from "@/lib/api/chats";
+import { listFiles, type Conversation } from "@/lib/api/nexoro";
 
 // The API lists files one conversation at a time, so this page looks through a few of them per step.
 const STEP = 8;
@@ -39,7 +40,7 @@ export default function FilesPage() {
     let off = false;
     (async () => {
       try {
-        const list = await listConversations(tenantId);
+        const list = await listChats(tenantId);
         const found = await look(list, 0);
         if (off) return;
         setConversations(list);
@@ -88,7 +89,7 @@ export default function FilesPage() {
               href={`/app/${tenantId}/chat/${conversation.id}`}
               className="underline-offset-4 hover:underline"
             >
-              {conversation.title ?? "Conversation"}
+              {chatName(conversation)}
             </Link>
           </h2>
           {files.map((f) => (

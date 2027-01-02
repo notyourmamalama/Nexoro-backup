@@ -807,6 +807,7 @@
    [
     "last_message_at",
     "message_count",
+    "title",
     "updated_at"
    ]
   ],

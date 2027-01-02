@@ -796,3 +796,19 @@ def test_deleting_a_conversation_removes_its_turn_state_for_the_owner_only() -> 
     with pytest.raises(TenantNotFoundError):
         w.turns.events(OWNER, cid, 0, 10)
     assert [e for e in w.events(None) if e.conversation_id == cid] == []  # no orphaned events leak
+
+
+def test_the_first_turn_names_an_unnamed_chat_and_a_failure_to_name_it_is_silent() -> None:
+    w = ConvWorld(nano=[])
+    cid = w.conv().id
+    w.send(cid, "What does a haircut cost?\nThanks")
+    w.send(cid, "And on Sunday?")
+    assert w.memory.get_conversation(OWNER, cid).title == "What does a haircut cost?"
+
+    def refuse(*_: Any, **__: Any) -> None:  # the right to change the name is not there yet
+        raise InfrastructureUnavailableError(InfrastructureReason.DATABASE)
+
+    w.memory._repo.rename_conversation = refuse  # type: ignore[method-assign]
+    other = w.conv().id
+    w.send(other, "Hello")
+    assert w.memory.get_conversation(OWNER, other).title is None and len(w.msgs(other)) == 1

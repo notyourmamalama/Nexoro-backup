@@ -81,6 +81,8 @@ class TurnService:
             ),
             attach=attach,
         )
+        if created and message.seq == 1 and conversation.title is None:
+            self._memory.name_from_message(principal, conversation_id, message.content)
         attached: list[FileOut] = []
         if data.attachment_ids and self._files is not None:
             attached = [file_out(r) for r in self._files.records(principal, data.attachment_ids)]

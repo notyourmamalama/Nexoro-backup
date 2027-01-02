@@ -8,7 +8,7 @@ import { TaskLists } from "@/components/dashboard-view";
 import { FirstSteps } from "@/components/first-steps";
 import { useOffice, usePoll } from "@/components/office-provider";
 import { Workforce } from "@/components/workforce";
-import { listConversations } from "@/lib/api/nexoro";
+import { chatName, listChats } from "@/lib/api/chats";
 import { officeStatus } from "@/lib/api/office";
 
 /** One sentence on how the office stands. */
@@ -40,8 +40,8 @@ function Standing() {
 /** The client's office: the workforce first, then a place to give it work, then what it has been doing. */
 export default function OverviewPage() {
   const { tenantId, tasks } = useOffice();
-  const load = useCallback(() => listConversations(tenantId), [tenantId]);
-  const conversations = usePoll(load, "Could not load your conversations.", 30_000);
+  const load = useCallback(() => listChats(tenantId, { limit: 5 }), [tenantId]);
+  const conversations = usePoll(load, "Could not load your chats.", 30_000);
   const none = conversations.state === "ok" && conversations.data.length === 0;
 
   return (
@@ -63,7 +63,7 @@ export default function OverviewPage() {
         <TaskLists tenantId={tenantId} tasks={tasks} />
         <section aria-labelledby="convos">
           <h2 id="convos" className="mb-2 font-medium">
-            Conversations
+            Chats
           </h2>
           {conversations.state === "loading" ? (
             <p className="text-sm text-neutral-500">Loading…</p>
@@ -74,17 +74,25 @@ export default function OverviewPage() {
           ) : none ? (
             <p className="text-sm text-neutral-500">Nothing yet. Ask the Lead Agent.</p>
           ) : (
-            <ul className="flex max-h-72 flex-col gap-1 overflow-y-auto">
+            <ul className="flex flex-col gap-1">
               {conversations.data.map((c) => (
                 <li key={c.id}>
                   <Link
                     href={`/app/${tenantId}/chat/${c.id}`}
                     className="block truncate rounded-md px-3 py-2 text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
                   >
-                    {c.title ?? "Conversation"}
+                    {chatName(c)}
                   </Link>
                 </li>
               ))}
+              <li>
+                <Link
+                  href={`/app/${tenantId}/chats`}
+                  className="block px-3 py-2 text-sm text-(--accent) underline-offset-2 hover:underline"
+                >
+                  All chats
+                </Link>
+              </li>
             </ul>
           )}
         </section>
