@@ -1,6 +1,6 @@
 # S10-T03: My account (DESIGN, 2027-01-02)
 
-**Status: D1 to D5 approved by the owner and built on 2027-01-02. Live on staging since 2027-01-02 without the database change `ac1_0001`.**
+**Status: D1 to D5 approved by the owner and built on 2027-01-02. Live on staging since 2027-01-02, with the database change `ac1_0001`.**
 
 ## The problem
 - People have no name in Nexoro. An approval says "by another owner", and nobody can tell who.

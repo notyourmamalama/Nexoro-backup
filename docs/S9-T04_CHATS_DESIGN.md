@@ -1,6 +1,6 @@
 # S9-T04: Chats in order (DESIGN, 2027-01-02)
 
-**Status: D1 to D6 approved on 2027-01-02. Built and tested on this computer. Not on staging: `ch1_0001` needs its own approval there.**
+**Status: D1 to D6 approved on 2027-01-02. Built, and on staging with `ch1_0001` since 2027-01-02.**
 
 ## Today
 - The only list of chats is a small box at the bottom of Overview. It shows the newest 50 by the day they were **started**, so an old chat that is
@@ -91,4 +91,5 @@ so a name costs nothing and is there at once.
 - Chats named before this change keep their names, also "New conversation".
 - Files are stored on the disk of the server that wrote them. Before uploads are switched on, both servers need one shared store; otherwise a
   delete cannot reach a file the other server wrote.
-- Not tried: staging, a real phone, a screen reader.
+- On staging, renaming was tried and works.
+- Not tried: a real phone, a screen reader.

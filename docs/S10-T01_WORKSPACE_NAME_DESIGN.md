@@ -1,6 +1,6 @@
 # S10-T01 Workspace name, with S9-T07 the client list in Studio (design, 2027-01-01)
 
-**Status: D1 to D5 approved by the owner and built on 2027-01-01. Not applied to any hosted database.** Only made-up data until production.
+**Status: D1 to D5 approved by the owner and built on 2027-01-01. On staging since 2027-01-02 (`docs/S10_STAGING_STEPS.md`).** Only made-up data until production.
 
 ## Today
 - A workspace has an id, a state and a date (`nexoro.tenants`). No name is stored anywhere.

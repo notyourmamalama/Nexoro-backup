@@ -1,6 +1,6 @@
 # S10-T02 Team members (design, 2027-01-02)
 
-**Status: D1 to D6 approved by the owner and built on 2027-01-02. Not applied to any hosted database.** Only made-up data until production.
+**Status: D1 to D6 approved by the owner and built on 2027-01-02. On staging since 2027-01-02.** Only made-up data until production.
 
 ## Today
 - The database has the roles owner, member and viewer. Only two staff functions can add a person: creating a client (its owner) and adding
@@ -103,4 +103,4 @@ sends again to an account that never signed in and refuses one that did, without
 - A removed person whose first invitation is still open can use its link to open an account, but sees no workspace.
 
 ## Staging, each step with its own approval
-`tm1_0001` comes after `wn1_0001`, which is itself not applied yet. Until both are applied, the page says the service is unavailable and the rest works.
+Both are on staging since 2027-01-02 (`docs/S10_STAGING_STEPS.md`); the page shows the owner there. `tm1_0001` comes after `wn1_0001`. Until both are applied, the page says the service is unavailable and the rest works.

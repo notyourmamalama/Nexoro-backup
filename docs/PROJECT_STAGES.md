@@ -54,12 +54,12 @@ foundations. Nexoro pays AI providers; customers supply no model keys.
 | 5 | Master Studio | 11 | 11 | Staff gate (S5-T01), client creation (S5-T02), the default Lead Agent of a new client (S5-T03), adding specialists under the Lead (S5-T04), publishing a new agent version with its token limit (S5-T05), assigning and removing skills (S5-T06), connections and mailboxes for a client (S5-T07), agent access to mailboxes and connections (S5-T08), per-client features and limits (S5-T09) agent and task monitoring (S5-T10) and emergency stop of all execution, one client or one agent (S5-T11) verified at local and throwaway-stack scope |
 | 6 | Client Application | 13 | 13 | Sign-in and tenant separation verified with two real accounts on a local app; other screens verified at local scope. Approving a real action (S6-T07) and live Gmail connect, reauthorise and disconnect (S6-T10) verified on 2026-12-06 with a throwaway account; some checks remain offline-only (see S6-T10) |
 | 7 | Agent Desktop Visibility & Human Takeover | 9 | 9 | Browser sandbox (S7-T02) and one isolated desktop per agent (S7-T01, live with two agents); owners and members can watch a working desktop (S7-T03, live on one machine, off on staging); people can pause an agent, and an owner can use its computer and give it back, with every action recorded (S7-T06, S7-T07, S7-T09, live on one machine, not on staging); the model gets a new picture after each action (S7-T04, one live run, not on staging); Stop, a 25-minute limit and the emergency stop delete a working desktop within about 10 seconds (S7-T08, live on three machines, not on staging); a finished task shows what the agent did, with pictures of key moments kept 14 days (S7-T05, live on one machine, off by default, not on staging) |
-| 8 | Commercial Readiness & Product Integration | 5 | 10 | Hosted deployment (S8-T04), alerts (S8-T05), customer onboarding (S8-T07, built-in email sender only), recovery and load (S8-T08) and the customer workflows (S8-T09) verified on staging; the other five tasks are not complete |
+| 8 | Commercial Readiness & Product Integration | 6 | 10 | Plans and contracts (S8-T01), hosted deployment (S8-T04), alerts (S8-T05), customer onboarding (S8-T07, built-in email sender only), recovery and load (S8-T08) and the customer workflows (S8-T09) verified on staging; S8-T02 is not needed and the other three are not complete |
 | 9 | Complete Interface | 0 | 7 | Not started |
 | 10 | Core Functions | 0 | 10 | Not started |
 <!-- STAGE-TABLE-END -->
 
-**Verified task count: 101 out of 126; one more (S8-T02) is not needed, so 24 are left: 7 of stages 1 to 8 and the 17 of stages 9 and 10, added on 2027-01-01** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09, S8-T05 and S8-T08 on 2026-12-26 and S7-T01 on 2026-12-30 and S7-T03, S7-T06, S7-T07, S7-T09 and S4-T17 on 2026-12-31 and S7-T04, S7-T08 and S7-T05 on 2027-01-01: 15 + 10 + 18 + 20 + 11 + 13 + 9 + 5; S8-T10 was added on 2026-12-26) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
+**Verified task count: 102 out of 126; one more (S8-T02) is not needed, so 23 are left: 6 of stages 1 to 8 and the 17 of stages 9 and 10, added on 2027-01-01** (87 re-counted from every task's status on 2026-12-06, plus S8-T04 and S8-T07 on 2026-12-25 and S8-T09, S8-T05 and S8-T08 on 2026-12-26 and S7-T01 on 2026-12-30 and S7-T03, S7-T06, S7-T07, S7-T09 and S4-T17 on 2026-12-31 and S7-T04, S7-T08 and S7-T05 on 2027-01-01 and S8-T01 on 2027-01-02: 15 + 10 + 18 + 20 + 11 + 13 + 9 + 6; S8-T10 was added on 2026-12-26) (a task-count measure only; S4-T14 and S4-T15 are counted at local-mock scope, not live).
 
 ---
 
@@ -1201,14 +1201,14 @@ claimed as rerun.
 # STAGE 8 — Commercial Readiness & Product Integration
 
 ### S8-T01 — Plans and subscriptions model
-- **Status:** IN PROGRESS
+- **Status:** VERIFIED (owner, 2027-01-02)
 - **Dependencies:** S5-T02
 - **Completion criteria:**
-  - [ ] Plans and a tenant's subscription state are stored and drive status.
+  - [x] Plans and a tenant's subscription state are stored and drive status.
 - **Evidence required:** end-to-end run.
 - **Current evidence:** **Offline 2026-12-09 (design `docs/S8-T01_PLANS_DESIGN.md`, D1-D5 approved):** migration `pl1_0001` (`plans`, `subscriptions`, `tenant_entitlements.max_desktops`; staff functions `set_plan`, `set_subscription`, `enforce_grace`, each with a signed one-use claim, an active platform admin and an audit row; a plan's limits are copied into the entitlements; `canceled` suspends the workspace and ends running tasks, a return to active resumes it, `past_due` records when its grace ends). API: `PUT /plans/{code}`, `PUT /tenants/{id}/subscription`, `POST /tenants/{id}/subscription/enforce-grace`. `tests/test_pg_plans.py` (5, real PostgreSQL 17): plan stored and audited, limits copied and the API refuses past them, a plan change does not move existing clients until reapplied, cancel/resume, grace, authorisation and tenant isolation.
 - **Verification:** change a plan.
-- **Notes:** owner decision 2027-01-01: Nexoro is sold by contract and payment happens outside it. An admin sets a client's contract to active or ended by hand; past due, grace and the timer were removed. Studio shows the present plan and the plan list, and a suspension by hand survives a change of the contract (`docs/evidence/s8-t01-contract-offline-2027-01-01.md`, played through locally). Not on staging: the migration `pl2_0001` needs its own approval.
+- **Notes:** owner decision 2027-01-01: Nexoro is sold by contract and payment happens outside it. An admin sets a client's contract to active or ended by hand; past due, grace and the timer were removed. Studio shows the present plan and the plan list, and a suspension by hand survives a change of the contract (`docs/evidence/s8-t01-contract-offline-2027-01-01.md`, played through locally). On staging since 2027-01-02 and tried in the browser: ending the contract closes the client, active opens it, and a suspension by hand stays (`docs/S8-T01_STAGING_STEPS.md`, results). The limits belong to S8-T03.
 
 ### S8-T02 — Billing and payments
 - **Status:** NOT NEEDED
@@ -1561,6 +1561,18 @@ When asked to update Nexoro's progress:
 ---
 
 ## Progress history (newest first)
+
+### 2027-01-02 — Names, members, notifications and chat names are on staging
+- **Affected tasks:** S10-T01, S10-T02, S10-T03, S10-T04, S9-T04 and S9-T07: built and on staging. No status changed; the owner decides.
+- **Result:** `wn1_0001` to `ch1_0001` applied by the owner one at a time. All five at once had failed with a deadlock and undone itself. The main
+  pages were tried in the browser with the admin account, without AI and email.
+- **Evidence:** `docs/S10_STAGING_STEPS.md`, which also lists what was not tested. Rule from it: one change per command while the app runs.
+
+### 2027-01-02 — Plans and contracts work on staging (S8-T01)
+- **Affected tasks:** S8-T01 moves IN PROGRESS to VERIFIED on the owner's decision; count 101 to 102 of 126. S8-T03 stays IN PROGRESS.
+- **Result:** `tk1_0001`, `ev2_0001` and `pl2_0001` applied to staging by the owner (72 statements, one tx). Contract ended, active and a suspension
+  by hand were tried in the browser on a demo client, without AI.
+- **Evidence:** `docs/S8-T01_STAGING_STEPS.md`. Not tested on staging: the limits on agents, mailboxes and tasks at once.
 
 ### 2027-01-01 — Stages 9 and 10 added: the base before the job workers
 - **Affected tasks:** 17 new tasks, all NOT STARTED, on the owner's decision (S9-T01 to T07, S10-T01 to T10). The total goes from 109 to 126; the verified count stays 101.

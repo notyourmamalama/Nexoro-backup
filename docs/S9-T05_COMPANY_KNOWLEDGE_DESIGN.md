@@ -105,6 +105,6 @@ Could you tell me what a beard trim and a haircut cost, and when you are open?" 
 - Sent at 09:44:22 UTC, done by 09:45:26, so about one minute. 1,922 tokens (the client's total went from 33,092 to 35,014).
 - **Seen:** the model marks important words with two stars, and the chat showed the stars. Fixed the same day on the web side
   (`frontend/src/lib/answer.ts`): bold words, headings and star lists are shown properly in the chat, the task page and the agent panel,
-  and "Email this" starts with clean text. Tables and links stay as written. Checked on this computer, not yet on staging.
+  and "Email this" starts with clean text. Tables and links stay as written. Live on staging as `6548023`; the chat shows it (the email form was not opened there, sending is off).
 
 **Not proven yet:** more than one real answer, other languages, a real phone.

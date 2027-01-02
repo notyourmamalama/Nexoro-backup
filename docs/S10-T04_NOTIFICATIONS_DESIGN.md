@@ -1,6 +1,6 @@
 # S10-T04: Notifications, the part without email (DESIGN, 2027-01-02)
 
-**Status: D1 to D5 approved by the owner and built on 2027-01-02. Not pushed, not applied to any hosted database. S10-T04 stays open:
+**Status: D1 to D5 approved by the owner and built on 2027-01-02. On staging since 2027-01-02. S10-T04 stays open:
 its email step needs an own email service.**
 
 ## Today
@@ -77,4 +77,5 @@ tasks and approvals and must only remember what it has sent.
 ## Known limits
 - The bell counts everything unread, but its list shows the newest 5 results. Opening a result from the Tasks page does not mark it as read.
 - What was read on another device shows when the bell is opened or the page is loaded again.
-- Not tried: staging, a real phone, a screen reader.
+- On staging since 2027-01-02: a choice stays after a reload and the bell opens; a number on the bell was not seen there.
+- Not tried: a real phone, a screen reader.
