@@ -144,8 +144,8 @@ After step 5 passed: delete `C:\Nexoro-scratch\before-ch1` and `before-pl2`, and
 | Notification choice | still off after a reload; switched on again afterwards |
 | Bell | opens, shows the old results as read |
 | Rename a chat | the new name stays after a reload |
+| The test client's owner names the workspace | saved; "First steps" becomes "You are ready" |
 
-- **Not tested on staging:** inviting, changing or removing a person; a number on the bell; the same pages as the test client's own owner; naming a
-  workspace from the client's side; the count of members added by hand (step 4); the worker in Render.
+- **Not tested on staging:** inviting, changing or removing a person; a number on the bell; the count of members added by hand (step 4); the worker in Render.
 - **Noticed:** the search in Studio covers only the list "Opened in this browser", not "All workspaces".
-- **Left behind:** the names "Demo Salon (test)", "Test Admin" and "Hello test, renamed". So the rollback command now refuses.
+- **Left behind:** the names "Demo Salon (test)", "Test Barber (test)", "Test Admin" and "Hello test, renamed". So the rollback command now refuses.

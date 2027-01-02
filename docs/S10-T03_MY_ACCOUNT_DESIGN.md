@@ -76,11 +76,17 @@ The page also shows the person's email address. Changing it is not part of this 
 - Names on approvals and in the history of an email are covered by tests only, not clicked through.
 
 ## Known limits
-- **Tried on staging on 2027-01-02:** the owner switched on both Supabase settings. A client's owner signed in there, and "My account" shows the
+- **Tried on staging on 2027-01-02:** the owner switched on the Supabase settings. A client's owner signed in there, and "My account" shows the
   two-step sign-in as on and 15 minutes for other devices. Whether the code was set up at this sign-in (QR code) was not confirmed.
-- **Not tried there:** changing the password, signing out everywhere, saving a name, a lost phone.
-- **The "require current password" setting must stay on.** Without it a wrong current password is accepted.
+- **Tried there the same day with a client's owner:** a wrong current password was refused and the right one accepted (seen in the browser); this
+  browser stayed signed in. "Sign out everywhere" signed out this browser. A second browser (Brave) was signed out within 20 minutes of the
+  password change, and the old password was refused. Repeated without a password change: "Sign out everywhere" at 21:40 signed out Brave too. What
+  Brave showed is the owner's report. Saving a name was tried with the admin account.
+- **Not tried there:** a lost phone.
+- **The "require current password" setting must stay on** (Supabase, Authentication, Sign In / Providers, Email). Without it a wrong current password
+  is accepted. **This happened on staging on 2027-01-02:** the setting was off although it was believed to be on. The owner switched it on; then a
+  wrong one was refused and the right one accepted. Nexoro cannot see the setting, so test it with a wrong password after every setup.
 - A name belongs to the person: someone in two workspaces has the same name in both.
 
 ## Staging
-The database change is `ac1_0001`. Until it is applied, names cannot be saved and people are shown as before. The rest of the page does not need it.
+The database change `ac1_0001` is applied. Without it names cannot be saved and people are shown as before. The rest of the page does not need it.

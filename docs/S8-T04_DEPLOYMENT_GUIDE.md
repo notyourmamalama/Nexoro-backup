@@ -50,6 +50,17 @@ so any gap shows up at the first start.
    Mumbai latency and run the two open staging checks (viewer-write refusal, tenant data).
 5. Record `docs/evidence/S8-T04.md`; mark the task VERIFIED only if the hosted run meets the criterion.
 
+## Supabase sign-in settings (every new project, production too)
+Nexoro cannot see these, so a forgotten one gives no error. Save, reload the page, then test:
+
+| Setting in Supabase | Value | Test |
+|---|---|---|
+| Authentication, Sign In / Providers, Email: require current password when updating | on | a wrong current password on "My account" is refused |
+| Access token expiry (JWT) | 900 seconds | "My account" names 15 minutes |
+| Redirect URLs | only this frontend's `/accept-invite` and reset pages | an invitation and a reset link open |
+
+The first one was off on staging until 2027-01-02, and a wrong password was accepted (`docs/S10-T03_MY_ACCOUNT_DESIGN.md`).
+
 ## Not proven
 The image has never been built (no Docker here) and the blueprint has never been applied. The frontend,
 monitoring (S8-T05) and backup/recovery (S8-T08) are outside this change.
